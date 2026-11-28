@@ -1,0 +1,521 @@
+// Patient & family app: Today · Medicines · Visits · Notices. Approved content only.
+import { api, html, mount, ic, $, $$, delegate, esc, raw, live, debounce, toast, toastError, busy, initials, speakBrowser, stopSpeaking, dateLabel, time12, playB64, thinkingTone } from './core.js';
+import { createRecorder } from './voice.js';
+import { tr } from './patient-i18n.js';
+
+const root = $('#root');
+const S = { me: null, lang: 'en-IN', view: 'today', data: {}, offline: false, unread: 0, sheet: null, playing: null };
+const t = (k, v) => tr(S.lang, k, v);
+const LANGS = [['te-IN', 'తెలుగు'], ['hi-IN', 'हिन्दी'], ['kn-IN', 'ಕನ್ನಡ'], ['en-IN', 'English']];
+const LOCALE = { 'te-IN': 'te-IN', 'hi-IN': 'hi-IN', 'kn-IN': 'kn-IN', 'en-IN': 'en-IN' };
+const day = (iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(LOCALE[S.lang], { ...opts, timeZone: 'UTC' });
+const hm = (ms) => new Date(ms).toLocaleTimeString(LOCALE[S.lang], { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (S.view === 'today') draw(); });
+window.addEventListener('online', () => { S.offline = false; refresh(); });
+window.addEventListener('offline', () => { S.offline = true; draw(); });
+
+boot();
+async function boot() {
+  const hash = location.hash.replace(/^#\/?/, '');
+  if (hash.startsWith('h/')) return handoff(hash.slice(2));
+  try {
+    S.me = await api('/api/patient/me');
+  } catch (err) {
+    if (err.status === 401) return login();
+    return offlineShell(err);
+  }
+  S.lang = S.me.current?.lang || navigatorLang();
+  if (!S.me.current) return pickPerson();
+  if (S.me.needsPin) return setPin();
+  start();
+}
+const navigatorLang = () => ({ te: 'te-IN', hi: 'hi-IN', kn: 'kn-IN' })[navigator.language?.slice(0, 2)] || 'en-IN';
+
+// ---------- First launch: kiosk QR handoff ----------
+async function handoff(token) {
+  S.lang = navigatorLang();
+  history.replaceState(null, '', '/app#/today');
+  try {
+    const out = await api('/api/patient/handoff', { method: 'POST', body: { token } });
+    S.me = await api('/api/patient/me');
+    S.lang = S.me.current?.lang || S.lang;
+    toast(t('connectedTitle'), 'success');
+    if (out.needsPin) return setPin();
+    start();
+  } catch (err) {
+    authShell(html`<h1>${t('codeProblem')}</h1><p class="muted">${err.message}</p><div class="box"><button class="p-btn primary block" data-act="toLogin">${t('signIn')}</button></div>`);
+  }
+}
+
+// ---------- Sign in (phone + PIN) ----------
+function authShell(content) {
+  const c = S.me?.clinic;
+  mount(root, html`<div class="p-auth">${c ? html`<div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`) : initials(c.name)}</div>` : html`<div class="mark">${ic('heart', 'l')}</div>`}
+    ${content}<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${LANGS.map(([l, n]) => html`<button class="chip-btn" data-act="setLangLocal" data-l="${l}" aria-pressed="${S.lang === l}">${n}</button>`)}</div></div>`);
+}
+async function login(err = '') {
+  let clinic = null;
+  try { clinic = (await api('/api/kiosk/status')).clinic; } catch { /* offline */ }
+  S.me = { clinic };
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const phone = (q.get('phone') || '').replace(/\D/g, '').slice(0, 10);
+  S.lang = S.lang || navigatorLang();
+  authShell(html`<h1>${clinic?.name || ''}</h1><p class="muted">${t('pinHint')}</p>
+    <form class="box" data-form="login" autocomplete="off">
+      <div class="field"><label for="lp">${t('phone')}</label><input id="lp" class="input phone" inputmode="numeric" maxlength="10" value="${phone}" required></div>
+      <div class="field"><label for="lpin">${t('pin')}</label><input id="lpin" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="current-password" required></div>
+      <p class="err" role="alert">${err}</p>
+      <button class="p-btn primary block" type="submit">${t('signIn')}</button><p class="small muted">${t('forgot')}</p></form>`);
+  (phone ? $('#lpin') : $('#lp'))?.focus();
+}
+
+function pickPerson() {
+  authShell(html`<h1>${t('whoAreYou')}</h1><div class="people">${S.me.people.map((p) => html`<button data-act="pick" data-id="${p.id}"><span class="avatar">${initials(p.name)}</span>${p.name}</button>`)}</div>`);
+}
+
+function setPin(step = 1, first = '', err = '') {
+  authShell(html`<h1>${step === 1 ? t('setPin') : t('pinAgain')}</h1><p class="muted">${t('pinWhy')}</p>
+    <form class="box" data-form="pin" data-step="${step}" data-first="${first}"><input id="np" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password" required pattern="\\d{4}">
+    <p class="err" role="alert">${err}</p><button class="p-btn primary block" type="submit">${t('save')}</button></form>`);
+  $('#np')?.focus();
+}
+
+function offlineShell(err) {
+  authShell(html`<h1>${t('offline')}</h1><p class="muted">${err.message}</p><button class="p-btn primary" onclick="location.reload()">${ic('refresh')}</button>`);
+}
+
+// ---------- Main app ----------
+let stopLive = null;
+function start() {
+  S.view = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'today';
+  if (!['today', 'meds', 'visits', 'notices'].includes(S.view)) S.view = 'today';
+  document.documentElement.lang = S.lang.slice(0, 2);
+  stopLive?.();
+  stopLive = live('/api/patient/events', onLive, (ok) => { S.offline = !ok && !navigator.onLine; });
+  refresh();
+}
+const onLive = debounce((e) => {
+  if (e.type === 'notice' && document.hidden && Notification?.permission === 'granted') {
+    navigator.serviceWorker?.ready.then((r) => r.showNotification(S.me.clinic.name, { body: t('notices'), icon: '/icons/icon.svg', tag: 'bd' })).catch(() => {});
+  }
+  refresh();
+}, 300);
+
+async function refresh() {
+  try {
+    const v = S.view;
+    const [main, today] = await Promise.all([
+      v === 'today' ? null : api(`/api/patient/${v === 'meds' ? 'meds' : v === 'visits' ? 'visits' : 'notices'}`),
+      api('/api/patient/today'),
+    ]);
+    S.data.today = today;
+    S.unread = today.unread;
+    if (main) S.data[v] = main;
+    S.data.updatedAt = Date.now();
+    S.offline = false;
+    cache(v, main || today);
+  } catch (err) {
+    if (err.status === 401) { clearDeviceCopies(); return login(); }
+    if (err.status === 409) { S.me = await api('/api/patient/me'); return pickPerson(); }
+    S.offline = true;
+    const c = readCache(S.view);
+    if (c) { if (S.view === 'today') S.data.today = c.data; else S.data[S.view] = c.data; S.data.updatedAt = c.at; }
+  }
+  draw();
+}
+// Offline: last good data, kept per person on this device.
+const ckey = (v) => `bd_${S.me?.current?.id}_${v}`;
+function cache(v, d) { try { localStorage.setItem(ckey(v), JSON.stringify({ at: Date.now(), data: d })); } catch { /* storage unavailable */ } }
+function readCache(v) { try { return JSON.parse(localStorage.getItem(ckey(v)) || 'null'); } catch { return null; } }
+
+function draw() {
+  const c = S.me.clinic;
+  const p = S.me.current;
+  const views = { today: viewToday, meds: viewMeds, visits: viewVisits, notices: viewNotices };
+  mount(root, html`
+    <header class="p-head"><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
+      <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="switchPerson" aria-label="${t('switch')}">${ic('user', 's')} ${p.name}${S.me.people.length > 1 ? html` · ${t('switch')}` : ''}</button></div>
+      <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
+      <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
+    <main class="p-main" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
+      ${(views[S.view] || viewToday)()}</main>
+    <button class="ask-fab" data-act="askOpen" aria-label="${t('askTitle')}">${ic('mic', 'l')}<span>${t('ask')}</span></button>
+    <nav class="p-nav" aria-label="Main">${[['today', 'home'], ['meds', 'pill'], ['visits', 'file'], ['notices', 'bell']].map(([v, i]) => html`<a href="#/${v}" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${ic(i)}<span>${t(v)}</span>${v === 'notices' && S.unread ? html`<span class="dot">${S.unread}</span>` : ''}</a>`)}</nav>
+    ${S.sheet ? S.sheet() : ''}`);
+}
+
+// ---------- Today ----------
+function viewToday() {
+  const d = S.data.today;
+  if (!d) return html`<div class="skel" style="height:180px;border-radius:18px"></div>`;
+  const a = d.appointments[0];
+  const out = [];
+  if (a) out.push(apptCard(a, d.today));
+  d.appointments.slice(1, 3).forEach((x) => out.push(html`<div class="p-card"><div class="p-row"><span class="tok">${x.token}</span><div class="grow"><b>${x.doctor}</b><div class="muted small">${day(x.date)} · ${x.label}</div></div></div></div>`));
+  for (const cx of d.cancelled) out.push(html`<div class="p-card" style="border-color:var(--line)"><div class="p-row">${ic('ban')}<div><b>${t('cancelled')}</b><div class="muted small">${cx.doctor} · ${day(cx.date)} ${cx.label}${cx.reason ? ` · ${cx.reason}` : ''}</div></div></div></div>`);
+  if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('book')}</button></div>`);
+  if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#A8D9CF;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
+    <button class="p-btn primary block" data-act="go" data-v="visits">${ic('volume')} ${t('listenRx')}</button></div>`);
+  if (d.nextMeds) out.push(html`<div class="p-card"><div class="slot-h"><span class="ill ${d.nextMeds.slot}">${ic({ m: 'sun', a: 'afternoon', n: 'moon' }[d.nextMeds.slot], 'l')}</span><div><b>${t(d.nextMeds.slot)}</b><div class="muted small">${time12(d.nextMeds.time)}</div></div></div>
+    ${d.nextMeds.meds.map((m) => medRow(m, d.nextMeds.slot))}</div>`);
+  for (const r of d.runningOut) out.push(html`<div class="p-card" style="border-color:var(--critical-line);background:var(--critical-soft)"><div class="p-row">${ic('alert', 'l')}<div class="grow"><b>${r.drug} ${r.strength}</b><div class="small">${t('runningOut', { n: r.daysLeft })}</div></div>
+    <button class="p-btn" data-act="refill" data-rx="${r.rxId}" data-item="${r.item}" data-name="${r.drug} ${r.strength}">${t('boughtMore')}</button></div></div>`);
+  out.push(html`<div class="p-card"><h2>${ic('upload')} ${t('addFor')}</h2><div class="p-row" style="flex-wrap:wrap">
+    <label class="p-btn">${ic('image')} ${t('addReport')}<input type="file" accept="image/jpeg,image/png,application/pdf" capture="environment" class="sr-only" data-onchange="upload"></label>
+    <button class="p-btn" data-act="voiceNote">${ic('mic')} ${t('recordVoice')}</button></div></div>`);
+  out.push(installCard());
+  return out;
+}
+
+function apptCard(a, today) {
+  const w = a.wait;
+  const st = w?.status;
+  const dsKey = st ? `ds_${st.status}` : null;
+  const moved = a.movedFrom && (a.needsConfirmation || a.moveReason);
+  return html`<section class="p-card hero ${a.urgent ? 'urgent' : ''}" aria-label="${t('token')} ${a.token}">
+    ${a.urgent ? html`<div class="q-pill">${ic('alert')}<b style="font-size:18px">${t('urgentAppt')}</b></div>` : ''}
+    <div class="tok-big"><span class="n">${a.token}</span><span class="l">${t('token')}</span></div>
+    <div><b style="font-size:20px">${a.doctor}</b><div class="muted">${a.date === today ? t('dayToday') : day(a.date)} · ${t('slot')} ${a.label}</div></div>
+    ${a.status === 'with_doctor' ? html`<div class="q-pill">${ic('stethoscope')}<b>${t('withDoctor')}</b></div>`
+      : w?.position ? html`<div class="q-pill">${ic('users')}<div><b>${w.ahead === 0 ? t('next') : t('inLine', { n: w.ahead })}</b>${w.wait_min > 0 ? html`<div class="small" style="opacity:.9">${t('wait', { m: w.wait_min })} · ${t('estimate')}</div>` : ''}</div></div>` : ''}
+    ${dsKey && a.date === today ? html`<div class="small" style="opacity:.92">${ic('clock', 's')} ${t(dsKey, { m: st.delay_min })}</div>` : ''}
+    ${moved && a.needsConfirmation ? html`<div class="p-card moved" style="color:var(--ink)"><b>${t('moved')} · ${t('confirmNeeded')}</b>
+      <div><span class="old">${day(a.movedFrom.date)} ${time12(a.movedFrom.time)}</span></div><div class="new">${day(a.date)} · ${a.label}</div>
+      <div class="p-row" style="flex-wrap:wrap"><button class="p-btn primary" data-act="confirmMove" data-id="${a.id}">${ic('check')} ${t('ok')}</button><button class="p-btn" data-act="pickTime" data-id="${a.id}">${t('pickAnother')}</button></div></div>`
+      : moved ? html`<div class="q-pill">${ic('calendar')}<div><b style="font-size:16px">${t('moved')}</b><div class="small"><span style="text-decoration:line-through;opacity:.8">${time12(a.movedFrom.time)}</span> → ${a.label}</div></div>
+        <button class="p-btn white" style="margin-left:auto;min-height:44px" data-act="pickTime" data-id="${a.id}">${t('pickAnother')}</button></div>` : ''}
+  </section>`;
+}
+
+function installCard() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('bd_install_dismissed') === '1'; } catch { /* ignore */ }
+  if (standalone || dismissed) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  return html`<div class="p-card install-card"><h2>${ic('smartphone')} ${t('install')}</h2>${ios ? html`<p>${t('installIOS')}</p>` : ''}
+    <div class="p-row">${!ios && deferredInstall ? html`<button class="p-btn primary" data-act="install">${ic('download')} ${t('installBtn')}</button>` : ''}<button class="p-btn ghost" data-act="dismissInstall">${t('dismiss')}</button></div></div>`;
+}
+
+// ---------- Medicines ----------
+function medRow(m, slot) {
+  const sub = [m.count === 1 ? '' : `× ${m.count}`, t(m.food), t('dayOf', { d: m.courseDay, n: m.days })].filter(Boolean).join(' · ');
+  let btn;
+  if (m.state === 'taken') btn = html`<div style="text-align:right"><span class="take done">${ic('check')} ${t('takenAt', { t: hm(m.takenAt) })}</span>${m.canUndo ? html`<br><button class="undo" data-act="undo" data-rx="${m.rxId}" data-item="${m.item}" data-slot="${slot}">${t('undo')}</button>` : ''}</div>`;
+  else if (m.state === 'later') btn = html`<button class="take later" data-act="take" data-rx="${m.rxId}" data-item="${m.item}" data-slot="${slot}">${t('takeIt')}</button>`;
+  else btn = html`<button class="take" data-act="take" data-rx="${m.rxId}" data-item="${m.item}" data-slot="${slot}">${ic('check')} ${t('takeIt')}</button>`;
+  return html`<div class="med">${ic('pill', 'l')}<div class="grow"><div class="nm">${m.drug} ${m.strength}</div><div class="sub">${sub}${m.state === 'not_marked' ? html` · <span style="color:var(--caution)">${t('notMarked')}</span>` : ''}</div></div>${btn}</div>`;
+}
+
+function viewMeds() {
+  const d = S.data.meds;
+  if (!d) return html`<div class="skel" style="height:220px;border-radius:18px"></div>`;
+  if (!d.groups.length) return html`<div class="p-card"><div class="empty">${ic('pill')}<h3>${t('noMeds')}</h3><p>${t('noMedsSub')}</p></div></div>`;
+  return [
+    ...d.groups.map((g) => html`<section class="p-card"><div class="slot-h"><span class="ill ${g.slot}">${ic({ m: 'sun', a: 'afternoon', n: 'moon' }[g.slot], 'l')}</span><div class="grow"><b>${t(g.slot)}</b><div class="muted small">${time12(g.time)}</div></div></div>
+      ${g.meds.map((m) => medRow(m, g.slot))}</section>`),
+    html`<section class="p-card"><h2>${ic('clipboard')} ${t('supply')}</h2>${d.supply.map((s) => html`<div class="supply ${s.alert ? 'alert' : ''}"><div class="grow"><b>${s.drug} ${s.strength}</b>
+      <div class="small ${s.alert ? '' : 'muted'}">${s.alert ? t('runningOut', { n: s.daysLeft }) : t('lastsUntil', { d: day(s.lastsUntil, { day: 'numeric', month: 'short' }) })}</div></div>
+      <button class="p-btn" style="min-height:44px;font-size:15px" data-act="refill" data-rx="${s.rxId}" data-item="${s.item}" data-name="${s.drug} ${s.strength}">${t('boughtMore')}</button></div>`)}</section>`,
+    d.adherence ? html`<section class="p-card"><div class="p-row">${ic('checkCircle', 'l')}<div class="grow"><b>${t('adherence', { a: d.adherence.taken, b: d.adherence.scheduled })}</b><div class="small muted">${t('selfReported')}</div></div><b style="font-size:24px">${d.adherence.percent}%</b></div>
+      <div class="p-meter"><i style="width:${d.adherence.percent}%"></i></div></section>` : '',
+    html`<button class="p-btn ghost" data-act="times">${ic('clock')} ${t('changeTimes')}</button>`,
+  ];
+}
+
+// ---------- Visits ----------
+const FOOD = (f) => t(f === 'after' ? 'after' : f === 'before' ? 'before' : 'any');
+function viewVisits() {
+  const d = S.data.visits;
+  if (!d) return html`<div class="skel" style="height:220px;border-radius:18px"></div>`;
+  const out = d.visits.map((v, i) => html`<section class="p-card"><div class="p-row"><div class="grow"><b style="font-size:18px">${day(v.date, { day: 'numeric', month: 'long', year: 'numeric' })}</b><div class="muted small">${v.doctor} · ${v.speciality || ''}</div></div>${v.versions > 1 ? html`<span class="badge teal">${t('updatedRx')}</span>` : ''}</div>
+    ${v.complaint ? html`<div class="small"><span class="muted">${t('problem')}:</span> ${v.complaint}</div>` : ''}
+    ${v.rx ? html`
+      ${player(v.rx, i === 0)}
+      <div class="rx-lines">${v.rx.items.map((it) => {
+        const c = String(it.dose_pattern).split('-').map(Number);
+        return html`<div class="rx-line"><span class="pill">${ic('pill', 's')}</span><div><b>${it.drug} ${it.strength}</b><div class="dose-chips">${['m', 'a', 'n'].map((k, j) => (c[j] ? html`<span>${t(k)} ${c[j] === 0.5 ? '½' : c[j]}</span>` : ''))}<span>${FOOD(it.food)}</span><span>${t('days', { n: it.days })}</span></div></div></div>`;
+      })}</div>
+      ${v.rx.advice ? html`<div class="small"><b>${t('advice')}:</b> ${v.rx.advice}</div>` : ''}${v.rx.tests ? html`<div class="small"><b>${t('tests')}:</b> ${v.rx.tests}</div>` : ''}
+      ${v.rx.follow_up_date ? html`<div class="small"><b>${t('followUp')}:</b> ${day(v.rx.follow_up_date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>` : ''}
+      ${v.sharedNotes.map((n) => html`<div class="small">${ic('edit', 's')} ${n.text}</div>`)}
+      <a class="p-btn ghost" href="/print/rx/${v.rx.id}" target="_blank" rel="noopener">${ic('printer')} ${t('print')}</a>` : ''}
+  </section>`);
+  if (!out.length) out.push(html`<div class="p-card"><div class="empty">${ic('file')}<h3>${t('noVisits')}</h3></div></div>`);
+  if (d.uploads.length) out.push(html`<section class="p-card"><h2>${ic('file')} ${t('reports')}</h2>${d.uploads.map((u) => html`<div class="p-row" style="padding:6px 0;border-top:1px solid var(--line-2)">${ic(u.kind === 'voice' ? 'mic' : u.kind === 'pdf' ? 'file' : 'image')}
+    <div class="grow"><b class="small">${u.title || u.kind}</b><div class="xs muted">${t('notVerified')} · ${new Date(u.created_at).toLocaleDateString(LOCALE[S.lang], { day: 'numeric', month: 'short' })}</div>${u.transcript ? html`<div class="small">“${u.transcript}”</div>` : ''}</div>
+    ${u.kind !== 'voice' ? html`<a class="p-btn ghost" style="min-height:40px" href="/api/patient/uploads/${u.id}/file" target="_blank" rel="noopener">${ic('eye', 's')}</a>` : ''}</div>`)}</section>`);
+  return out;
+}
+
+function player(rx, featured) {
+  const ready = rx.voice.status === 'ready' && rx.voice.url;
+  const playing = S.playing === rx.id;
+  return html`<div class="player" ${featured ? '' : ''}><button class="pp" data-act="play" data-id="${rx.id}" aria-label="${playing ? 'Pause' : t('listenRx')}">${ic(playing ? 'pause' : 'play')}</button>
+    <div class="grow"><b>${t('listenRx')}</b><div class="small muted">${rx.voice.status === 'preparing' ? t('voiceNotReady') : t('listen')}</div><div class="bar"><i id="bar-${rx.id}"></i></div></div></div>
+    <details class="p-details"><summary>${ic('eye', 's')} ${t('readIt')}</summary><p lang="${(rx.voice.lang || 'en').slice(0, 2)}" style="font-size:17px">${rx.voice.text || ''}</p></details>`;
+}
+
+let audioEl = null;
+async function play(rxId) {
+  const v = S.data.visits.visits.find((x) => x.rx?.id === rxId)?.rx;
+  if (!v) return;
+  if (S.playing === rxId) { audioEl?.pause(); stopSpeaking(); S.playing = null; draw(); return; }
+  audioEl?.pause();
+  stopSpeaking();
+  S.playing = rxId;
+  draw();
+  api(`/api/patient/rx/${rxId}/played`, { method: 'POST' }).catch(() => {});
+  if (v.voice.status === 'ready' && v.voice.url) {
+    audioEl = new Audio(v.voice.url);
+    audioEl.ontimeupdate = () => { const b = $(`#bar-${rxId}`); if (b && audioEl.duration) b.style.width = `${(audioEl.currentTime / audioEl.duration) * 100}%`; };
+    audioEl.onended = () => { S.playing = null; draw(); };
+    audioEl.onerror = async () => { if (!(await speakBrowser(v.voice.text, v.voice.lang))) toast(t('noVoice'), 'error'); S.playing = null; draw(); };
+    audioEl.play().catch(() => { S.playing = null; draw(); });
+  } else {
+    const ok = await speakBrowser(v.voice.text, v.voice.lang);
+    if (!ok) { toast(t('noVoice'), 'error'); const det = $$('.p-details')[0]; if (det) det.open = true; }
+    S.playing = null;
+    draw();
+  }
+}
+
+// ---------- Notices ----------
+function viewNotices() {
+  const d = S.data.notices;
+  if (!d) return html`<div class="skel" style="height:200px;border-radius:18px"></div>`;
+  if (S.unread) api('/api/patient/notices/read', { method: 'POST' }).then(() => { S.unread = 0; }).catch(() => {});
+  if (!d.notices.length) return html`<div class="p-card"><div class="empty">${ic('bell')}<h3>${t('noNotices')}</h3></div></div>`;
+  const ICON = { booked: 'calendar', moved: 'calendar', delay: 'clock', cancelled: 'ban', rx: 'file', medicine: 'pill', running_out: 'alert', followup: 'calendar', turn: 'users' };
+  return html`<section class="p-card">${d.notices.map((n) => html`<div class="notice ${n.read_at ? '' : 'unread'}"><span class="ic">${ic(ICON[n.type] || 'bell')}</span><div class="grow"><b>${n.title}</b><div class="small">${n.body}</div>
+    <div class="xs muted">${new Date(n.created_at).toLocaleString(LOCALE[S.lang], { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div>
+    ${n.type === 'rx' ? html`<button class="p-btn ghost" style="min-height:40px;padding:6px 0" data-act="go" data-v="visits">${ic('volume', 's')} ${t('listenRx')}</button>` : ''}
+    ${n.type === 'moved' && !n.resolved_at ? html`<button class="p-btn ghost" style="min-height:40px;padding:6px 0" data-act="go" data-v="today">${t('pickAnother')} →</button>` : ''}</div></div>`)}</section>`;
+}
+
+// ---------- Sheets: refill, times, pick a time, voice note, book ----------
+function sheet(content) {
+  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true">${content()}</div>`;
+  draw();
+  setTimeout(() => $('.sheet input')?.focus(), 50);
+}
+const closeSheet = () => { S.sheet = null; draw(); };
+
+async function pickTime(id) {
+  let days = null;
+  let sel = null;
+  const paint = () => sheet(() => html`<h2>${t('pickAnother')}</h2>${!days ? html`<div class="skel" style="height:120px"></div>` : days.map((dd) => html`<div><b>${day(dd.date)}</b>
+    <div class="slots-pick" style="margin-top:6px">${dd.free.length ? dd.free.map((s) => html`<button data-act="selSlot" data-date="${dd.date}" data-time="${s.time}" aria-pressed="${sel?.date === dd.date && sel?.time === s.time}">${s.label}</button>`) : html`<span class="muted small">${t('noSlots')}</span>`}</div></div>`)}
+    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doReschedule" data-id="${id}" ${sel ? '' : 'disabled'}>${t('confirmTime')}</button></div>`);
+  paint();
+  try { days = (await api(`/api/patient/appointments/${id}/slots`)).days; } catch (err) { toastError(err); }
+  paint();
+  S.pickSel = (s) => { sel = s; paint(); };
+  S.pickGet = () => sel;
+}
+
+async function bookSheet(doctorId) {
+  let opts = null;
+  let sel = null;
+  const paint = () => sheet(() => html`<h2>${t('book')}</h2>${!opts ? html`<div class="skel" style="height:120px"></div>` : html`
+    <div class="field"><label for="bk-doc">${t('doctor')}</label><select id="bk-doc" class="input lg" data-onchange="bookDoc">${opts.doctors.map((d) => html`<option value="${d.id}" ${d.id === opts.doctorId ? 'selected' : ''}>${d.name} · ${d.speciality || ''}</option>`)}</select></div>
+    ${opts.days.map((dd) => html`<div><b>${day(dd.date)}</b><div class="slots-pick" style="margin-top:6px">${dd.free.length ? dd.free.slice(0, 12).map((s) => html`<button data-act="selBook" data-date="${dd.date}" data-time="${s.time}" aria-pressed="${sel?.date === dd.date && sel?.time === s.time}">${s.label}</button>`) : html`<span class="muted small">${t('noSlots')}</span>`}</div></div>`)}`}
+    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doBook" ${sel ? '' : 'disabled'}>${t('confirmTime')}</button></div>`);
+  paint();
+  try { opts = await api(`/api/patient/book/options${doctorId ? `?doctor=${doctorId}` : ''}`); } catch (err) { toastError(err); }
+  paint();
+  S.bookSel = (s) => { sel = s; paint(); };
+  S.bookGet = () => ({ ...sel, doctorId: opts.doctorId });
+}
+
+function refillSheet(rx, item, name) {
+  sheet(() => html`<h2>${name}</h2><div class="field"><label for="rq">${t('howMany')}</label><input id="rq" class="input lg num" inputmode="numeric" maxlength="4"></div>
+    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doRefill" data-rx="${rx}" data-item="${item}">${t('save')}</button></div>`);
+}
+
+function timesSheet() {
+  const tm = S.data.meds?.times || { m: '08:00', a: '14:00', n: '21:00' };
+  sheet(() => html`<h2>${t('changeTimes')}</h2>${['m', 'a', 'n'].map((k) => html`<div class="field"><label for="tm-${k}">${t(k)}</label><input id="tm-${k}" type="time" class="input lg" value="${tm[k]}"></div>`)}
+    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doTimes">${t('save')}</button></div>`);
+}
+
+const rec = createRecorder({ endSilenceMs: 2500, noSpeechMs: 10000, maxMs: 60000 });
+function voiceSheet() {
+  let state = 'idle';
+  const paint = () => sheet(() => html`<h2>${t('recordVoice')}</h2><p class="muted small">${t('pinWhy') ? '' : ''}</p>
+    <div style="display:grid;place-items:center;gap:10px"><button class="orb-mini mic-btn ${state === 'rec' ? 'listening' : state === 'busy' ? 'busy' : ''}" style="width:96px;height:96px" data-act="recVoice" aria-label="${t('recordVoice')}">${ic(state === 'rec' ? 'stop' : 'mic', 'xl')}</button>
+    <b>${state === 'rec' ? t('recording') : state === 'busy' ? '…' : ''}</b></div><button class="p-btn" data-act="closeSheet">${t('cancel')}</button>`);
+  paint();
+  S.voiceRec = async () => {
+    if (state === 'rec') { rec.stop(); return; }
+    state = 'rec';
+    paint();
+    try {
+      const r = await rec.listen({ maxMs: 60000 });
+      if (r.silent || r.cancelled) { state = 'idle'; paint(); return; }
+      state = 'busy';
+      paint();
+      await api('/api/patient/uploads/voice', { method: 'POST', raw: r.wav, headers: { 'Content-Type': 'audio/wav' } });
+      toast(t('uploaded'), 'success');
+      closeSheet();
+      refresh();
+    } catch (err) { state = 'idle'; toastError(err); paint(); }
+  };
+}
+
+// ---------- Ask (voice or text): answers only from this patient's approved records ----------
+const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 20000 });
+const A = { state: 'idle', res: null, heard: '' };
+function askSheet() {
+  sheet(() => html`<h2>${ic('mic')} ${t('askTitle')}</h2>
+    <div style="display:grid;place-items:center;gap:8px">
+      <button class="mic-btn ${A.state === 'listening' ? 'listening' : A.state === 'thinking' ? 'busy' : ''}" style="width:88px;height:88px" data-act="askMic" aria-label="${t('ask')}">${ic(A.state === 'listening' ? 'stop' : 'mic', 'xl')}</button>
+      <b>${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : t('askHint')}</b></div>
+    ${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
+    ${A.res ? html`<div class="p-card" style="background:${A.res.status === 'urgent' ? 'var(--critical-soft)' : 'var(--primary-soft)'};border-color:transparent">
+      <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.text}</p>
+      ${A.res.status === 'recorded' ? html`<span class="badge teal">${ic('check', 's')} ${t('noted')}</span>` : A.res.status === 'answer' && A.res.intent !== 'advice' ? html`<span class="xs muted">${t('fromRecords')}</span>` : ''}
+      ${A.res.action ? html`<button class="p-btn primary" data-act="askDo">${A.res.action.type === 'play' ? html`${ic('play')} ${t('listenRx')}` : html`${ic('arrowR')} ${t('openIt')}`}</button>` : ''}
+      ${A.res.status === 'urgent' ? html`<a class="p-btn" href="tel:108" style="background:var(--critical);color:#fff;border-color:var(--critical)">${ic('phone')} 108</a>` : ''}</div>` : ''}
+    <form class="p-row" data-form="ask"><input id="ask-in" class="input lg grow" placeholder="${t('askType')}" autocomplete="off"><button class="p-btn primary">${t('askSend')}</button></form>
+    ${!A.res ? html`<div class="chips">${['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].map((k) => html`<button class="chip-btn" data-act="askQ" data-q="${t(k)}">${t(k)}</button>`)}</div>` : html`<button class="p-btn ghost" data-act="askReset">${t('ask')} …</button>`}
+    <button class="p-btn" data-act="closeSheet">${t('cancel')}</button>`);
+}
+async function askSend(body) {
+  A.state = 'thinking';
+  askSheet();
+  thinkingTone(true);
+  try {
+    const res = body instanceof Blob ? await api('/api/patient/ask', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api('/api/patient/ask', { method: 'POST', body });
+    A.res = res;
+    A.heard = res.heard || body.text || '';
+    A.state = 'idle';
+    askSheet();
+    if (res.audio) await playB64(res.audio);
+    else if (res.text) await speakBrowser(res.text, res.lang || S.lang);
+    if (res.status === 'recorded') refresh();
+  } catch (err) { A.state = 'idle'; toastError(err); askSheet(); }
+}
+async function askListen() {
+  if (askRec.active) { askRec.stop(); return; }
+  stopSpeaking();
+  A.state = 'listening';
+  askSheet();
+  try {
+    const r = await askRec.listen();
+    if (r.silent || r.cancelled) { A.state = 'idle'; askSheet(); return; }
+    await askSend(r.wav);
+  } catch (err) { A.state = 'idle'; toast(err.message, 'error'); askSheet(); $('#ask-in')?.focus(); }
+}
+async function askDo() {
+  const a = A.res?.action;
+  if (!a) return;
+  stopSpeaking();
+  if (a.type === 'play') {
+    closeSheet();
+    S.view = 'visits'; history.replaceState(null, '', '#/visits');
+    await refresh();
+    play(a.rxId);
+  } else if (a.type === 'book') { bookSheet(); }
+  else if (a.type === 'upload') { closeSheet(); S.view = 'today'; await refresh(); $('input[data-onchange=upload]')?.click(); }
+  else if (a.type === 'view') { closeSheet(); S.view = a.view; history.replaceState(null, '', `#/${a.view}`); refresh(); }
+}
+
+// ---------- Actions ----------
+// Shared phones: sign out removes the session AND every saved copy of records on this device.
+function clearDeviceCopies() {
+  try { Object.keys(localStorage).filter((k) => /^bd_\d+_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* storage unavailable */ }
+}
+delegate(root, {
+  signOut: async () => {
+    if (!confirm(t('signOut') + '?')) return;
+    await api('/api/patient/logout', { method: 'POST' }).catch(() => {});
+    clearDeviceCopies();
+    stopLive?.();
+    S.me = null; S.data = {};
+    history.replaceState(null, '', '/app#/login');
+    login();
+  },
+  askOpen: () => { A.res = null; A.heard = ''; askSheet(); },
+  askMic: () => askListen(),
+  askQ: (b) => askSend({ text: b.dataset.q }),
+  askDo: () => askDo(),
+  askReset: () => { A.res = null; A.heard = ''; askSheet(); },
+  go: (b) => { S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
+  toLogin: () => login(),
+  setLangLocal: (b) => { S.lang = b.dataset.l; boot(); },
+  pick: async (b) => { try { await api('/api/patient/select', { method: 'POST', body: { patientId: Number(b.dataset.id) } }); boot(); } catch (err) { toastError(err); } },
+  switchPerson: async () => { S.me = await api('/api/patient/me'); if (S.me.people.length > 1) pickPerson(); },
+  take: (b) => busy(b, async () => {
+    try { await api('/api/patient/meds/taken', { method: 'POST', body: { rxId: Number(b.dataset.rx), item: Number(b.dataset.item), slot: b.dataset.slot } }); refresh(); } catch (err) { toastError(err); }
+  }),
+  undo: async (b) => { try { await api('/api/patient/meds/undo', { method: 'POST', body: { rxId: Number(b.dataset.rx), item: Number(b.dataset.item), slot: b.dataset.slot, date: S.data.today?.today } }); refresh(); } catch (err) { toastError(err); } },
+  refill: (b) => refillSheet(b.dataset.rx, b.dataset.item, b.dataset.name),
+  doRefill: async (b) => { try { await api('/api/patient/meds/refill', { method: 'POST', body: { rxId: Number(b.dataset.rx), item: Number(b.dataset.item), quantity: Number($('#rq').value) } }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
+  times: () => timesSheet(),
+  doTimes: async () => { try { await api('/api/patient/meds/times', { method: 'POST', body: { m: $('#tm-m').value, a: $('#tm-a').value, n: $('#tm-n').value } }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
+  closeSheet: () => { rec.cancel(); askRec.cancel(); stopSpeaking(); closeSheet(); },
+  confirmMove: async (b) => { try { await api(`/api/patient/appointments/${b.dataset.id}/confirm`, { method: 'POST' }); refresh(); } catch (err) { toastError(err); } },
+  pickTime: (b) => pickTime(Number(b.dataset.id)),
+  selSlot: (b) => S.pickSel({ date: b.dataset.date, time: b.dataset.time }),
+  doReschedule: async (b) => { const s = S.pickGet(); try { await api(`/api/patient/appointments/${b.dataset.id}/reschedule`, { method: 'POST', body: s }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
+  book: () => bookSheet(),
+  selBook: (b) => S.bookSel({ date: b.dataset.date, time: b.dataset.time }),
+  doBook: async () => { const s = S.bookGet(); try { await api('/api/patient/book', { method: 'POST', body: s }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
+  play: (b) => play(Number(b.dataset.id)),
+  voiceNote: () => voiceSheet(),
+  recVoice: () => S.voiceRec?.(),
+  install: async () => { deferredInstall?.prompt(); deferredInstall = null; draw(); },
+  dismissInstall: () => { try { localStorage.setItem('bd_install_dismissed', '1'); } catch { /* ignore */ } draw(); },
+});
+root.addEventListener('change', async (e) => {
+  const a = e.target.dataset.onchange;
+  if (a === 'lang') {
+    S.lang = e.target.value;
+    document.documentElement.lang = S.lang.slice(0, 2);
+    api('/api/patient/language', { method: 'POST', body: { lang: S.lang } }).catch(() => {});
+    draw();
+  }
+  if (a === 'bookDoc') bookSheet(Number(e.target.value));
+  if (a === 'upload') {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(f.type)) return toast(t('badType'), 'error');
+    if (f.size > 10 * 1024 * 1024) return toast(t('tooBig'), 'error');
+    try {
+      await api('/api/patient/uploads', { method: 'POST', raw: f, headers: { 'Content-Type': f.type, 'X-Title': encodeURIComponent(f.name.replace(/\.[^.]+$/, '').slice(0, 60)) } });
+      toast(t('uploaded'), 'success');
+      refresh();
+    } catch (err) { toastError(err); }
+  }
+});
+root.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target.dataset.form;
+  if (form === 'login') {
+    try {
+      await api('/api/patient/login', { method: 'POST', body: { phone: $('#lp').value.replace(/\D/g, ''), pin: $('#lpin').value } });
+      history.replaceState(null, '', '/app#/today');
+      boot();
+    } catch (err) { login(err.message); }
+  }
+  if (form === 'ask') {
+    const v = $('#ask-in').value.trim();
+    if (v) askSend({ text: v });
+    return;
+  }
+  if (form === 'pin') {
+    const v = $('#np').value;
+    if (!/^\d{4}$/.test(v)) return;
+    if (e.target.dataset.step === '1') return setPin(2, v);
+    if (v !== e.target.dataset.first) return setPin(1, '', t('pinMismatch'));
+    try { await api('/api/patient/pin', { method: 'POST', body: { pin: v } }); S.me.needsPin = false; start(); } catch (err) { setPin(1, '', err.message); }
+  }
+});
+window.addEventListener('hashchange', () => {
+  const v = location.hash.replace(/^#\/?/, '').split('/')[0];
+  if (S.me?.current && ['today', 'meds', 'visits', 'notices'].includes(v) && v !== S.view) { S.view = v; draw(); refresh(); }
+});

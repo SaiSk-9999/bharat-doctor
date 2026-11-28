@@ -1,0 +1,124 @@
+// Patient records and the single "register a visit" path used by the kiosk,
+// the desk form and the desk's voice backup.
+import { one, all, run, tx, nowISO, audit, json } from './db.js';
+import { ensurePhone, takePrintablePin } from './auth.js';
+import { book, AppError } from './schedule.js';
+import { vitalWarnings } from './understand.js';
+import { emit } from './events.js';
+import { todayISO, label12 } from './time.js';
+
+export const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || ''));
+
+// Family members on one phone: names only (no clinical details) for public identification.
+export const peopleOnPhone = (phone) => all('SELECT id, name, age FROM patients WHERE phone = ? ORDER BY id', phone);
+
+export function patientCard(id) {
+  const p = one('SELECT * FROM patients WHERE id = ?', id);
+  if (!p) return null;
+  const last = one(`SELECT a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
+    WHERE a.patient_id = ? AND a.status = 'done' ORDER BY a.date DESC, a.time DESC LIMIT 1`, id);
+  return {
+    id: p.id, phone: p.phone, name: p.name, age: p.age, gender: p.gender, lang: p.lang,
+    conditions: p.conditions, allergies: p.allergies, allergies_status: p.allergies_status,
+    medicines: json(p.medicines, []), lastVisit: last || null,
+    visits: one("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND status = 'done'", id).n,
+  };
+}
+
+// Normalise a list of medicines: [{name, unsure, options}] from strings or objects.
+export function medList(input) {
+  if (!input) return [];
+  const arr = Array.isArray(input) ? input : String(input).split(/,|;|\n/);
+  return arr
+    .map((m) => (typeof m === 'string' ? { name: m.trim(), unsure: false } : { name: String(m.name || '').trim(), unsure: !!m.unsure, options: m.options || undefined }))
+    .filter((m) => m.name && !/^(none|no|nil)$/i.test(m.name));
+}
+
+export function savePatient(f0, actor) {
+  let f = f0;
+  if (!validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
+  if (!String(f.name || '').trim()) throw new AppError('name_required', 'Enter the patient’s name.');
+  ensurePhone(f.phone);
+  // Same phone + same name is the same person: never create a duplicate record.
+  if (!f.id) {
+    const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', f.phone, String(f.name));
+    if (same) f = { ...f, id: same.id };
+  }
+  const meds = f.medicines !== undefined ? JSON.stringify(medList(f.medicines)) : undefined;
+  if (f.id) {
+    const before = one('SELECT * FROM patients WHERE id = ?', f.id);
+    if (!before) throw new AppError('not_found', 'Patient not found.', 404);
+    run(`UPDATE patients SET name = ?, age = ?, gender = ?, lang = ?, medicines = COALESCE(?, medicines),
+         allergies = COALESCE(?, allergies), allergies_status = COALESCE(?, allergies_status) WHERE id = ?`,
+      String(f.name).trim(), f.age ?? before.age, f.gender ?? before.gender, f.lang || before.lang, meds ?? null,
+      f.allergies ?? null, f.allergies_status ?? null, f.id);
+    return f.id;
+  }
+  const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    f.phone, String(f.name).trim(), f.age ?? null, f.gender || null, f.lang || 'en-IN', meds ?? '[]',
+    f.allergies ?? null, f.allergies_status || 'unknown', nowISO());
+  const id = Number(r.lastInsertRowid);
+  audit(actor, 'patient.create', 'patient', id, null, { name: f.name, source: f.source });
+  return id;
+}
+
+export function addVitals(patientId, appointmentId, v, source, actor) {
+  const vals = {
+    bp_sys: num(v.bp_sys), bp_dia: num(v.bp_dia), sugar: num(v.sugar), weight: num(v.weight),
+  };
+  if (Object.values(vals).every((x) => x == null)) return null;
+  if ((vals.bp_sys == null) !== (vals.bp_dia == null)) throw new AppError('bp_incomplete', 'Enter both blood pressure numbers (top and bottom), or leave both empty.');
+  const r = run('INSERT INTO vitals (patient_id, appointment_id, bp_sys, bp_dia, sugar, weight, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    patientId, appointmentId, vals.bp_sys, vals.bp_dia, vals.sugar, vals.weight, source, actor?.name || source, nowISO());
+  audit(actor, 'vitals.add', 'vitals', Number(r.lastInsertRowid), null, vals);
+  emit('appointments', {});
+  return { ...vals, warnings: vitalWarnings(vals) };
+}
+const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
+
+// One path for every registration. Returns the appointment, plus a printable PIN
+// the first time a phone number is registered (for the desk slip).
+export function registerVisit(input, actor) {
+  return tx(() => {
+    const source = input.source || 'desk';
+    // One open visit per person per day: a repeated submit returns the existing token instead.
+    if (!input.allowDuplicate && !input.redFlag && validPhone(input.phone)) {
+      const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', input.phone, String(input.name || ''))?.id;
+      // A dated booking checks that day; an undated one ("earliest slot") checks any upcoming open visit
+      // with the same doctor, because the earliest slot may fall on a later day.
+      const today = todayISO();
+      const byDoctor = Number(input.doctorId) > 0 ? Number(input.doctorId) : null;
+      const open = pidExisting && (input.date
+        ? one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
+            WHERE a.patient_id = ? AND a.date = ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')`, pidExisting, input.date, byDoctor, byDoctor)
+        : one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
+            WHERE a.patient_id = ? AND a.date >= ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')
+            ORDER BY a.date, a.time`, pidExisting, today, byDoctor, byDoctor));
+      if (open) {
+        const when = open.date === today ? 'today' : new Date(`${open.date}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+        throw new AppError('duplicate', `${input.name} already has token ${open.token_no} with ${open.doctor} at ${label12(open.time)} ${when === 'today' ? 'today' : `on ${when}`}. Open that appointment, or book again deliberately.`, 409, { existing: open });
+      }
+    }
+    const allergiesStatus = input.allergies_status
+      || (input.allergies == null || input.allergies === '' ? 'unknown' : /^(none|no|nil|nkda)$/i.test(String(input.allergies).trim()) ? 'none' : 'listed');
+    const patientId = savePatient({
+      id: input.patientId || null,
+      phone: input.phone, name: input.name, age: input.age, gender: input.gender, lang: input.lang,
+      medicines: input.medicines, allergies: allergiesStatus === 'listed' ? input.allergies : allergiesStatus === 'none' ? null : undefined,
+      allergies_status: allergiesStatus === 'unknown' ? undefined : allergiesStatus, source,
+    }, actor);
+    const appt = book({
+      doctorId: input.doctorId || 'any', patientId, source, date: input.date, time: input.time, redFlag: input.redFlag || null,
+    }, actor);
+    run(`INSERT INTO intakes (appointment_id, complaint, duration, medicines, allergies, allergies_status, transcript, lang, unsure, source, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      appt.id, input.complaint || null, input.duration || null, JSON.stringify(medList(input.medicines)),
+      allergiesStatus === 'listed' ? input.allergies : null, allergiesStatus,
+      JSON.stringify(input.transcript || []), input.lang || null, JSON.stringify(input.unsure || []), source, nowISO());
+    let vitals = null;
+    if (input.vitals) vitals = addVitals(patientId, appt.id, input.vitals, 'desk', actor);
+    const phone = one('SELECT phone FROM patients WHERE id = ?', patientId).phone;
+    return { appointment: appt, patientId, vitals, printablePin: takePrintablePin(phone) };
+  });
+}

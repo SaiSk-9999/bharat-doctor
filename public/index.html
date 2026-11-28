@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bharat Doctor · Tell your story once</title>
+  <meta name="description" content="A voice-first OPD system for small Indian clinics: waiting-room kiosk, front desk, doctor workspace and a patient app in Telugu, Hindi, Kannada and English.">
+  <meta name="theme-color" content="#076B66">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/base.css">
+  <style>
+    body { background: radial-gradient(1000px 520px at 85% -10%, #DDF1EC 0%, var(--canvas) 60%); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { display: flex; align-items: center; gap: 12px; }
+    header img { width: 40px; height: 40px; }
+    header b { font-size: 17px; }
+    header .live { margin-left: auto; }
+    .hero { padding: 48px 0 28px; display: grid; gap: 14px; max-width: 760px; }
+    .hero .kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--primary); }
+    .hero h1 { font-size: clamp(34px, 5vw, 54px); letter-spacing: -0.03em; line-height: 1.05; }
+    .hero h1 span { color: var(--primary); }
+    .hero p { font-size: 18px; color: var(--ink-2); max-width: 640px; }
+    .te { font-family: 'Noto Sans Telugu', var(--font); font-size: 15px; color: var(--ink-3); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+    .door { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s, transform .15s, box-shadow .15s; }
+    .door:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: var(--shadow-2); }
+    .door .ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-ink); }
+    .door .ic .i { width: 24px; height: 24px; }
+    .door h2 { font-size: 20px; }
+    .door p { color: var(--ink-2); font-size: 15px; }
+    .door .go { margin-top: auto; font-weight: 700; color: var(--primary-ink); display: inline-flex; align-items: center; gap: 6px; }
+    .demo { margin-top: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
+    .demo h3 { font-size: 17px; margin-bottom: 10px; }
+    .demo ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--ink-2); }
+    .demo b { color: var(--ink); }
+    .pins { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    footer { margin-top: 28px; font-size: 13px; color: var(--ink-3); display: flex; gap: 12px; flex-wrap: wrap; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .hero { padding-top: 28px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header><img src="/icons/icon.svg" alt=""><b>Bharat Doctor</b><span class="live" id="live"><span class="pulse"></span><span id="live-t">Checking…</span></span></header>
+    <section class="hero">
+      <span class="kicker">For small clinics in India</span>
+      <h1>Tell your story <span>once.</span></h1>
+      <p>Patients speak to a kiosk in the waiting room, in Telugu, Hindi, Kannada or English. The front desk stops typing. The doctor sees what changed in 10 seconds. Elders hear their prescription in their own language at home.</p>
+      <span class="te">మీ సమస్య ఒక్కసారి చెప్పండి · अपनी बात एक बार बताइए · ನಿಮ್ಮ ಕಥೆ ಒಮ್ಮೆ ಹೇಳಿ</span>
+    </section>
+    <nav class="grid" aria-label="Open">
+      <a class="door" href="/kiosk"><span class="ic" id="i-kiosk"></span><h2>Waiting-room kiosk</h2><p>A tablet in the waiting room. The patient taps once, answers a few questions by voice, gets a token and a QR code for their phone.</p><span class="go">Open kiosk →</span></a>
+      <a class="door" href="/staff"><span class="ic" id="i-staff"></span><h2>Clinic workspace</h2><p>Front desk calendar and queue, the doctor's 10-second glance and 30-second prescription, and the owner's day at a glance.</p><span class="go">Sign in →</span></a>
+      <a class="door" href="/app"><span class="ic" id="i-app"></span><h2>Patient app</h2><p>Install from a QR code, no app store. Live queue position, prescription with a voice note, medicine reminders and refills.</p><span class="go">Open app →</span></a>
+    </nav>
+    <section class="demo" aria-labelledby="demo-h">
+      <h3 id="demo-h">Try the 3-minute demo (fictional "Rao Family Clinic")</h3>
+      <ol>
+        <li><b>Kiosk:</b> unlock with any staff PIN, tap <i>Tap and speak</i>, say you're Lakshmi (phone 98480 12345). She's recognised and booked, and gets a QR code.</li>
+        <li><b>Patient app:</b> scan the QR (or sign in with 9848012345 and PIN 2345) to see the token, the queue and the running-out alert.</li>
+        <li><b>Doctor:</b> sign in as Dr. Srinivas Rao (1111), open Lakshmi, tap <i>Same as last time</i>, dictate "Add Telma 40, 1-0-0, 30 days", then <i>Approve &amp; share</i>.</li>
+        <li><b>Back on the phone:</b> the prescription and a Telugu voice note arrive, with medicine reminders.</li>
+        <li><b>Desk (Swathi, 4444):</b> block Dr. Rao 6–7 PM. Three patients move in order, each is notified, and one goes on the call list.</li>
+      </ol>
+      <div class="pins"><span class="badge outline">Owner · Dr. Rao 1111</span><span class="badge outline">Dr. Fatima 2222</span><span class="badge outline">Dr. Kiran 3333</span><span class="badge outline">Front desk · Swathi 4444</span><span class="badge outline">Patient PIN = last 4 digits of the phone</span></div>
+    </section>
+    <footer><span>Fictional demo data only. The AI never diagnoses or prescribes: the doctor approves every prescription.</span><a href="/api/status">Service status</a></footer>
+  </div>
+  <script type="module">
+    import { icon } from '/js/icons.js';
+    document.getElementById('i-kiosk').innerHTML = icon('mic');
+    document.getElementById('i-staff').innerHTML = icon('stethoscope');
+    document.getElementById('i-app').innerHTML = icon('smartphone');
+    fetch('/api/status').then((r) => r.json()).then((s) => {
+      const t = document.getElementById('live-t');
+      t.textContent = s.live ? `Voice live${s.keys.llm ? ' · AI on' : ' · rules mode'}` : 'Voice key not set: typed mode';
+      if (!s.live) document.getElementById('live').classList.add('off');
+    }).catch(() => { document.getElementById('live-t').textContent = 'Offline'; document.getElementById('live').classList.add('off'); });
+  </script>
+</body>
+</html>

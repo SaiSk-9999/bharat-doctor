@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    # Keys are optional. Without them: typed intake, rules-based understanding, browser speech.
+    # Docker Compose reads a local .env file automatically if it exists (see .env.example).
+    environment:
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - SARVAM_STT_MODEL=${SARVAM_STT_MODEL:-saarika:v2.5}
+      - SARVAM_TTS_MODEL=${SARVAM_TTS_MODEL:-bulbul:v3}
+      - SARVAM_SPEAKER=${SARVAM_SPEAKER:-kavya}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      - LLM_MODEL=${LLM_MODEL:-gemini-3.5-flash-lite}
+      - COOKIE_SECURE=${COOKIE_SECURE:-0}
+      - ALLOW_DEMO_RESET=${ALLOW_DEMO_RESET:-1}
+    volumes:
+      - bd-data:/app/data
+    restart: unless-stopped
+volumes:
+  bd-data:

@@ -1,0 +1,184 @@
+// SQLite persistence (Node's built-in driver: no native build step).
+// One file, survives restarts. Path: data/bharat.db (a Docker volume).
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const DATA_DIR = process.env.DATA_DIR || path.join(root, 'data');
+fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+fs.mkdirSync(path.join(DATA_DIR, 'audio'), { recursive: true });
+
+export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'bharat.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS clinic (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  name TEXT NOT NULL, address TEXT, logo TEXT, languages TEXT NOT NULL DEFAULT '["te-IN","hi-IN","kn-IN","en-IN"]',
+  default_lang TEXT NOT NULL DEFAULT 'te-IN', setup_done INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS doctors (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, speciality TEXT, reg_no TEXT,
+  slot_minutes INTEGER NOT NULL DEFAULT 15, active INTEGER NOT NULL DEFAULT 1, color TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+  weekday INTEGER NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id), date TEXT NOT NULL,
+  start TEXT NOT NULL, end TEXT NOT NULL, reason TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL, removed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS doctor_status (
+  doctor_id INTEGER NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL, delay_min INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL, PRIMARY KEY (doctor_id, date)
+);
+CREATE TABLE IF NOT EXISTS staff (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','doctor','desk')),
+  doctor_id INTEGER REFERENCES doctors(id), pin_hash TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS staff_sessions (token TEXT PRIMARY KEY, staff_id INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS kiosk_devices (token TEXT PRIMARY KEY, created_by INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS phones (
+  phone TEXT PRIMARY KEY, pin_hash TEXT, pin_plain_once TEXT, failed INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0, first_login_at TEXT
+);
+CREATE TABLE IF NOT EXISTS patients (
+  id INTEGER PRIMARY KEY, phone TEXT NOT NULL REFERENCES phones(phone), name TEXT NOT NULL, age INTEGER, gender TEXT,
+  lang TEXT NOT NULL DEFAULT 'en-IN', conditions TEXT, allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
+  medicines TEXT NOT NULL DEFAULT '[]', reminder_times TEXT NOT NULL DEFAULT '{"m":"08:00","a":"14:00","n":"21:00"}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS patients_phone ON patients(phone);
+CREATE TABLE IF NOT EXISTS patient_sessions (
+  token TEXT PRIMARY KEY, phone TEXT NOT NULL, patient_id INTEGER, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handoffs (
+  token TEXT PRIMARY KEY, patient_id INTEGER NOT NULL, appointment_id INTEGER, expires_at INTEGER NOT NULL, used_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS appointments (
+  id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id), patient_id INTEGER NOT NULL REFERENCES patients(id),
+  date TEXT NOT NULL, time TEXT NOT NULL, token_no INTEGER NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL,
+  red_flag TEXT, needs_confirmation INTEGER NOT NULL DEFAULT 0, moved_from TEXT, move_reason TEXT, cancel_reason TEXT,
+  created_at TEXT NOT NULL, checked_in_at TEXT, started_at TEXT, ended_at TEXT, glance_opened_at TEXT, turn_near_sent INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS appt_day ON appointments(date, doctor_id);
+CREATE TABLE IF NOT EXISTS intakes (
+  id INTEGER PRIMARY KEY, appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  complaint TEXT, duration TEXT, medicines TEXT NOT NULL DEFAULT '[]', allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
+  transcript TEXT NOT NULL DEFAULT '[]', lang TEXT, unsure TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vitals (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, appointment_id INTEGER, bp_sys INTEGER, bp_dia INTEGER,
+  sugar INTEGER, weight REAL, source TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prescriptions (
+  id INTEGER PRIMARY KEY, appointment_id INTEGER NOT NULL, patient_id INTEGER NOT NULL, doctor_id INTEGER NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL CHECK (status IN ('draft','approved','superseded')),
+  items TEXT NOT NULL DEFAULT '[]', advice TEXT, tests TEXT, follow_up_date TEXT, diagnosis_note TEXT,
+  dictation TEXT, approved_by INTEGER, approved_at TEXT, start_date TEXT,
+  voice_lang TEXT, voice_text TEXT, voice_status TEXT, voice_file TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, appointment_id INTEGER, author_id INTEGER, text TEXT NOT NULL,
+  shared INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS uploads (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT, file TEXT, mime TEXT, size INTEGER,
+  transcript TEXT, source TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL, opened_at TEXT
+);
+CREATE TABLE IF NOT EXISTS dose_logs (
+  id INTEGER PRIMARY KEY, rx_id INTEGER NOT NULL, item INTEGER NOT NULL, date TEXT NOT NULL, slot TEXT NOT NULL,
+  taken_at INTEGER NOT NULL, UNIQUE (rx_id, item, date, slot)
+);
+CREATE TABLE IF NOT EXISTS refills (id INTEGER PRIMARY KEY, rx_id INTEGER NOT NULL, item INTEGER NOT NULL, quantity REAL NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notices (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}', dedupe TEXT UNIQUE, created_at TEXT NOT NULL, read_at TEXT, resolved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS call_list (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, appointment_id INTEGER, message TEXT NOT NULL,
+  created_at TEXT NOT NULL, called_at TEXT, called_by INTEGER
+);
+CREATE TABLE IF NOT EXISTS staff_alerts (
+  id INTEGER PRIMARY KEY, type TEXT NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
+  doctor_id INTEGER, created_at TEXT NOT NULL, ack_at TEXT, ack_by INTEGER
+);
+CREATE TABLE IF NOT EXISTS voice_plays (id INTEGER PRIMARY KEY, rx_id INTEGER NOT NULL, at TEXT NOT NULL, where_ TEXT);
+CREATE TABLE IF NOT EXISTS patient_updates (
+  id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, lang TEXT,
+  data TEXT NOT NULL DEFAULT '{}', red_flag TEXT, created_by TEXT, created_at TEXT NOT NULL, seen_at TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, role TEXT, intent TEXT, outcome TEXT, ms INTEGER, meta TEXT NOT NULL DEFAULT '{}', at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY, actor TEXT NOT NULL, role TEXT, action TEXT NOT NULL, entity TEXT, entity_id INTEGER,
+  before TEXT, after TEXT, at TEXT NOT NULL
+);
+`);
+
+export const one = (sql, ...p) => db.prepare(sql).get(...p);
+export const all = (sql, ...p) => db.prepare(sql).all(...p);
+export const run = (sql, ...p) => db.prepare(sql).run(...p);
+
+let depth = 0;
+// Runs fn atomically. Nested calls join the outer transaction.
+export function tx(fn) {
+  if (depth > 0) return fn();
+  depth++;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    depth--;
+  }
+}
+
+export const nowISO = () => new Date().toISOString();
+export const json = (s, fallback = null) => {
+  try {
+    return s == null ? fallback : JSON.parse(s);
+  } catch {
+    return fallback;
+  }
+};
+
+// Who did what, when, before/after. Called for every staff mutation.
+export function audit(actor, action, entity, entityId, before, after) {
+  run(
+    'INSERT INTO audit (actor, role, action, entity, entity_id, before, after, at) VALUES (?,?,?,?,?,?,?,?)',
+    actor?.name || String(actor || 'system'),
+    actor?.role || null,
+    action,
+    entity || null,
+    entityId ?? null,
+    before == null ? null : JSON.stringify(before),
+    after == null ? null : JSON.stringify(after),
+    nowISO(),
+  );
+}
+
+// Measured product events (voice commands, kiosk completions, vitals source). Never patient content.
+export function track(kind, { role = null, intent = null, outcome = null, ms = null, meta = {} } = {}) {
+  run('INSERT INTO events (kind, role, intent, outcome, ms, meta, at) VALUES (?,?,?,?,?,?,?)', kind, role, intent, outcome, ms, JSON.stringify(meta), nowISO());
+}
+
+export function wipe() {
+  for (const t of ['events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
+    'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
+    'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
+    run(`DELETE FROM ${t}`);
+  }
+  for (const dir of ['uploads', 'audio']) {
+    for (const f of fs.readdirSync(path.join(DATA_DIR, dir))) fs.rmSync(path.join(DATA_DIR, dir, f), { force: true });
+  }
+}

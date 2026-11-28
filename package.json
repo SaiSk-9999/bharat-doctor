@@ -1,0 +1,19 @@
+{
+  "name": "bharat-doctor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-first OPD system for small Indian clinics: waiting-room kiosk, front desk, doctor workspace and patient app. Tell your story once.",
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "LLM_API_KEY= SARVAM_API_KEY= DB_FILE=:memory: DATA_DIR=./.test-data node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

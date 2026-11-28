@@ -1,0 +1,286 @@
+// Staff workspace shell: sign-in, role navigation, live updates, alerts.
+import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy } from './core.js';
+
+export const app = { me: null, clinic: null, voice: {}, doctors: [], today: todayIST(), online: true, alerts: [], calls: 0, view: null, ctx: {} };
+const root = $('#root');
+
+const VIEWS = {
+  opd: { label: 'OPD Command Center', icon: 'home', load: () => import('./opd.js') },
+  vitals: { label: 'Vitals Mode', icon: 'heart', load: () => import('./vitals.js') },
+  today: { label: 'Today', icon: 'gauge', load: () => import('./owner.js') },
+  calendar: { label: 'Calendar', icon: 'calendar', load: () => import('./calendar.js') },
+  queue: { label: 'Queue', icon: 'queue', load: () => import('./queue.js') },
+  consult: { label: 'Consultations', icon: 'stethoscope', load: () => import('./consult.js') },
+  calls: { label: 'Call list', icon: 'phone', load: () => import('./calls.js') },
+  export: { label: 'Export', icon: 'download', load: () => import('./export.js') },
+  audit: { label: 'Audit log', icon: 'shield', load: () => import('./audit.js') },
+  setup: { label: 'Clinic setup', icon: 'settings', load: () => import('./setup.js') },
+};
+const NAV = {
+  owner: ['today', 'opd', 'calendar', 'vitals', 'consult', 'queue', 'calls', 'export', 'audit', 'setup'],
+  desk: ['opd', 'calendar', 'vitals', 'queue', 'calls', 'export'],
+  doctor: ['consult', 'calendar'],
+};
+const HOME = { owner: 'today', desk: 'opd', doctor: 'consult' };
+const allowed = (name) => NAV[app.me.role].includes(name) && (name !== 'consult' || app.me.doctor_id);
+
+// ---------- Boot ----------
+boot();
+async function boot() {
+  try {
+    const me = await api('/api/staff/me');
+    Object.assign(app, me);
+    await loadDoctors();
+    shell();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return signIn();
+    mount(root, html`<div class="empty">${ic('wifiOff')}<h3>Can't reach the clinic server</h3><p>${err.message}</p><button class="btn primary" onclick="location.reload()" style="margin-top:12px">Try again</button></div>`);
+  }
+}
+
+export async function loadDoctors() {
+  app.doctors = (await api('/api/doctors')).doctors;
+  return app.doctors;
+}
+export const doctorById = (id) => app.doctors.find((d) => d.id === Number(id));
+
+// ---------- Sign in ----------
+async function signIn() {
+  let data;
+  try {
+    data = await api('/api/public/clinic');
+  } catch (err) {
+    return mount(root, html`<div class="empty">${ic('wifiOff')}<h3>Can't reach the clinic server</h3><p>${err.message}</p></div>`);
+  }
+  const { clinic, staff } = data;
+  let who = null;
+  let pin = '';
+  const ROLE = { owner: 'Owner', doctor: 'Doctor', desk: 'Front desk' };
+  const render = () => mount(root, html`
+    <div class="signin">
+      <section class="signin-brand">
+        <div>
+          <div class="mark">${clinic.logo ? raw(`<img src="${esc(clinic.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`) : initials(clinic.name)}</div>
+          <h1>${clinic.name}</h1>
+          <p class="lede">${clinic.address || ''}</p>
+          <ul>
+            <li>${ic('mic')}<span>Patients tell their story once, at the waiting-room kiosk.</span></li>
+            <li>${ic('stethoscope')}<span>Doctors see what changed in 10 seconds.</span></li>
+            <li>${ic('volume')}<span>Elders hear their prescription in their own language.</span></li>
+          </ul>
+        </div>
+        <p class="promise">Tell your story once · Bharat Doctor</p>
+      </section>
+      <section class="signin-panel" aria-labelledby="si-h">
+        ${!who ? html`
+          <div><h2 id="si-h">Who's signing in?</h2><p class="muted small" style="margin-top:4px">Choose your name, then enter your 4-digit PIN.</p></div>
+          <div class="who-list">${staff.map((s) => html`
+            <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${s.role === 'desk' ? '#5B45A6' : s.role === 'owner' ? '#076B66' : '#1559A3'}">${initials(s.name)}</span>
+            <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
+          <details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>
+          <p class="small muted">Waiting-room kiosk? <a href="/kiosk">Open kiosk mode</a> · Patient? <a href="/app">Open the patient app</a></p>`
+        : html`
+          <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
+          <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px">${initials(who.name)}</span>
+            <h2 id="si-h">${who.name}</h2><p class="muted small">${ROLE[who.role]} · enter your PIN</p></div>
+          <div class="pin-dots" id="dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => html`<span class="${i < pin.length ? 'on' : ''}"></span>`)}</div>
+          <label class="sr-only" for="pin-in">PIN</label>
+          <input id="pin-in" class="sr-only" inputmode="numeric" autocomplete="one-time-code" maxlength="4" value="${pin}">
+          <div class="keypad" role="group" aria-label="PIN keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button data-act="digit" data-d="${n}">${n}</button>`)}
+            <button class="fn" data-act="clear">Clear</button><button data-act="digit" data-d="0">0</button><button class="fn" data-act="del" aria-label="Delete">${ic('arrowL')}</button></div>
+          <p class="lockout" id="lockout" role="alert"></p>`}
+      </section>
+    </div>`);
+  render();
+  const focusPin = () => $('#pin-in')?.focus();
+  async function submit() {
+    try {
+      await api('/api/staff/login', { method: 'POST', body: { staffId: who.id, pin } });
+      boot();
+    } catch (err) {
+      pin = '';
+      render();
+      focusPin();
+      $('#dots').classList.add('shake');
+      let left = err.body?.retryInSec;
+      const el = $('#lockout');
+      if (left) {
+        const tick = () => {
+          if (!el.isConnected) return;
+          el.textContent = left > 0 ? `Locked. Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+          if (left-- > 0) setTimeout(tick, 1000);
+        };
+        tick();
+      } else el.textContent = err.message;
+    }
+  }
+  const add = (d) => {
+    if (pin.length >= 4) return;
+    pin += d;
+    $$('#dots span').forEach((s, i) => s.classList.toggle('on', i < pin.length));
+    if (pin.length === 4) submit();
+  };
+  delegate(root, {
+    who: (el) => { who = staff.find((s) => s.id === Number(el.dataset.id)); pin = ''; render(); focusPin(); },
+    back: () => { who = null; render(); },
+    digit: (el) => add(el.dataset.d),
+    clear: () => { pin = ''; render(); focusPin(); },
+    del: () => { pin = pin.slice(0, -1); render(); focusPin(); },
+  });
+  // Typed or pasted digits (some keyboards and autofill send input events, not key presses).
+  root.addEventListener('input', (e) => {
+    if (e.target.id !== 'pin-in') return;
+    const digits = e.target.value.replace(/\D/g, '');
+    e.target.value = '';
+    for (const d of digits) add(d);
+  });
+  root.addEventListener('keydown', (e) => {
+    if (!who || e.target.id === 'pin-in' && !/^\d$|Backspace/.test(e.key)) return;
+    if (/^\d$/.test(e.key)) { e.preventDefault(); add(e.key); }
+    else if (e.key === 'Backspace') { pin = pin.slice(0, -1); render(); focusPin(); }
+  });
+}
+
+// ---------- Shell ----------
+function shell() {
+  const nav = NAV[app.me.role].filter(allowed);
+  mount(root, html`
+    <div class="shell">
+      <nav class="rail" aria-label="Main">
+        <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
+          <div class="grow"><b>${app.clinic.name}</b><span>Clinic workspace</span></div></div>
+        ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
+        ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
+        <div class="sep"></div>
+        ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open kiosk</span></a>` : ''}
+        <div class="me"><span class="avatar sm">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
+          <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
+      </nav>
+      <div class="main">
+        <header class="topbar">
+          <div class="grow" style="min-width:0"><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
+          <div id="cmd" class="cmd-host"></div>
+          <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live</span></span>
+          ${app.me.role !== 'doctor' ? html`<button class="btn primary sm hide-desktop" data-act="register" id="reg-top">${ic('userPlus', 's')}<span class="hide-sm">Register</span></button>` : ''}
+          <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
+        </header>
+        <div class="alerts" id="alerts" aria-live="assertive"></div>
+        <main class="content" id="view" tabindex="-1"></main>
+      </div>
+      <nav class="mobile-nav" aria-label="Main">${nav.slice(0, 5).map((n) => html`<a href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label.split(' ')[0]}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}</nav>
+    </div>`);
+  const mq = matchMedia('(min-width: 1025px)');
+  const fixTop = () => { $('#reg-top')?.classList.toggle('hidden', mq.matches); $('#logout-top')?.classList.toggle('hidden', mq.matches); };
+  mq.addEventListener('change', fixTop);
+  fixTop();
+
+  delegate(root, {
+    register: () => openRegister(),
+    logout: async () => {
+      await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
+      location.hash = '';
+      location.reload();
+    },
+    ackAlert: async (el) => {
+      await api(`/api/alerts/${el.dataset.id}/ack`, { method: 'POST' }).catch(toastError);
+      loadAlerts();
+    },
+    openAppt: (el) => openAppointment(Number(el.dataset.id)),
+  });
+
+  window.addEventListener('hashchange', route);
+  import('./command.js').then((m) => m.mountCommandBar($('#cmd')));
+  route();
+  loadAlerts();
+  loadCalls();
+  live('/api/staff/events', onLive, (ok) => {
+    app.online = ok;
+    const el = $('#live');
+    el.classList.toggle('off', !ok);
+    el.querySelector('span:last-child').textContent = ok ? 'Live' : 'Reconnecting…';
+    el.title = ok ? 'Live updates on' : 'Connection lost: showing the last data we received. Reconnecting…';
+  });
+}
+
+let current = null;
+async function route() {
+  const [, name = HOME[app.me.role], ...rest] = (location.hash || '').replace(/^#/, '').split('/');
+  if (name === 'register') {
+    history.replaceState(null, '', `#/${app.view || HOME[app.me.role]}`);
+    return openRegister();
+  }
+  const target = allowed(name) ? name : HOME[app.me.role];
+  if (target !== name) return void (location.hash = `#/${target}`);
+  $$('[data-nav]').forEach((a) => (a.getAttribute('data-nav') === target ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const el = $('#view');
+  if (app.view !== target) {
+    current?.destroy?.();
+    el.innerHTML = '<div class="skel" style="height:120px"></div>';
+  }
+  app.view = target;
+  app.ctx = {};
+  const mod = (await VIEWS[target].load()).default;
+  current = mod;
+  setTitle(VIEWS[target].label);
+  try {
+    await mod.render(el, { params: rest, setTitle });
+  } catch (err) {
+    mount(el, html`<div class="banner critical">${ic('alert')}<div><b>This screen couldn't load.</b> ${err.message} <button class="btn sm" onclick="location.reload()">Reload</button></div></div>`);
+  }
+}
+export function setTitle(title, sub = '') {
+  $('#view-title').textContent = title;
+  $('#view-sub').textContent = sub;
+  document.title = `${title} · ${app.clinic.name}`;
+}
+
+const refreshView = debounce((evt) => current?.onChange?.(evt), 200);
+async function onLive(evt) {
+  if (evt.type === 'reset') return location.reload();
+  if (evt.type === 'alert' || evt.type === 'resync') loadAlerts(evt);
+  if (evt.type === 'calls' || evt.type === 'resync' || evt.type === 'appointments') loadCalls();
+  if (evt.type === 'setup' || evt.type === 'doctorStatus' || evt.type === 'resync') await loadDoctors();
+  refreshView(evt);
+}
+
+let seenCritical = new Set(JSON.parse(sessionStorage.getItem('bd_seen_alerts') || '[]'));
+async function loadAlerts() {
+  let alerts = [];
+  try { alerts = (await api('/api/alerts')).alerts; } catch { return; }
+  app.alerts = alerts;
+  const critical = alerts.filter((a) => a.level === 'critical');
+  const other = alerts.filter((a) => a.level !== 'critical').slice(0, 3);
+  if (critical.some((a) => !seenCritical.has(a.id))) {
+    alertSound();
+    critical.forEach((a) => seenCritical.add(a.id));
+    try { sessionStorage.setItem('bd_seen_alerts', JSON.stringify([...seenCritical])); } catch { /* ignore */ }
+  }
+  mount($('#alerts'), html`
+    ${critical.map((a) => html`<div class="alert-urgent" role="alert">${ic('alert')}<div class="grow"><b>${a.message}</b><div class="xs" style="opacity:.85">${new Date(a.created_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</div></div>
+      ${a.data?.appointmentId ? html`<button class="btn sm" data-act="openAppt" data-id="${a.data.appointmentId}">Open</button>` : ''}
+      <button class="btn sm" data-act="ackAlert" data-id="${a.id}">I'm on it</button></div>`)}
+    ${other.map((a) => html`<div class="alert-row ${a.level}">${ic(a.type === 'moved' ? 'calendar' : a.type === 'kiosk_help' ? 'help' : 'bell')}<span class="grow">${a.message}</span>
+      <button class="btn ghost sm" data-act="ackAlert" data-id="${a.id}">Dismiss</button></div>`)}`);
+  $('#alerts').classList.toggle('hidden', !alerts.length);
+}
+
+async function loadCalls() {
+  if (app.me.role === 'doctor') return;
+  try {
+    const { calls } = await api('/api/calls');
+    app.calls = calls.length;
+    $$('[data-count="calls"]').forEach((el) => { el.textContent = calls.length; el.classList.toggle('hidden', !calls.length); });
+  } catch { /* ignore */ }
+}
+
+// ---------- Cross-view actions ----------
+export async function openRegister(prefill = {}) {
+  if (app.me.role === 'doctor') return;
+  const mod = await import('./register.js');
+  mod.openRegister(prefill);
+}
+export async function openAppointment(id) {
+  const mod = await import('./appointment.js');
+  mod.openAppointment(id);
+}
+export { toast, confirmDialog, busy, dateLabel };

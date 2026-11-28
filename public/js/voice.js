@@ -1,0 +1,112 @@
+// Hands-free voice capture: starts listening, detects when the speaker stops,
+// and returns a 16 kHz mono WAV (what speech-to-text likes best). No "stop" tap needed.
+const TARGET_RATE = 16000;
+
+export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpeechMs = 8000, maxMs = 30000 } = {}) {
+  let ctx, stream, source, node, chunks, state;
+
+  async function ensureMic() {
+    if (stream) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      const e = new Error(window.isSecureContext ? 'This browser cannot use the microphone.' : 'The microphone needs a secure (https) connection.');
+      e.code = 'unsupported';
+      throw e;
+    }
+    try {
+      // Some browsers never answer a blocked permission prompt: give up after 10 s so the screen can offer typing.
+      stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }),
+        new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'NotAllowedError' })), 10000)),
+      ]);
+    } catch (err) {
+      const e = new Error(err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'No microphone was found.');
+      e.code = err.name === 'NotAllowedError' ? 'denied' : 'no_mic';
+      throw e;
+    }
+  }
+
+  // Resolves { wav: Blob|null, silent: boolean, ms }.
+  async function listen({ onLevel, onSpeech, maxMs: limit = maxMs } = {}) {
+    await ensureMic();
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') await ctx.resume();
+    return new Promise((resolve) => {
+      source = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      chunks = [];
+      state = { started: performance.now(), lastVoice: 0, heard: false, done: false, resolve };
+      node.onaudioprocess = (e) => {
+        if (state.done) return;
+        const data = e.inputBuffer.getChannelData(0);
+        chunks.push(new Float32Array(data));
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+        const rms = Math.sqrt(sum / data.length);
+        onLevel?.(rms);
+        const now = performance.now();
+        if (rms > speechLevel) {
+          if (!state.heard) onSpeech?.();
+          state.heard = true;
+          state.lastVoice = now;
+        }
+        const elapsed = now - state.started;
+        if ((state.heard && now - state.lastVoice > endSilenceMs) || (!state.heard && elapsed > noSpeechMs) || elapsed > limit) finish();
+      };
+      source.connect(node);
+      node.connect(ctx.destination);
+    });
+  }
+
+  function finish() {
+    if (!state || state.done) return;
+    state.done = true;
+    try { source.disconnect(); node.disconnect(); } catch { /* already */ }
+    const silent = !state.heard;
+    state.resolve({ wav: silent ? null : encodeWav(merge(chunks), ctx.sampleRate), silent, ms: Math.round(performance.now() - state.started) });
+  }
+  function cancel() {
+    if (!state || state.done) return;
+    state.done = true;
+    try { source.disconnect(); node.disconnect(); } catch { /* already */ }
+    state.resolve({ wav: null, silent: true, cancelled: true });
+  }
+  function release() {
+    cancel();
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  return { listen, stop: finish, cancel, release, get active() { return !!state && !state.done; } };
+}
+
+function merge(list) {
+  const out = new Float32Array(list.reduce((n, c) => n + c.length, 0));
+  let o = 0;
+  for (const c of list) { out.set(c, o); o += c.length; }
+  return out;
+}
+function downsample(buf, rate) {
+  if (rate === TARGET_RATE) return buf;
+  const ratio = rate / TARGET_RATE;
+  const out = new Float32Array(Math.floor(buf.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(buf.length, Math.floor((i + 1) * ratio));
+    let s = 0;
+    for (let j = a; j < b; j++) s += buf[j];
+    out[i] = s / Math.max(1, b - a);
+  }
+  return out;
+}
+function encodeWav(samples, rate) {
+  const data = downsample(samples, rate);
+  const buffer = new ArrayBuffer(44 + data.length * 2);
+  const v = new DataView(buffer);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, TARGET_RATE, true);
+  v.setUint32(28, TARGET_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, data.length * 2, true);
+  for (let i = 0, o = 44; i < data.length; i++, o += 2) {
+    const s = Math.max(-1, Math.min(1, data[i]));
+    v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}

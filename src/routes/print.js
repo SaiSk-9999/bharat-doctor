@@ -1,0 +1,110 @@
+// Printable pages: A4 prescription, token slip, OPD export. Save as PDF from the print dialog.
+import fs from 'node:fs';
+import express from 'express';
+import QRCode from 'qrcode';
+import { one, json, audit } from '../db.js';
+import { staffFromReq, patientSession, canSeePatient } from '../auth.js';
+import { clinicPublic } from '../clinic.js';
+import { getAppointment } from '../schedule.js';
+import { exportRows } from './staff.js';
+import { sendSafe } from './patient.js';
+import { label12, dayLabel, todayISO } from '../time.js';
+
+const r = express.Router();
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const DOSE = { m: 'Morning', a: 'Afternoon', n: 'Night' };
+const FOOD = { after: 'After food', before: 'Before food', any: '—' };
+const FORM = { tab: 'Tab', cap: 'Cap', syrup: 'Syrup', inj: 'Inj', drops: 'Drops', cream: 'Cream', other: '' };
+
+const page = (title, body, extraCss = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><link rel="stylesheet" href="/css/print.css">${extraCss ? `<style>${extraCss}</style>` : ''}</head>
+<body><div class="toolbar no-print"><button onclick="window.print()">Print / Save as PDF</button><button onclick="history.length > 1 ? history.back() : window.close()">Close</button></div>${body}</body></html>`;
+
+function header(clinic, right = '') {
+  return `<header class="hdr">${clinic.logo ? `<img class="logo" src="${esc(clinic.logo)}" alt="">` : `<div class="mono">${esc(clinic.name.slice(0, 1))}</div>`}
+  <div><h1>${esc(clinic.name)}</h1><p>${esc(clinic.address || '')}</p></div><div class="right">${right}</div></header>`;
+}
+
+// Prescription: staff of the clinic, or the patient (family) who owns it.
+r.get('/print/rx/:id', (req, res) => {
+  const rx = one("SELECT * FROM prescriptions WHERE id = ? AND status IN ('approved','superseded')", Number(req.params.id));
+  if (!rx) return res.status(404).send(page('Not found', '<p class="pad">This prescription is not approved yet, or does not exist.</p>'));
+  const staff = staffFromReq(req);
+  const ps = patientSession(req);
+  const allowed = (staff && canSeePatient(staff, rx.patient_id)) || (ps && ps.patientIds.includes(rx.patient_id));
+  if (!allowed) return res.status(403).send(page('Sign in', '<p class="pad">Please sign in to view this prescription.</p>'));
+  const p = one('SELECT * FROM patients WHERE id = ?', rx.patient_id);
+  const d = one('SELECT * FROM doctors WHERE id = ?', rx.doctor_id);
+  const a = getAppointment(rx.appointment_id);
+  const intake = one('SELECT complaint FROM intakes WHERE appointment_id = ?', rx.appointment_id);
+  const approver = one('SELECT name FROM staff WHERE id = ?', rx.approved_by);
+  const items = json(rx.items, []);
+  const rows = items.map((it, i) => {
+    const counts = String(it.dose_pattern).split('-');
+    const when = ['m', 'a', 'n'].map((k, j) => (Number(counts[j]) ? `${DOSE[k]} ${counts[j]}` : null)).filter(Boolean).join(' · ');
+    return `<tr><td class="n">${i + 1}</td><td><b>${esc(FORM[it.form] || '')} ${esc(it.drug)} ${esc(it.strength)}</b></td><td><span class="pat">${esc(it.dose_pattern)}</span><br><small>${esc(when)}</small></td><td>${esc(FOOD[it.food] || '—')}</td><td>${esc(it.days)} days</td><td>${esc(it.quantity)}</td></tr>`;
+  }).join('');
+  const body = `<main class="sheet">${header(clinicPublic(), `<b>${esc(d.name)}</b><br>${esc(d.speciality || '')}<br>Reg. no: ${esc(d.reg_no || '__________')}`)}
+  <section class="pt"><div><span>Patient</span><b>${esc(p.name)}</b> ${p.age ? `· ${esc(p.age)} y` : ''} ${p.gender ? `· ${esc(p.gender)}` : ''}</div>
+  <div><span>Date</span><b>${esc(dayLabel(a.date))}</b></div><div><span>Token</span><b>${esc(a.token_no)}</b></div></section>
+  ${intake?.complaint ? `<p class="cc"><span>Complaint</span> ${esc(intake.complaint)}</p>` : ''}
+  <h2>℞</h2>
+  ${items.length ? `<table class="rx"><thead><tr><th>#</th><th>Medicine</th><th>When</th><th>Food</th><th>Duration</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No medicines.</p>'}
+  ${rx.advice ? `<p class="blk"><span>Advice</span>${esc(rx.advice)}</p>` : ''}
+  ${rx.tests ? `<p class="blk"><span>Tests</span>${esc(rx.tests)}</p>` : ''}
+  ${rx.follow_up_date ? `<p class="blk"><span>Follow-up</span>${esc(dayLabel(rx.follow_up_date))}</p>` : ''}
+  <footer class="approved">Approved digitally by ${esc(approver?.name || d.name)} on ${esc(new Date(rx.approved_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }))} · Version ${esc(rx.version)}${rx.status === 'superseded' ? ' · <b>Replaced by a newer version</b>' : ''}
+  <br><small>Dose pattern = morning-afternoon-night. This record of approval is not a certified digital signature.</small></footer></main>`;
+  res.send(page(`Prescription · ${p.name}`, body));
+});
+
+// Token slip with QR (phone pre-filled; the PIN is printed, never put in the link).
+r.get('/print/slip/:id', async (req, res) => {
+  const staff = staffFromReq(req);
+  if (!staff || staff.role === 'doctor') return res.status(403).send(page('Sign in', '<p class="pad">Front desk sign-in needed.</p>'));
+  const a = getAppointment(Number(req.params.id));
+  if (!a) return res.status(404).send(page('Not found', '<p class="pad">Appointment not found.</p>'));
+  const ph = one('SELECT pin_plain_once FROM phones WHERE phone = ?', a.phone);
+  const url = `${req.protocol}://${req.get('host')}/app/#/login?phone=${a.phone}`;
+  const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  audit(staff, 'slip.print', 'appointment', a.id);
+  const body = `<main class="slip">${header(clinicPublic())}
+  <div class="tok"><span>Token</span><b>${esc(a.token_no)}</b></div>
+  <p class="who">${esc(a.patient)}</p>
+  <p class="when">${esc(a.doctor)}<br>${esc(dayLabel(a.date))} · ${esc(label12(a.time))}</p>
+  <div class="qr">${qr}</div>
+  <p class="steps">Scan with your phone camera → open → <b>Add to Home screen</b></p>
+  <p class="pin">${ph?.pin_plain_once ? `Your app PIN: <b>${esc(ph.pin_plain_once)}</b>` : 'Use your app PIN. Forgot it? Ask the desk.'}</p></main>`;
+  res.send(page(`Token ${a.token_no}`, body));
+});
+
+r.get('/print/export', (req, res) => {
+  const staff = staffFromReq(req);
+  if (!staff || staff.role === 'doctor') return res.status(403).send(page('Sign in', '<p class="pad">Owner or desk sign-in needed.</p>'));
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : todayISO();
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : from;
+  const rows = exportRows(from, to);
+  audit(staff, 'export.pdf', 'export', null, null, { from, to, rows: rows.length });
+  const body = `<main class="sheet wide">${header(clinicPublic(), `<b>OPD register</b><br>${esc(dayLabel(from))}${to !== from ? ` – ${esc(dayLabel(to))}` : ''}<br>${rows.length} visits`)}
+  <table class="rx ex"><thead><tr><th>Date</th><th>Token</th><th>Doctor</th><th>Patient</th><th>Age</th><th>Phone</th><th>Complaint</th><th>Vitals</th><th>Prescription</th><th>Status</th></tr></thead>
+  <tbody>${rows.map((x) => `<tr><td>${esc(x.date)}<br><small>${esc(x.time)}</small></td><td>${esc(x.token)}</td><td>${esc(x.doctor)}</td><td>${esc(x.patient)}</td><td>${esc(x.age)}</td><td>${esc(x.phone)}</td><td>${esc(x.complaint)}</td><td>${esc(x.vitals)}</td><td>${esc(x.rx)}</td><td>${esc(x.status)}</td></tr>`).join('') || '<tr><td colspan="10">No visits in this range.</td></tr>'}</tbody></table>
+  <footer class="approved">Exported by ${esc(staff.name)} on ${esc(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}. Contains personal health data: store securely.</footer></main>`;
+  res.send(page('OPD export', body, '@page { size: A4 landscape; }'));
+});
+
+// Staff media: voice notes and uploads (role-checked).
+r.get('/media/rx/:id.wav', (req, res) => {
+  const staff = staffFromReq(req);
+  const rx = one('SELECT * FROM prescriptions WHERE id = ?', Number(req.params.id));
+  if (!staff || !rx || !canSeePatient(staff, rx.patient_id) || !rx.voice_file || !fs.existsSync(rx.voice_file)) return res.status(404).end();
+  res.setHeader('Content-Type', 'audio/wav');
+  fs.createReadStream(rx.voice_file).pipe(res);
+});
+r.get('/media/upload/:id', (req, res) => {
+  const staff = staffFromReq(req);
+  const u = one('SELECT * FROM uploads WHERE id = ?', Number(req.params.id));
+  if (!staff || staff.role === 'desk' || !u?.file || !canSeePatient(staff, u.patient_id) || !fs.existsSync(u.file)) return res.status(404).end();
+  sendSafe(res, u);
+});
+
+export default r;

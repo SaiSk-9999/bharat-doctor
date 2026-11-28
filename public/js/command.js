@@ -1,0 +1,241 @@
+// "Speak to Bharat Doctor": one voice/typing entry point for every staff role.
+// Shows what was heard and understood, asks only for what's missing, previews changes,
+// and executes only after an explicit confirmation. Read-only questions answer directly.
+import { api, html, mount, ic, $, delegate, toastError, esc, debounce } from './core.js';
+import { createRecorder } from './voice.js';
+import { app, openRegister, openAppointment } from './staff.js';
+
+const S = { open: false, state: 'ready', res: null, text: '', examples: [], err: null };
+const rec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 7000, maxMs: 20000 });
+let panel;
+let bar;
+
+export function mountCommandBar(host) {
+  bar = host;
+  mount(host, html`<button class="cmd-trigger" data-act="cmdOpen" aria-haspopup="dialog" aria-expanded="false" title="Speak to Bharat Doctor (press /)">
+    <span class="cmd-mic">${ic('mic', 's')}</span><span class="cmd-ph">Speak to Bharat Doctor…</span><kbd>/</kbd></button>`);
+  delegate(host, { cmdOpen: () => open() });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.querySelector('.drawer, .modal')) { e.preventDefault(); open(); }
+    if (e.key === 'Escape' && S.open) close();
+  });
+  api('/api/voice/examples').then((r) => { S.examples = r.examples; }).catch(() => {});
+}
+
+function open(startListening = false) {
+  if (S.open) return;
+  S.open = true;
+  bar.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'true');
+  panel = document.createElement('div');
+  panel.className = 'cmd-wrap';
+  panel.innerHTML = '<div class="cmd-scrim" data-act="close"></div><section class="cmd-panel" role="dialog" aria-modal="true" aria-label="Speak to Bharat Doctor"></section>';
+  document.body.append(panel);
+  delegate(panel, actions);
+  panel.addEventListener('submit', (e) => { if (e.target.matches('[data-clarify]')) return; e.preventDefault(); const v = panel.querySelector('#cmd-in')?.value.trim(); if (v) send({ text: v }); });
+  draw();
+  panel.querySelector('#cmd-in')?.focus();
+  if (startListening) listen();
+}
+function close() {
+  rec.cancel();
+  if (S.res?.status === 'preview' && S.res.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {});
+  S.open = false;
+  Object.assign(S, { state: 'ready', res: null, err: null });
+  panel?.remove();
+  bar.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'false');
+}
+
+const STATE_LABEL = {
+  ready: 'Tap the mic and speak, or type. Press Enter to send.',
+  listening: 'Listening… it stops when you pause.',
+  processing: 'Understanding…',
+  executing: 'Doing it…',
+};
+
+function draw() {
+  if (!panel) return;
+  const r = S.res;
+  const voiceOk = app.voice.stt && !S.micBroken;
+  mount(panel.querySelector('.cmd-panel'), html`
+    <form class="cmd-row" autocomplete="off">
+      ${voiceOk ? html`<button type="button" class="cmd-micbtn ${S.state === 'listening' ? 'on' : ''}" data-act="mic" aria-label="${S.state === 'listening' ? 'Stop listening' : 'Speak'}">${ic(S.state === 'listening' ? 'stop' : 'mic')}</button>` : ''}
+      <label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label>
+      <input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${S.state === 'listening' ? 'disabled' : ''}>
+      <button class="btn primary" type="submit" ${['processing', 'executing'].includes(S.state) ? 'disabled' : ''}>Send</button>
+      <button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button>
+    </form>
+    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : STATE_LABEL[S.state] || ''}
+      ${!voiceOk ? html`<span class="faint"> · ${app.voice.stt ? 'Microphone unavailable: typing works' : 'Voice key not set: typing works'}</span>` : ''}</div>
+    ${r ? result(r) : suggestions()}`);
+}
+
+const placeholder = () => ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Rao is 30 minutes late”', doctor: 'e.g. “What changed since her last visit?”', owner: 'e.g. “How many patients did we see today?”' }[app.me.role]);
+
+function suggestions() {
+  const list = S.examples.slice(0, 8);
+  return html`<div class="cmd-body"><div class="cmd-h">Try saying</div><div class="cmd-sugs">${list.map((e) => html`<button class="chip-btn" data-act="try" data-t="${e.example}">${e.example}</button>`)}</div>
+    <p class="xs faint" style="margin-top:12px">Changes are always shown first and need your confirmation. Your role decides what you can ask for.</p></div>`;
+}
+
+function understood(r) {
+  return html`<div class="cmd-heard"><span class="faint">${S.lastVoice ? 'You said' : 'You typed'}:</span> “${r.heard}”${r.intentLabel ? html` <span class="badge teal">${r.intentLabel}</span>` : ''}${r.via === 'llm' ? html` <span class="badge outline" title="Understood by AI; every value is checked against clinic records">AI</span>` : ''}${r.aiUnavailable ? html` <span class="badge amber">AI unavailable: rules used</span>` : ''}</div>`;
+}
+
+function rows(items) {
+  return items?.length ? html`<div class="cmd-rows">${items.map((i) => html`<${i.appointmentId ? 'button' : 'div'} class="cmd-item ${i.warn ? 'warn' : ''}" ${i.appointmentId ? html`data-act="openAppt" data-id="${i.appointmentId}"` : ''}>
+    <span class="grow"><b>${i.label}</b>${i.sub ? html`<span class="sub">${i.sub}</span>` : ''}</span>${i.value ? html`<span class="val">${i.warn ? ic('alert', 's') : ''}${i.value}</span>` : ''}</${i.appointmentId ? 'button' : 'div'}>`)}</div>` : '';
+}
+
+function result(r) {
+  const nav = r.navigate ? navLabel(r.navigate) : null;
+  switch (r.status) {
+    case 'answer':
+      return html`<div class="cmd-body">${understood(r)}<div class="cmd-card"><h3>${r.title}</h3>${rows(r.items)}
+        ${nav ? html`<div class="cmd-actions"><button class="btn" data-act="go">${nav} ${ic('arrowR', 's')}</button></div>` : ''}</div></div>`;
+    case 'preview':
+      return html`<div class="cmd-body">${understood(r)}${r.uncertain ? html`<div class="banner caution">${ic('wifiOff')}<div><b>Connection lost: we couldn’t confirm whether this happened.</b> Tap Confirm again when you’re back online; it is safe and won’t repeat.</div></div>` : ''}<div class="cmd-card preview"><div class="cmd-kicker">${ic('eye', 's')} Check before it happens</div><h3>${r.title}</h3>${rows(r.items)}
+        ${r.effects?.length ? html`<ul class="cmd-effects">${r.effects.map((e) => html`<li>${e}</li>`)}</ul>` : ''}
+        <div class="cmd-actions"><button class="btn primary" data-act="confirm" autofocus>${ic('check', 's')} ${r.confirmLabel || 'Confirm'}</button><button class="btn" data-act="cancel">Cancel</button>
+          <button class="btn ghost" data-act="edit">${ic('edit', 's')} Change what I said</button></div></div></div>`;
+    case 'clarify':
+      return html`<div class="cmd-body">${understood(r)}<div class="cmd-card"><div class="cmd-kicker">${ic('help', 's')} One more detail</div><h3>${r.question}</h3>
+        ${r.options?.length ? html`<div class="cmd-opts">${r.options.map((o, k) => html`<button class="cmd-opt" data-act="pick" data-k="${k}"><b>${o.label}</b>${o.sub ? html`<span>${o.sub}</span>` : ''}</button>`)}</div>` : ''}
+        ${r.needsText ? html`<form class="cmd-row" data-clarify="1" style="margin-top:10px"><input id="cmd-clar" class="cmd-input" placeholder="Type the answer" autocomplete="off"><button class="btn primary">Continue</button></form>` : ''}
+        <div class="cmd-actions"><button class="btn ghost" data-act="cancel">Cancel</button></div></div></div>`;
+    case 'done':
+      return html`<div class="cmd-body">${understood(r)}<div class="cmd-card done"><h3>${ic('checkCircle')} ${r.message}</h3>
+        ${r.moved?.length ? rows(r.moved.map((m) => ({ label: m.patient, value: `${m.from.time} → ${m.to.time}`, sub: m.nextDay ? `${m.to.date} · needs confirmation` : m.call ? 'Call needed' : 'Notified' }))) : ''}
+        <div class="cmd-actions">${nav ? html`<button class="btn" data-act="go">${nav} ${ic('arrowR', 's')}</button>` : ''}<button class="btn ghost" data-act="again">Say something else</button></div></div></div>`;
+    case 'navigate':
+      return html`<div class="cmd-body">${understood(r)}<div class="cmd-card"><h3>${r.message}</h3><div class="cmd-actions"><button class="btn primary" data-act="go">${nav || 'Open'} ${ic('arrowR', 's')}</button></div></div></div>`;
+    case 'urgent':
+      return html`<div class="cmd-body">${understood(r)}<div class="redflag">${ic('alert', 'l')}<div>${r.message}</div></div>
+        ${r.id && r.title ? html`<div class="cmd-card preview"><h3>${r.title}</h3>${rows(r.items)}<div class="cmd-actions"><button class="btn danger" data-act="confirm" autofocus>${ic('alert', 's')} Mark urgent</button><button class="btn" data-act="cancel">Not now</button></div></div>` : ''}</div>`;
+    case 'refused':
+      return html`<div class="cmd-body"><div class="banner caution">${ic('shield')}<div>${r.message}</div></div></div>`;
+    case 'rejected':
+      return html`<div class="cmd-body">${understood(r)}<div class="banner caution">${ic('lock')}<div>${r.message}</div></div></div>`;
+    case 'failed': case 'expired':
+      return html`<div class="cmd-body">${understood(r)}<div class="banner critical">${ic('alert')}<div>${r.message || 'That didn’t work. Nothing was changed.'}</div></div></div>`;
+    case 'cancelled':
+      return html`<div class="cmd-body"><div class="banner info">${ic('ban')}<div>${r.message}</div></div>${suggestions()}</div>`;
+    default:
+      return html`<div class="cmd-body">${r.heard ? understood(r) : ''}<div class="banner info">${ic('help')}<div>${r.message || 'I didn’t understand that.'}</div></div>${S.examples.length ? suggestions() : ''}</div>`;
+  }
+}
+
+function navLabel(n) {
+  if (n.open) return 'Open appointment';
+  if (n.view === 'register') return 'Open registration';
+  if (n.view === 'consult') return n.appointmentId ? 'Open patient' : 'Open my queue';
+  return { opd: 'Open OPD Command Center', queue: 'Open queue', today: 'Open Today', calendar: 'Open calendar', calls: 'Open call list', export: 'Open export', vitals: 'Open Vitals Mode' }[n.view] || 'Open';
+}
+function go(n) {
+  close();
+  if (!n) return;
+  if (n.open) return openAppointment(n.open);
+  if (n.view === 'register') return openRegister({ phone: n.phone, doctorId: n.doctorId || undefined });
+  if (n.printRx) window.open(`/print/rx/${n.printRx}`, '_blank', 'noopener');
+  if (n.view === 'consult') { location.hash = n.appointmentId ? `#/consult/${n.appointmentId}` : '#/consult'; return; }
+  if (n.view) location.hash = `#/${n.view}`;
+}
+
+async function send(body) {
+  S.state = 'processing';
+  S.err = null;
+  S.lastVoice = body instanceof Blob;
+  if (body.text) S.text = body.text;
+  draw();
+  const ctx = { view: app.view, appointmentId: app.ctx?.appointmentId || null, date: app.ctx?.date || null };
+  try {
+    const res = body instanceof Blob
+      ? await api('/api/voice/command', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav', 'X-Ctx': encodeURIComponent(JSON.stringify(ctx)) } })
+      : await api('/api/voice/command', { method: 'POST', body: { text: body.text, ctx } });
+    S.res = res;
+    if (res.heard) S.text = res.heard;
+    S.state = 'ready';
+    afterResult(res);
+  } catch (err) {
+    S.state = 'ready';
+    S.err = err.code === 'offline' ? 'No connection: nothing was sent. Use the screen, or try again.' : err.message;
+  }
+  draw();
+}
+function afterResult(res) {
+  if (res.status === 'urgent') import('./core.js').then((m) => m.alertSound());
+  // Done actions that change what's on screen: refresh the current view through live updates (SSE) automatically.
+  if (res.status === 'done' && res.navigate?.view === 'consult' && app.view === 'consult') go(res.navigate);
+}
+
+async function listen() {
+  if (rec.active) { rec.stop(); return; }
+  S.state = 'listening';
+  S.err = null;
+  draw();
+  try {
+    const r = await rec.listen();
+    if (r.cancelled) return;
+    if (r.silent) { S.state = 'ready'; S.err = 'I didn’t hear anything. Try again, or type it.'; draw(); return; }
+    await send(r.wav);
+  } catch (err) {
+    S.micBroken = true;
+    S.state = 'ready';
+    S.err = `${err.message} You can type instead.`;
+    draw();
+    panel?.querySelector('#cmd-in')?.focus();
+  }
+}
+
+const actions = {
+  close: () => close(),
+  mic: () => listen(),
+  try: (b) => send({ text: b.dataset.t }),
+  again: () => { S.res = null; S.text = ''; draw(); panel.querySelector('#cmd-in')?.focus(); },
+  edit: () => { if (S.res?.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {}); S.res = null; draw(); const i = panel.querySelector('#cmd-in'); i?.focus(); i?.select(); },
+  cancel: async () => {
+    const id = S.res?.id;
+    S.res = id ? await api(`/api/voice/command/${id}/cancel`, { method: 'POST' }).catch(() => ({ status: 'cancelled', message: 'Cancelled.' })) : null;
+    draw();
+  },
+  confirm: async (b) => {
+    if (S.state === 'executing') return;
+    S.state = 'executing';
+    b.disabled = true;
+    draw();
+    const keep = S.res;
+    try { S.res = { ...(await api(`/api/voice/command/${keep.id}/confirm`, { method: 'POST' })), heard: keep.heard }; } catch (err) {
+      // We can't know whether the server finished: keep the preview; confirming again is safe (it never runs twice).
+      S.res = err.code === 'offline' ? { ...keep, uncertain: true } : { status: 'failed', message: err.message, heard: keep.heard };
+    }
+    S.state = 'ready';
+    draw();
+    afterResult(S.res);
+  },
+  pick: async (b) => {
+    const opt = S.res.options[Number(b.dataset.k)];
+    S.state = 'processing';
+    draw();
+    try { const res = await api(`/api/voice/command/${S.res.id}/choose`, { method: 'POST', body: { slot: S.res.slot, value: opt.value } }); S.res = { ...res, heard: S.res.heard }; } catch (err) { toastError(err); }
+    S.state = 'ready';
+    draw();
+  },
+  go: () => go(S.res?.navigate),
+  openAppt: (b) => { close(); openAppointment(Number(b.dataset.id)); },
+};
+
+document.addEventListener('submit', async (e) => {
+  if (!e.target.matches('[data-clarify]')) return;
+  e.preventDefault();
+  const v = e.target.querySelector('#cmd-clar').value.trim();
+  if (!v) return;
+  S.state = 'processing';
+  draw();
+  try { const res = await api(`/api/voice/command/${S.res.id}/choose`, { method: 'POST', body: { slot: S.res.slot, value: v } }); S.res = { ...res, heard: `${S.res.heard} · ${v}` }; } catch (err) { toastError(err); }
+  S.state = 'ready';
+  draw();
+}, true);
+
+export const openCommand = open;
+// Open the panel and run a request straight away (e.g. a one-tap "What changed?" chip).
+export function askCommand(text) { open(); send({ text }); }
+export { esc, debounce };
