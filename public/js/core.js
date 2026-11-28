@@ -246,7 +246,7 @@ export const fmtPhone = (p) => (p ? `${p.slice(0, 5)} ${p.slice(5)}` : '');
 
 export const STATUS = {
   registered: { label: 'Registered', cls: 'blue' },
-  vitals: { label: 'Vitals done', cls: 'violet' },
+  vitals: { label: 'Ready for doctor', cls: 'violet' }, // past the vitals step; readings may be absent (shown separately)
   waiting: { label: 'Waiting', cls: 'amber' },
   with_doctor: { label: 'With doctor', cls: 'teal' },
   rx_pending: { label: 'Rx pending', cls: 'teal' },

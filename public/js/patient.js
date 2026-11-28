@@ -157,7 +157,7 @@ function viewToday() {
   d.appointments.slice(1, 3).forEach((x) => out.push(html`<div class="p-card"><div class="p-row"><span class="tok">${x.token}</span><div class="grow"><b>${x.doctor}</b><div class="muted small">${day(x.date)} · ${x.label}</div></div></div></div>`));
   for (const cx of d.cancelled) out.push(html`<div class="p-card" style="border-color:var(--line)"><div class="p-row">${ic('ban')}<div><b>${t('cancelled')}</b><div class="muted small">${cx.doctor} · ${day(cx.date)} ${cx.label}${cx.reason ? ` · ${cx.reason}` : ''}</div></div></div></div>`);
   if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('book')}</button></div>`);
-  if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#A8D9CF;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
+  if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#B3CDF4;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
     <button class="p-btn primary block" data-act="go" data-v="visits">${ic('volume')} ${t('listenRx')}</button></div>`);
   if (d.nextMeds) out.push(html`<div class="p-card"><div class="slot-h"><span class="ill ${d.nextMeds.slot}">${ic({ m: 'sun', a: 'afternoon', n: 'moon' }[d.nextMeds.slot], 'l')}</span><div><b>${t(d.nextMeds.slot)}</b><div class="muted small">${time12(d.nextMeds.time)}</div></div></div>
     ${d.nextMeds.meds.map((m) => medRow(m, d.nextMeds.slot))}</div>`);
@@ -242,7 +242,7 @@ function viewVisits() {
       ${v.rx.advice ? html`<div class="small"><b>${t('advice')}:</b> ${v.rx.advice}</div>` : ''}${v.rx.tests ? html`<div class="small"><b>${t('tests')}:</b> ${v.rx.tests}</div>` : ''}
       ${v.rx.follow_up_date ? html`<div class="small"><b>${t('followUp')}:</b> ${day(v.rx.follow_up_date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>` : ''}
       ${v.sharedNotes.map((n) => html`<div class="small">${ic('edit', 's')} ${n.text}</div>`)}
-      <a class="p-btn ghost" href="/print/rx/${v.rx.id}" target="_blank" rel="noopener">${ic('printer')} ${t('print')}</a>` : ''}
+      <a class="p-btn ghost p-print" href="/print/rx/${v.rx.id}" target="_blank" rel="noopener">${ic('printer')} ${t('print')}</a>` : ''}
   </section>`);
   if (!out.length) out.push(html`<div class="p-card"><div class="empty">${ic('file')}<h3>${t('noVisits')}</h3></div></div>`);
   if (d.uploads.length) out.push(html`<section class="p-card"><h2>${ic('file')} ${t('reports')}</h2>${d.uploads.map((u) => html`<div class="p-row" style="padding:6px 0;border-top:1px solid var(--line-2)">${ic(u.kind === 'voice' ? 'mic' : u.kind === 'pdf' ? 'file' : 'image')}

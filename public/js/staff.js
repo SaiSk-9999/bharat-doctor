@@ -44,6 +44,9 @@ export async function loadDoctors() {
 }
 export const doctorById = (id) => app.doctors.find((d) => d.id === Number(id));
 
+// One colour per role, used on every avatar so a person looks the same everywhere.
+const roleColor = (role) => (role === 'desk' ? 'var(--violet)' : role === 'owner' ? 'var(--primary)' : 'var(--info)');
+
 // ---------- Sign in ----------
 async function signIn() {
   let data;
@@ -75,13 +78,13 @@ async function signIn() {
         ${!who ? html`
           <div><h2 id="si-h">Who's signing in?</h2><p class="muted small" style="margin-top:4px">Choose your name, then enter your 4-digit PIN.</p></div>
           <div class="who-list">${staff.map((s) => html`
-            <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${s.role === 'desk' ? '#5B45A6' : s.role === 'owner' ? '#076B66' : '#1559A3'}">${initials(s.name)}</span>
+            <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${roleColor(s.role)}">${initials(s.name)}</span>
             <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
-          <details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>
+          ${data.demo ? html`<details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
           <p class="small muted">Waiting-room kiosk? <a href="/kiosk">Open kiosk mode</a> · Patient? <a href="/app">Open the patient app</a></p>`
         : html`
           <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
-          <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px">${initials(who.name)}</span>
+          <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px;background:${roleColor(who.role)}">${initials(who.name)}</span>
             <h2 id="si-h">${who.name}</h2><p class="muted small">${ROLE[who.role]} · enter your PIN</p></div>
           <div class="pin-dots" id="dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => html`<span class="${i < pin.length ? 'on' : ''}"></span>`)}</div>
           <label class="sr-only" for="pin-in">PIN</label>
@@ -153,7 +156,7 @@ function shell() {
         ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
         <div class="sep"></div>
         ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open kiosk</span></a>` : ''}
-        <div class="me"><span class="avatar sm">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
+        <div class="me"><span class="avatar sm" style="background:${roleColor(app.me.role)}">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
       </nav>
       <div class="main">

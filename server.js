@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { config, keys } from './src/config.js';
+import { config, keys, providerState } from './src/config.js';
 import { isEmpty, seed } from './src/seed.js';
 import { audit } from './src/db.js';
 import { startTicker } from './src/meds.js';
@@ -31,8 +31,8 @@ app.use(express.json({ limit: '1mb' }));
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.get('/api/status', (req, res) => {
-  const missing = [!keys.sarvam && 'SARVAM_API_KEY', !keys.llm && 'LLM_API_KEY'].filter(Boolean);
-  res.json({ ok: true, live: keys.sarvam, keys, missing, models: { stt: config.sarvamSttModel, tts: config.sarvamTtsModel, llm: keys.llm ? config.llmModel : null } });
+  const missing = [providerState().sarvam === 'not_set' && 'SARVAM_API_KEY', !keys.llm && 'LLM_API_KEY'].filter(Boolean);
+  res.json({ ok: true, live: keys.sarvam, demo: config.demoMode, keys: { sarvam: keys.sarvam, llm: keys.llm }, providers: providerState(), missing, models: { stt: config.sarvamSttModel, tts: config.sarvamTtsModel, llm: keys.llm ? config.llmModel : null } });
 });
 
 app.use('/api', staff);

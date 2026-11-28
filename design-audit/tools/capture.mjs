@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUT = path.join(ROOT, 'design-audit', 'screenshots');
+const OUT = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : path.join(ROOT, 'design-audit', 'screenshots');
 const NO_KEYS = !!process.env.NO_KEYS;
 const PORT = NO_KEYS ? 3078 : 3077;
 const BASE = `http://localhost:${PORT}`;
@@ -110,7 +110,7 @@ if (!NO_KEYS) {
   // ---------- 05 Speak to Bharat Doctor (command panel) ----------
   await step('command', async () => {
     await staffLogin(4, '4444'); await size(1440, 900); await nav('/staff#/opd', 1800);
-    await ev(`document.body.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`); await sleep(700); await shot('05-voice-command/panel-open-1440', 'Speak to Bharat Doctor: panel with suggestions');
+    await ev(`document.querySelector('.cmd-trigger')?.click()`); await sleep(900); await shot('05-voice-command/panel-open-1440', 'Speak to Bharat Doctor: panel with suggestions');
     const say = async (text, name, note, ms = 4500) => { await ev(`const i = document.querySelector('#cmd-in'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit();`); await sleep(ms); await shot(name, note); };
     await say('How many patients are waiting?', '05-voice-command/answer-read-only-1440', 'Read-only answer');
     await click('[data-act=again]'); await sleep(300);

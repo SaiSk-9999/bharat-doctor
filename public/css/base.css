@@ -1,19 +1,20 @@
 /* Bharat Doctor design system: "Calm Clinical Intelligence".
    One token set for staff, kiosk and patient surfaces. */
 :root {
-  --canvas: #F5F7F6;
+  --canvas: #F7F9FC;
   --surface: #FFFFFF;
-  --surface-2: #FAFBFB;
-  --ink: #172B2A;
-  --ink-2: #53646A;
-  --ink-3: #5F6F73;
-  --line: #D9E3E1;
-  --line-2: #E8EEED;
-  --line-strong: #7F918F;
-  --primary: #076B66;
-  --primary-hover: #055650;
-  --primary-soft: #E5F4F1;
-  --primary-ink: #04443F;
+  --surface-2: #F8FAFC;
+  --ink: #111827;
+  --ink-2: #475569;
+  --ink-3: #526176;
+  --line: #E2E8F0;
+  --line-2: #EDF1F6;
+  --line-strong: #73829A;
+  --primary: #1763DC;
+  --primary-hover: #1454BE;
+  --primary-pressed: #10459B;
+  --primary-soft: #EFF6FF;
+  --primary-ink: #1348A1;
   --caution: #8A5700;
   --caution-soft: #FFF4DA;
   --caution-line: #F0D28E;
@@ -27,16 +28,25 @@
   --info-soft: #E6F0FB;
   --violet: #5B45A6;
   --violet-soft: #EFEBFA;
-  --focus: #1C7CD6;
+  --focus: #1763DC;
   --radius-s: 8px;
   --radius: 12px;
   --radius-l: 16px;
-  --shadow-1: 0 1px 2px rgba(16, 40, 38, 0.06);
-  --shadow-2: 0 4px 16px rgba(16, 40, 38, 0.08);
-  --shadow-3: 0 18px 48px rgba(16, 40, 38, 0.16);
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-2: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --shadow-3: 0 18px 48px rgba(15, 23, 42, 0.16);
   --font: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Design system 3.0 scales (docs/uplift/DESIGN_SYSTEM_3.0.md). New code uses these; older rules migrate gradually. */
+  --ai: var(--violet);
+  --ai-soft: var(--violet-soft);
+  --line-input: var(--line-strong);
+  --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+  --radius-xl: 24px; --radius-pill: 999px;
+  --dur-fast: 100ms; --dur: 180ms; --dur-slow: 320ms;
+  --z-sticky: 20; --z-nav: 30; --z-drawer: 40; --z-modal: 50; --z-toast: 60;
   color-scheme: light;
 }
 
@@ -83,7 +93,7 @@ p { margin: 0; }
   white-space: nowrap; transition: background 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), transform 0.05s;
   text-decoration: none; user-select: none;
 }
-.btn:hover { border-color: #BFCFCC; background: var(--surface-2); }
+.btn:hover { border-color: #C3CEDC; background: var(--surface-2); }
 .btn:active { transform: translateY(1px); }
 .btn[disabled], .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
@@ -115,8 +125,8 @@ p { margin: 0; }
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 textarea.input { min-height: 72px; resize: vertical; line-height: 1.45; }
-.input:hover { border-color: #BFCFCC; }
-.input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(7, 107, 102, 0.16); }
+.input:hover { border-color: #C3CEDC; }
+.input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(23, 99, 220, 0.16); }
 .input.invalid { border-color: var(--critical); box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.1); }
 .input.warn { border-color: var(--caution); background: var(--caution-soft); }
 .input.lg { min-height: 52px; font-size: 18px; padding: 10px 14px; }
@@ -133,7 +143,7 @@ textarea.input { min-height: 72px; resize: vertical; line-height: 1.45; }
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
   background: var(--surface); font-weight: 500; font-size: 14px; color: var(--ink);
 }
-.chip-btn:hover { border-color: #BFCFCC; }
+.chip-btn:hover { border-color: #C3CEDC; }
 .chip-btn[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-ink); font-weight: 600; }
 
 /* ---------- Badges / status ---------- */

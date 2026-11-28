@@ -1,0 +1,584 @@
+{
+ "capturedAt": "2026-11-28T18:15:02.873Z",
+ "base": "isolated server, fresh fictional seed",
+ "shots": [
+  {
+   "file": "docs/uplift/screenshots-after/01-landing/landing-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Landing page (/) — three doors to kiosk, workspace, patient app",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/01-landing/landing-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Landing page (/) — three doors to kiosk, workspace, patient app",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/01-landing/landing-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Landing page (/) — three doors to kiosk, workspace, patient app",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/02-staff-signin/signin-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Staff sign-in: who is signing in",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/02-staff-signin/signin-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Staff sign-in: who is signing in",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/02-staff-signin/signin-pin-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Staff PIN pad after choosing Swathi (front desk)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/02-staff-signin/signin-wrong-pin-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Error state: wrong PIN",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/opd-command-center-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Desk home: OPD Command Center (lanes Expected → Done)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/opd-command-center-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Desk home: OPD Command Center (lanes Expected → Done)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/opd-command-center-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Desk home: OPD Command Center (lanes Expected → Done)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/calendar-day-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Calendar, day view, one column per doctor",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/calendar-day-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Calendar, day view, one column per doctor",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/calendar-day-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Calendar, day view, one column per doctor",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/calendar-week-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Calendar, week view",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/queue-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Queue with honest wait estimates",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/queue-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Queue with honest wait estimates",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/vitals-mode-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Vitals Mode: next patient selected, voice line + 4 fields",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/vitals-mode-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Vitals Mode: next patient selected, voice line + 4 fields",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/registration-drawer-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "New registration drawer (voice panel + typed fields)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/registration-drawer-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "New registration drawer (voice panel + typed fields)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/call-list-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Call list (patients without the app)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/export-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Export",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/04-reschedule/calendar-before-block-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Calendar 2026-11-30 before blocking Dr. Rao 18:00–19:00",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/04-reschedule/calendar-after-block-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "After block: 3 patients moved in order; alert banner",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/04-reschedule/calendar-after-block-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "After block, mobile",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/panel-open-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Speak to Bharat Doctor: panel with suggestions",
+   "keys": "live keys"
+  },
+  {
+   "file": null,
+   "note": "command FAILED: TypeError: Cannot set properties of null (setting 'value')\n    at <anonymous>:1:69\n    at <anonymous>:1:187"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/consult-glance-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Doctor workspace: queue, identity bar, 10-second glance, Rx panel",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/consult-glance-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Doctor workspace: queue, identity bar, 10-second glance, Rx panel",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/consult-glance-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Doctor workspace: queue, identity bar, 10-second glance, Rx panel",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/consult-history-trends-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Since last visit: trends, timeline, uploads (scrolled)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/rx-draft-unsure-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Rx draft: copied + dictated item with missing fields highlighted; approval blocked",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-consent-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Consultation recording: consent gate",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-consent-ticked-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Consent ticked: Start recording enabled",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-live-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Recording live (fake microphone): red dot, timer, pause/stop",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-paused-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Recording paused",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-stopped-ready-to-generate-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Stopped: Save & generate draft",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/recording-draft-review-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Generated draft for review: source tags, evidence, Not stated",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/rx-ready-to-approve-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Rx complete: Approve & share enabled",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/06-doctor/rx-approved-voice-note-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Approved v1: shared, voice note status/player for the desk",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/today-dashboard-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Owner: Today dashboard (KPIs, doctor strips, effort saved)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/today-dashboard-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Owner: Today dashboard (KPIs, doctor strips, effort saved)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/today-dashboard-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Owner: Today dashboard (KPIs, doctor strips, effort saved)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/setup-clinic-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Clinic setup",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/setup-doctors-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Clinic setup: doctors & timings",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/07-owner/audit-log-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Audit log",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/locked-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Kiosk locked (staff PIN to set up)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/welcome-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Kiosk welcome: invitation in 4 languages + Tap and speak orb",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/welcome-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Kiosk welcome: invitation in 4 languages + Tap and speak orb",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/welcome-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Kiosk welcome: invitation in 4 languages + Tap and speak orb",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/welcome-telugu-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Kiosk welcome in Telugu",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-phone-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Phone number step",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-phone-keypad-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Phone keypad (private typing)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-phone-confirm-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Number read-back: spoken yes or tap (small orb keeps listening)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-returning-patient-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Returning patient recognised (next step)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-next-step-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Following step",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/talk-next-step-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Same step at 375px",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/typed-form-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Typed alternative form",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/booked-qr-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Booked: token + one-time QR (10 min)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/booked-qr-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Booked screen, landscape",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/urgent-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Danger sign: emergency screen (fixed 108 line, staff alerted)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/08-kiosk/urgent-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Emergency screen, mobile",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/03-desk/urgent-alert-banner-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Desk: critical urgent alert banner after kiosk danger sign",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Patient sign-in (phone + PIN)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Patient sign-in (phone + PIN)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-error-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Error state: wrong PIN",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/who-picker-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Family phone: whose details?",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/medicines-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Medicines: morning/afternoon/night, Taken, running out",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-player-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Visits: prescription + Listen player + caption",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/player-preparing-or-loading-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Player right after tapping Listen",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/player-playing-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Player playing: progress, replay, speed",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/notices-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Notices",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/ask-sheet-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Ask sheet (voice question to own records)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/first-pin-setup-telugu-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "First use: set family PIN (Telugu)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-telugu-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Visits in Telugu (script rendering)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/medicines-telugu-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Medicines in Telugu",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-telugu-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Visits at tablet width",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/10-print/prescription-a4-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Printable A4 prescription",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/10-print/prescription-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Prescription page opened on a phone (patient app → Print / PDF)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/10-print/token-slip-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Printable token slip with QR (desk)",
+   "keys": "live keys"
+  }
+ ]
+}

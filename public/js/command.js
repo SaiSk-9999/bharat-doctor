@@ -162,7 +162,8 @@ async function send(body) {
     afterResult(res);
   } catch (err) {
     S.state = 'ready';
-    S.err = err.code === 'offline' ? 'No connection: nothing was sent. Use the screen, or try again.' : err.message;
+    if (err.code === 'key_not_set') { app.voice.stt = false; S.micBroken = true; S.err = 'Voice is unavailable right now. Type your request instead.'; }
+    else S.err = err.code === 'offline' ? 'No connection: nothing was sent. Use the screen, or try again.' : err.message;
   }
   draw();
 }

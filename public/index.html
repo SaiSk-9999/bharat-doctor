@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Bharat Doctor · Tell your story once</title>
   <meta name="description" content="A voice-first OPD system for small Indian clinics: waiting-room kiosk, front desk, doctor workspace and a patient app in Telugu, Hindi, Kannada and English.">
-  <meta name="theme-color" content="#076B66">
+  <meta name="theme-color" content="#1763DC">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/base.css">
   <style>
-    body { background: radial-gradient(1000px 520px at 85% -10%, #DDF1EC 0%, var(--canvas) 60%); }
+    body { background: radial-gradient(1000px 520px at 85% -10%, #E3EEFD 0%, var(--canvas) 60%); }
     .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
     header { display: flex; align-items: center; gap: 12px; }
     header img { width: 40px; height: 40px; }
@@ -45,7 +45,7 @@
   <div class="wrap">
     <header><img src="/icons/icon.svg" alt=""><b>Bharat Doctor</b><span class="live" id="live"><span class="pulse"></span><span id="live-t">Checking…</span></span></header>
     <section class="hero">
-      <span class="kicker">For small clinics in India</span>
+      <span class="kicker">You speak. Care begins. · For small clinics in India</span>
       <h1>Tell your story <span>once.</span></h1>
       <p>Patients speak to a kiosk in the waiting room, in Telugu, Hindi, Kannada or English. The front desk stops typing. The doctor sees what changed in 10 seconds. Elders hear their prescription in their own language at home.</p>
       <span class="te">మీ సమస్య ఒక్కసారి చెప్పండి · अपनी बात एक बार बताइए · ನಿಮ್ಮ ಕಥೆ ಒಮ್ಮೆ ಹೇಳಿ</span>
@@ -55,7 +55,7 @@
       <a class="door" href="/staff"><span class="ic" id="i-staff"></span><h2>Clinic workspace</h2><p>Front desk calendar and queue, the doctor's 10-second glance and 30-second prescription, and the owner's day at a glance.</p><span class="go">Sign in →</span></a>
       <a class="door" href="/app"><span class="ic" id="i-app"></span><h2>Patient app</h2><p>Install from a QR code, no app store. Live queue position, prescription with a voice note, medicine reminders and refills.</p><span class="go">Open app →</span></a>
     </nav>
-    <section class="demo" aria-labelledby="demo-h">
+    <section class="demo" aria-labelledby="demo-h" id="demo" hidden>
       <h3 id="demo-h">Try the 3-minute demo (fictional "Rao Family Clinic")</h3>
       <ol>
         <li><b>Kiosk:</b> unlock with any staff PIN, tap <i>Tap and speak</i>, say you're Lakshmi (phone 98480 12345). She's recognised and booked, and gets a QR code.</li>
@@ -75,8 +75,9 @@
     document.getElementById('i-app').innerHTML = icon('smartphone');
     fetch('/api/status').then((r) => r.json()).then((s) => {
       const t = document.getElementById('live-t');
-      t.textContent = s.live ? `Voice live${s.keys.llm ? ' · AI on' : ' · rules mode'}` : 'Voice key not set: typed mode';
+      t.textContent = s.live ? `Voice live${s.keys.llm ? ' · AI on' : ' · rules mode'}` : s.providers?.sarvam === 'unavailable' ? 'Voice paused: typed mode' : 'Voice key not set: typed mode';
       if (!s.live) document.getElementById('live').classList.add('off');
+      if (s.demo) document.getElementById('demo').hidden = false;
     }).catch(() => { document.getElementById('live-t').textContent = 'Offline'; document.getElementById('live').classList.add('off'); });
   </script>
 </body>

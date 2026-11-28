@@ -354,8 +354,10 @@ function drawRec() {
     return mount(box, html`${head()}<div class="card-b stack" style="gap:10px">
       ${working || st === 'stopped' ? html`<ol class="rec-steps">${step(false, true, 'Recording completed')}${step(st === 'transcribing', st === 'generating', `Transcribing the conversation${recUi.pending ? ` (${recUi.pending} left)` : ''}`)}${step(st === 'generating', false, 'Picking out what was said')}${step(false, false, 'Draft ready for your review')}</ol>` : ''}
       ${st === 'failed' ? html`<div class="banner critical">${ic('alert')}<div>${s?.error || recUi.err || 'The draft could not be prepared.'} The transcript is kept.</div></div>` : ''}
-      ${segs.length ? html`<details class="rec-tr"><summary>Transcript so far (${segs.length} part${segs.length > 1 ? 's' : ''})</summary>${segs.map((x) => html`<p>${x.text}</p>`)}</details>` : html`<p class="small faint">Nothing was transcribed yet.</p>`}
-      ${!working ? html`<div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recGenerate" ${segs.length ? '' : 'disabled'}>${ic('sparkle', 's')} ${st === 'failed' ? 'Try again' : 'Save & generate draft'}</button><button class="btn" data-act="recResume">${ic('mic', 's')} Record more</button><span class="spacer"></span><button class="btn ghost" data-act="recDiscard">Discard</button></div>` : ''}
+      ${segs.length ? html`<details class="rec-tr"><summary>Transcript so far (${segs.length} part${segs.length > 1 ? 's' : ''})</summary>${segs.map((x) => html`<p>${x.text}</p>`)}</details>` : ''}
+      ${!working && !segs.length ? html`<div class="banner info">${ic('mic')}<div><b>No speech was picked up in this recording.</b> Check that the microphone is close and not muted, then record again, or write the notes yourself. Nothing was saved.</div></div>
+        <div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recResume">${ic('mic', 's')} Record again</button><button class="btn" data-act="recWrite">${ic('edit', 's')} Write notes instead</button><span class="spacer"></span><button class="btn ghost" data-act="recDiscard">Discard</button></div>` : ''}
+      ${!working && segs.length ? html`<div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recGenerate">${ic('sparkle', 's')} ${st === 'failed' ? 'Try again' : 'Generate draft'}</button><button class="btn" data-act="recResume">${ic('mic', 's')} Record more</button><span class="spacer"></span><button class="btn ghost" data-act="recDiscard">Discard</button></div>` : ''}
       ${recUi.err && st !== 'failed' ? html`<p class="small" style="color:var(--critical)">${recUi.err}</p>` : ''}</div>`);
   }
   // ready / saved: review workspace
@@ -471,9 +473,15 @@ const actions = {
     const apptId = currentId;
     try { const v = await api(`/api/consult/${apptId}/recording`, { method: 'POST', body: { patientConsent: true } }); recSess = v; recUi.fields = null; await beginRecording(v.id, apptId); } catch (err) { toastError(err); }
   },
-  recFinish: async () => { await stopRecording('done'); actions.recGenerate(); },
+  recFinish: async () => {
+    await stopRecording('done');
+    // Generate exactly once, and only when speech was actually transcribed; otherwise show the empty state.
+    if ((recSess?.segments || []).length) actions.recGenerate();
+    else { recUi.phase = 'stopped'; drawRec(); }
+  },
+  recWrite: () => { const n = $('#note', el); n?.scrollIntoView({ behavior: 'smooth', block: 'center' }); n?.focus(); },
   recGenerate: async () => {
-    if (!recSess) return;
+    if (!recSess || recUi.phase === 'transcribing' || recUi.phase === 'generating') return; // one generation at a time
     const { id, appointmentId } = recSess;
     recUi.phase = 'transcribing';
     drawRec();

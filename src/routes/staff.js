@@ -1,7 +1,7 @@
 // Staff API: owner, doctor, desk. Every route checks the role server-side.
 import express from 'express';
 import { one, all, run, json, audit, nowISO, track } from '../db.js';
-import { keys } from '../config.js';
+import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
 import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
@@ -39,7 +39,7 @@ const visibleDoctorIds = (staff, requested) => {
 
 // ---------- public bits for the sign-in screen ----------
 r.get('/public/clinic', (req, res) => {
-  res.json({ clinic: clinicPublic(), staff: staffList(), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() });
+  res.json({ clinic: clinicPublic(), staff: staffList(), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, demo: config.demoMode, today: todayISO() });
 });
 
 // ---------- auth ----------

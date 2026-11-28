@@ -1,0 +1,125 @@
+{
+ "capturedAt": "2026-11-28T18:18:29.648Z",
+ "base": "isolated server, fresh fictional seed",
+ "shots": [
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Patient sign-in (phone + PIN)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Patient sign-in (phone + PIN)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/login-error-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Error state: wrong PIN",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/who-picker-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Family phone: whose details?",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-1440.png",
+   "width": 1440,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-768.png",
+   "width": 768,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/today-token-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Today: token hero, queue position, doctor status",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/medicines-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Medicines: morning/afternoon/night, Taken, running out",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-player-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Visits: prescription + Listen player + caption",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/player-preparing-or-loading-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Player right after tapping Listen",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/player-playing-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Player playing: progress, replay, speed",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/notices-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Notices",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/ask-sheet-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Ask sheet (voice question to own records)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/first-pin-setup-telugu-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "First use: set family PIN (Telugu)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-telugu-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Visits in Telugu (script rendering)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/medicines-telugu-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "Medicines in Telugu",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/09-patient/visits-telugu-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "Visits at tablet width",
+   "keys": "live keys"
+  }
+ ]
+}

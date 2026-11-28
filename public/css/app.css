@@ -16,8 +16,8 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 
 .p-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .p-card h2 { font-size: 19px; display: flex; align-items: center; gap: 8px; }
-.p-card.hero { border: 0; color: #fff; background: linear-gradient(150deg, #087A73 0%, #076B66 55%, #05554F 100%); box-shadow: 0 14px 32px rgba(7, 107, 102, 0.25); }
-.p-card.hero .muted { color: #CDEBE5; }
+.p-card.hero { border: 0; color: #fff; background: linear-gradient(150deg, #1E6FE6 0%, #1763DC 55%, #1454BE 100%); box-shadow: 0 14px 32px rgba(23, 99, 220, 0.25); }
+.p-card.hero .muted { color: #D3E3FB; }
 .p-card.hero.urgent { background: linear-gradient(150deg, #C8362A, #9E1F16); }
 .tok-big { display: flex; align-items: flex-end; gap: 14px; }
 .tok-big .n { font-size: 76px; font-weight: 800; line-height: 0.9; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
@@ -62,7 +62,7 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 .player { display: flex; align-items: center; gap: 12px; background: var(--primary-soft); border-radius: 16px; padding: 12px; }
 .player .pp { width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; display: grid; place-items: center; flex: none; }
 .player .pp .i { width: 24px; height: 24px; }
-.player .bar { height: 6px; border-radius: 99px; background: rgba(7, 107, 102, 0.18); overflow: hidden; margin-top: 6px; }
+.player .bar { height: 6px; border-radius: 99px; background: rgba(23, 99, 220, 0.18); overflow: hidden; margin-top: 6px; }
 .player .bar i { display: block; height: 100%; width: 0; background: var(--primary); }
 .rx-lines { display: flex; flex-direction: column; gap: 10px; }
 .rx-line { display: flex; gap: 12px; align-items: flex-start; }
@@ -97,7 +97,7 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 .slots-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .slots-pick button { min-height: 46px; padding: 6px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-variant-numeric: tabular-nums; }
 .slots-pick button[aria-pressed='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
-.ask-fab { position: fixed; z-index: 31; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; background: var(--primary); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 12px 28px rgba(7, 107, 102, .35); }
+.ask-fab { position: fixed; z-index: 31; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; background: var(--primary); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 12px 28px rgba(23, 99, 220, .35); }
 .ask-fab .i { width: 24px; height: 24px; }
 body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 
@@ -112,3 +112,5 @@ body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .p-btn.sm { min-height: 40px; padding: 6px 12px; font-size: 15px; }
 .pspin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255,255,255,.45); border-top-color: #fff; animation: pspin .8s linear infinite; }
 @keyframes pspin { to { transform: rotate(360deg); } }
+/* Print sits at the left of a visit card, so the floating Ask button (bottom right) never covers it. */
+.p-print { align-self: flex-start; padding-left: 0; }

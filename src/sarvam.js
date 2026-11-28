@@ -1,12 +1,18 @@
 // Sarvam AI: speech-to-text (Saarika) and text-to-speech (Bulbul) for Indian languages.
-import { config, keys } from './config.js';
+import { config, keys, markProviderDown } from './config.js';
 import { allow } from './usage.js';
 
 const BASE = 'https://api.sarvam.ai';
 const SUPPORTED = ['te-IN', 'hi-IN', 'kn-IN', 'en-IN'];
 
+// 401/402/403 mean the account can't be used (bad key, no credits): pause voice instead of retrying every turn.
+function checkAccount(status, body) {
+  if (status === 401 || status === 403) markProviderDown('sarvam', 'key rejected');
+  else if (status === 402 || /insufficient_quota|no credits/i.test(body)) markProviderDown('sarvam', 'credits used up');
+}
+
 export async function speechToText(wavBuffer) {
-  if (!keys.sarvam) throw new Error('SARVAM_API_KEY not set');
+  if (!keys.sarvam) throw new Error('Voice is unavailable right now: please type instead');
   if (!allow('stt')) throw new Error('Daily voice limit reached for this demo: please type instead');
   const form = new FormData();
   form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'speech.wav');
@@ -18,7 +24,7 @@ export async function speechToText(wavBuffer) {
     body: form,
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`Sarvam STT ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam STT ${res.status}: ${body}`); }
   const data = await res.json();
   const lang = SUPPORTED.includes(data.language_code) ? data.language_code : null;
   return { transcript: (data.transcript || '').trim(), language: lang };
@@ -35,7 +41,7 @@ export async function textToSpeech(text, lang, speaker = config.sarvamSpeaker) {
       body: JSON.stringify({ text, target_language_code: lang, speaker, model }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) throw new Error(`Sarvam TTS ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam TTS ${res.status}: ${body}`); }
     const data = await res.json();
     return data.audios?.[0] || null;
   };

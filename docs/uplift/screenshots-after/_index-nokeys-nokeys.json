@@ -1,0 +1,41 @@
+{
+ "capturedAt": "2026-11-28T18:15:21.657Z",
+ "base": "isolated server, fresh fictional seed",
+ "shots": [
+  {
+   "file": "docs/uplift/screenshots-after/11-fallback-no-keys/kiosk-welcome-typed-only-768.png",
+   "width": 768,
+   "height": 1024,
+   "note": "No speech key: kiosk typed-only welcome + demo button",
+   "keys": "no keys (fallback)"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/11-fallback-no-keys/command-typing-only-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "No key: command panel typing only",
+   "keys": "no keys (fallback)"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/11-fallback-no-keys/consult-no-voice-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "No key: consult without Dictate / recording",
+   "keys": "no keys (fallback)"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/11-fallback-no-keys/patient-player-unavailable-375.png",
+   "width": 375,
+   "height": "full page",
+   "note": "No key: talking prescription unavailable state",
+   "keys": "no keys (fallback)"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/11-fallback-no-keys/patient-player-device-voice-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "No key: tapping Listen → device voice fallback / message",
+   "keys": "no keys (fallback)"
+  }
+ ]
+}

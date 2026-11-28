@@ -18,12 +18,29 @@ export const config = {
   llmBaseUrl: env('LLM_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, ''),
   llmModel: env('LLM_MODEL', 'gemini-3.5-flash-lite'),
   timeZone: 'Asia/Kolkata',
+  // Demo mode shows the fictional clinic's sign-in PINs on public entry pages. Set DEMO_MODE=0 for a real clinic.
+  demoMode: env('DEMO_MODE', '1') !== '0',
 };
 
 // Placeholder values copied from .env.example must never count as real keys.
 const isRealKey = (k) => Boolean(k) && !/^your-.*-here$/.test(k);
 
+// A configured provider can still be unusable (credits used up, key revoked). When it says so, the app
+// treats voice as unavailable for a while, so every surface falls back to typing and the device's own
+// voice instead of failing on each turn. It checks again after the pause (e.g. after a top-up).
+const realSarvam = isRealKey(config.sarvamKey);
+const down = { sarvam: { until: 0, reason: null } };
+export function markProviderDown(name, reason, ms = 10 * 60 * 1000) {
+  if (!down[name]) return;
+  if (Date.now() >= down[name].until) console.warn(`[provider] ${name} unavailable (${reason}); falling back for ${Math.round(ms / 60000)} min`);
+  down[name] = { until: Date.now() + ms, reason };
+}
+export const providerState = () => ({
+  sarvam: !realSarvam ? 'not_set' : Date.now() < down.sarvam.until ? 'unavailable' : 'ok',
+  sarvamReason: Date.now() < down.sarvam.until ? down.sarvam.reason : null,
+});
+
 export const keys = {
-  sarvam: isRealKey(config.sarvamKey),
+  get sarvam() { return realSarvam && Date.now() >= down.sarvam.until; },
   llm: isRealKey(config.llmKey),
 };

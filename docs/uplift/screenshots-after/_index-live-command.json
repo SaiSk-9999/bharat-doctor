@@ -1,0 +1,62 @@
+{
+ "capturedAt": "2026-11-28T18:16:36.045Z",
+ "base": "isolated server, fresh fictional seed",
+ "shots": [
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/panel-open-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Speak to Bharat Doctor: panel with suggestions",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/answer-read-only-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Read-only answer",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/preview-change-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Change preview: confirm by tap or spoken yes (awaiting state)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/clarify-or-answer-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Clarification / navigation answer",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/refused-approval-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Voice approval refused (safety rule)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/listening-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "Listening state (fake microphone input)",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/after-listening-1440.png",
+   "width": 1440,
+   "height": 900,
+   "note": "After listening: processing/result with fake (non-speech) audio",
+   "keys": "live keys"
+  },
+  {
+   "file": "docs/uplift/screenshots-after/05-voice-command/panel-open-375.png",
+   "width": 375,
+   "height": 812,
+   "note": "Command panel, mobile",
+   "keys": "live keys"
+  }
+ ]
+}

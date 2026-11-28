@@ -1,2 +1,2 @@
-{ "name": "Clinic waiting-room kiosk", "short_name": "Kiosk", "start_url": "/kiosk", "display": "fullscreen", "background_color": "#F5F7F6", "theme_color": "#076B66",
+{ "name": "Clinic waiting-room kiosk", "short_name": "Kiosk", "start_url": "/kiosk", "display": "fullscreen", "background_color": "#F7F9FC", "theme_color": "#1763DC",
   "icons": [{ "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

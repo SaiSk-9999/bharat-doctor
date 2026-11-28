@@ -320,6 +320,9 @@ async function send(body) {
     afterReply();
   } catch (err) {
     S.orb = 'idle';
+    if (err.code === 'key_not_set') { // speech service paused (e.g. credits used up): switch to typing, same session
+      S.status.voice.stt = false; S.micBroken = true; S.typeMode = true; S.err = L('micDenied'); render(); return;
+    }
     S.err = err.code === 'gone' ? null : err.message;
     if (err.code === 'gone') return resetAll();
     render();

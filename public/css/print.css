@@ -1,7 +1,7 @@
 /* Printable pages (src/routes/print.js): A4 prescription, token slip, OPD export.
    Self-contained on purpose: prints legibly in black and white, no web fonts needed. */
 :root {
-  --ink: #172B2A; --ink-2: #4A5B60; --line: #C9D4D2; --line-2: #E3EAE9; --primary: #076B66; --soft: #F3F8F7;
+  --ink: #111827; --ink-2: #475569; --line: #CBD5E1; --line-2: #E5EAF1; --primary: #1763DC; --soft: #F3F7FD;
   --font: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 @page { size: A4; margin: 14mm 14mm 16mm; }
@@ -16,10 +16,10 @@ small { font-size: 11.5px; color: var(--ink-2); }
 .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; justify-content: center; padding: 10px; background: rgba(255,255,255,.92); border-bottom: 1px solid var(--line-2); backdrop-filter: blur(6px); }
 .toolbar button { font: 600 14px/1 var(--font); height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
 .toolbar button:first-child { background: var(--primary); border-color: var(--primary); color: #fff; }
-.toolbar button:focus-visible { outline: 3px solid #1C7CD6; outline-offset: 2px; }
+.toolbar button:focus-visible { outline: 3px solid #1763DC; outline-offset: 2px; }
 
 /* A4 sheet (prescription, export) */
-.sheet { width: 210mm; min-height: 297mm; margin: 24px auto; padding: 16mm 16mm 18mm; background: #fff; box-shadow: 0 4px 24px rgba(16,40,38,.12); display: flex; flex-direction: column; }
+.sheet { width: 210mm; min-height: 297mm; margin: 24px auto; padding: 16mm 16mm 18mm; background: #fff; box-shadow: 0 4px 24px rgba(15, 23, 42,.12); display: flex; flex-direction: column; }
 .sheet.wide { width: 297mm; min-height: 210mm; }
 
 /* Clinic header */
@@ -57,7 +57,7 @@ table.rx.ex thead { display: table-header-group; }
 .sheet > :nth-last-child(2) { margin-bottom: 28px; } /* minimum gap above the footer */
 
 /* Token slip (80mm-friendly, also fine on A4) */
-.slip { width: 88mm; margin: 24px auto; padding: 8mm 7mm; background: #fff; box-shadow: 0 4px 24px rgba(16,40,38,.12); text-align: center; }
+.slip { width: 88mm; margin: 24px auto; padding: 8mm 7mm; background: #fff; box-shadow: 0 4px 24px rgba(15, 23, 42,.12); text-align: center; }
 .slip .hdr { grid-template-columns: auto 1fr; text-align: left; gap: 10px; padding-bottom: 8px; }
 .slip .hdr .right { display: none; }
 .slip .hdr h1 { font-size: 17px; }
