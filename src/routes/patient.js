@@ -9,6 +9,7 @@ import * as A from '../auth.js';
 import * as S from '../schedule.js';
 import { medsToday, markTaken, undoTaken, boughtMore, setReminderTimes, adherence } from '../meds.js';
 import { recordPlay, shape } from '../rx.js';
+import * as RX from '../rx.js';
 import { clinicPublic } from '../clinic.js';
 import { subscribe, emit } from '../events.js';
 import { speechToText } from '../sarvam.js';
@@ -150,7 +151,7 @@ r.get('/visits', sel, (req, res) => {
       ...v, label: label12(v.time), sharedNotes: shared, versions,
       rx: sx && {
         id: sx.id, version: sx.version, items: sx.items, advice: sx.advice, tests: sx.tests, follow_up_date: sx.follow_up_date, approved_at: sx.approved_at,
-        voice: { status: sx.voice_status, url: sx.voice_file ? `/api/patient/rx/${sx.id}/audio` : null, text: sx.voice_text, lang: sx.voice_lang },
+        voice: (() => { const vs = RX.voiceState(sx.id); return { status: vs.status, url: vs.status === 'ready' ? `/api/patient/rx/${sx.id}/audio?k=${vs.key}` : null, text: vs.text, lang: vs.lang }; })(),
       },
     };
   });
@@ -163,12 +164,24 @@ function ownRx(req) {
   if (!rx || rx.patient_id !== req.patientId) throw new S.AppError('not_found', 'Not found.', 404);
   return rx;
 }
+// Voice-note state for one approved prescription (the player polls this while it's being made).
+r.get('/rx/:id/voice', sel, wrap((req, res) => {
+  const rx = ownRx(req);
+  const st = RX.prepareVoice(rx.id); // starts generation if needed; never duplicates it
+  res.json({ ...st, url: st.status === 'ready' ? `/api/patient/rx/${rx.id}/audio?k=${st.key}` : null });
+}));
+r.post('/rx/:id/voice/retry', sel, wrap((req, res) => {
+  const rx = ownRx(req);
+  const st = RX.prepareVoice(rx.id, { force: true });
+  res.json({ ...st, url: st.status === 'ready' ? `/api/patient/rx/${rx.id}/audio?k=${st.key}` : null });
+}));
+// Range requests are supported (iPhone Safari needs them to play audio at all).
 r.get('/rx/:id/audio', sel, wrap((req, res) => {
   const rx = ownRx(req);
-  if (!rx.voice_file || !fs.existsSync(rx.voice_file)) throw new S.AppError('not_ready', 'The voice note is not ready.', 404);
-  res.setHeader('Content-Type', 'audio/wav');
-  res.setHeader('Cache-Control', 'private, max-age=86400');
-  fs.createReadStream(rx.voice_file).pipe(res);
+  const st = RX.voiceState(rx.id);
+  if (st.status !== 'ready') throw new S.AppError('not_ready', 'The voice note is not ready yet.', 404);
+  const cur = one('SELECT voice_file FROM prescriptions WHERE id = ?', rx.id);
+  res.sendFile(cur.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-cache' }, acceptRanges: true, lastModified: true });
 }));
 r.post('/rx/:id/played', sel, wrap((req, res) => {
   ownRx(req);
@@ -237,7 +250,10 @@ r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wr
   run(`INSERT INTO uploads (patient_id, kind, title, transcript, source, created_by, created_at) VALUES (?,?,?,?,?,?,?)`,
     req.patientId, 'voice', 'Voice note', text, 'patient', `${p.name} (app)`, nowISO());
   const flag = detectRedFlag(text);
-  if (flag) staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}). Please call them.`, { patientId: req.patientId });
+  if (flag) {
+    const todays = S.flagTodayUrgent(req.patientId, flag, `${p.name} (app)`);
+    staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null);
+  }
   emit('uploads', { patientId: req.patientId });
   res.json({ ok: true, transcript: text, redFlag: flag });
 }));

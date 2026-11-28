@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { one, all, track } from './db.js';
 import { t, en, whenSpoken, detectLang, LANGS } from './lang.js';
 import { detectRedFlag, wantsHuman, asksAdvice } from './safety.js';
-import { understand } from './understand.js';
+import { understand, digitsFrom } from './understand.js';
 import { peopleOnPhone, patientCard, medList, registerVisit, validPhone } from './patients.js';
 import { activeDoctors, isWorkingDay, AppError } from './schedule.js';
 import { createHandoff } from './auth.js';
@@ -129,7 +129,7 @@ async function ask(s, step) {
   s.typeMode = false;
   switch (step) {
     case 'phone': return view(s, say(s, 'phone'));
-    case 'phone_confirm': return view(s, say(s, 'phoneConfirm'));
+    case 'phone_confirm': return view(s, say(s, 'phoneConfirm', { last4: String(s.fields.phone || '').slice(-4).split('').join(' ') }));
     case 'person': return view(s, say(s, 'whoIsPatient'));
     case 'name': return view(s, say(s, 'name'));
     case 'complaint':
@@ -237,6 +237,13 @@ async function handle(s, text, value) {
     }
     case 'phone_confirm': {
       if (value != null && String(value).replace(/\D/g, '').length === 10) f.phone = String(value).replace(/\D/g, '');
+      if (text) {
+        // A spoken correction updates the number in place; registration does not restart.
+        const full = digitsFrom(text);
+        if (full && full !== f.phone) { f.phone = full; return ask(s, 'phone_confirm'); }
+        const four = String(text).replace(/[^\d]/g, '');
+        if (/last|ఆఖరి|చివరి|आखिरी|अंतिम|ಕೊನೆಯ/i.test(text) && four.length === 4 && f.phone) { f.phone = f.phone.slice(0, 6) + four; return ask(s, 'phone_confirm'); }
+      }
       const said = text ? (await understand('readback', text, ctx)).intent : null;
       const ok = value === 'yes' || (value != null && validPhone(String(value).replace(/\D/g, ''))) || said === 'yes';
       const notOk = value === 'no' || said === 'no';

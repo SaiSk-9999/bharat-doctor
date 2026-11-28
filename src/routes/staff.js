@@ -8,6 +8,7 @@ import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff
 import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
 import * as RX from '../rx.js';
+import * as CS from '../consult.js';
 import { adherence, activeItems } from '../meds.js';
 import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
@@ -152,7 +153,7 @@ function apptDetail(id, staff) {
     appointment: { ...a, wait: S.waitFor(id) },
     intake: intake && { ...intake, medicines: json(intake.medicines, []), transcript: json(intake.transcript, []), unsure: json(intake.unsure, []) },
     vitals: vitals.map((v) => ({ ...v, warnings: vitalWarnings(v) })),
-    approvedRx: rx.approved ? { id: rx.approved.id, version: rx.approved.version, voice_status: rx.approved.voice_status, voice_url: rx.approved.voice_url, voice_text: rx.approved.voice_text, voice_lang: rx.approved.voice_lang } : null,
+    approvedRx: rx.approved ? (() => { const vs = RX.prepareVoice(rx.approved.id); return { id: rx.approved.id, version: rx.approved.version, voice_status: vs.status, voice_url: vs.status === 'ready' ? `/media/rx/${rx.approved.id}.wav?k=${vs.key}` : null, voice_text: vs.text, voice_lang: vs.lang }; })() : null,
     app: { loggedIn: !!ph?.first_login_at, printablePin: staff.role === 'doctor' ? null : ph?.pin_plain_once || null },
   };
 }
@@ -231,6 +232,7 @@ function consultData(id, staff, markGlance = true) {
     rx: RX.currentRx(id),
     canPrescribe: staff.doctor_id === a.doctor_id,
     updates: patientUpdates(a.patient_id, history[0] ? `${history[0].date}T00:00:00` : null),
+    recording: CS.current(a.id),
   };
 }
 r.get('/consult/:id', requireStaff('doctor', 'owner'), wrap((req, res) => res.json(consultData(Number(req.params.id), req.staff))));
@@ -265,6 +267,28 @@ r.post('/rx/:id/play', staffAny, (req, res) => {
   res.json({ ok: true });
 });
 r.get('/drugs', staffAny, (req, res) => res.json({ drugs: RX.drugSuggestions(req.query.q) }));
+
+// ---------- Consented consultation recording → reviewed draft (doctor only, own patient) ----------
+const docOnly = requireStaff('doctor', 'owner');
+r.post('/consult/:id/recording', docOnly, wrap((req, res) => res.json(CS.start(Number(req.params.id), req.staff, { patientConsent: req.body.patientConsent === true }))));
+r.post('/consult/:id/recording/:sid/segment', docOnly, express.raw({ type: 'audio/*', limit: '3mb' }), wrap(async (req, res) => {
+  const seq = Number(req.query.seq);
+  if (!Number.isInteger(seq) || seq < 0) throw new S.AppError('bad_seq', 'Missing segment number.');
+  let text = req.body?.text;
+  let lang = null;
+  if (Buffer.isBuffer(req.body)) {
+    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
+    const stt = await speechToText(req.body); // the audio is transcribed in memory and never stored
+    text = stt.transcript;
+    lang = stt.language;
+  }
+  res.json(CS.addSegment(req.params.sid, req.params.id, req.staff, seq, text, { lang }));
+}));
+r.post('/consult/:id/recording/:sid/stop', docOnly, wrap((req, res) => res.json(CS.stop(req.params.sid, req.params.id, req.staff))));
+r.post('/consult/:id/recording/:sid/generate', docOnly, wrap(async (req, res) => res.json(await CS.generate(req.params.sid, req.params.id, req.staff))));
+r.post('/consult/:id/recording/:sid/save', docOnly, wrap((req, res) => res.json(CS.saveNote(req.params.sid, req.params.id, req.staff, req.body))));
+r.post('/consult/:id/recording/:sid/to-rx', docOnly, wrap((req, res) => res.json(CS.addToRx(req.params.sid, req.params.id, req.staff, req.body))));
+r.post('/consult/:id/recording/:sid/discard', docOnly, wrap((req, res) => res.json(CS.discard(req.params.sid, req.params.id, req.staff))));
 
 r.post('/consult/:id/notes', requireStaff('doctor', 'owner'), wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id));
@@ -457,6 +481,14 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
   res.json({ ...(await VA.command(req.staff, text, ctx)), sttMs });
 }));
 r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value))));
+r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
+  let text = req.body?.text;
+  if (Buffer.isBuffer(req.body)) {
+    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
+    text = (await speechToText(req.body)).transcript; // audio is never stored
+  }
+  res.json(await VA.reply(req.staff, req.params.id, text));
+}));
 r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await VA.confirm(req.staff, req.params.id))));
 r.post('/voice/command/:id/cancel', staffAny, (req, res) => res.json(VA.cancel(req.staff, req.params.id)));
 
@@ -468,6 +500,12 @@ r.post('/appointments/:id/urgent', staffAny, wrap((req, res) => {
   const flag = String(req.body.flag || '').trim();
   if (!flag) throw new S.AppError('flag_required', 'Say what the danger sign is (e.g. chest pain).');
   res.json(S.markUrgent(a.id, flag, req.staff));
+}));
+r.post('/appointments/:id/urgent/clear', staffAny, wrap((req, res) => {
+  const a = S.getAppointment(Number(req.params.id));
+  if (!a) throw new S.AppError('not_found', 'Not found.', 404);
+  forbidUnlessDoctor(req.staff, a.doctor_id);
+  res.json(S.clearUrgent(a.id, req.staff));
 }));
 r.post('/appointments/:id/checkin', deskOrOwner, wrap((req, res) => res.json(S.checkIn(Number(req.params.id), req.staff))));
 

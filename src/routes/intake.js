@@ -88,6 +88,12 @@ r.post('/intake', requireOwner, wrap(async (req, res) => {
 // A turn: raw audio (Content-Type audio/wav) or JSON { text | value | silent }.
 r.post('/intake/:id/turn', requireOwner, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
   const s = own(req);
+  // One turn at a time, and a repeated turn (double event, network retry) returns the same answer.
+  const seq = req.query.seq ? Number(req.query.seq) : null;
+  if (seq && s.lastSeq === seq && s.lastOut) return res.json(s.lastOut);
+  if (s.busy) return res.status(409).json({ error: 'Still working on your last answer.', code: 'busy' });
+  s.busy = true;
+  try {
   const timings = {};
   let input = {};
   if (Buffer.isBuffer(req.body)) {
@@ -113,7 +119,9 @@ r.post('/intake/:id/turn', requireOwner, express.raw({ type: 'audio/*', limit: '
   out = await withQR(await withVoice(out, req.query.voice !== '0'));
   delete out.origin;
   if (s.done && s.outcome !== 'booked') setTimeout(() => endSession(s.id), 120000).unref();
+  if (seq) { s.lastSeq = seq; s.lastOut = out; }
   res.json(out);
+  } finally { s.busy = false; }
 }));
 
 r.post('/intake/:id/form', requireOwner, wrap(async (req, res) => {

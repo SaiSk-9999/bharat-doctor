@@ -311,7 +311,8 @@ body.staff { background: var(--canvas); }
 .slot .meta:empty { display: none; }
 .cal-toolbar .datestrip { max-width: 100%; }
 .my-queue .q-item { border: 0; border-bottom: 1px solid var(--line-2); border-left: 3px solid transparent; }
-.consult { grid-template-columns: 220px minmax(0, 1fr) minmax(360px, 420px); }
+/* Three columns only when there is room; below 1281px the earlier media queries (two, then one column) apply. */
+@media (min-width: 1281px) { .consult { grid-template-columns: 220px minmax(0, 1fr) minmax(360px, 420px); } }
 .idbar > .grow { flex: 1 1 280px; }
 .idbar h2 { line-height: 1.2; }
 .dictating.heard { background: var(--surface-2); border-color: var(--line); }
@@ -415,3 +416,23 @@ button.cmd-item:hover { background: var(--surface-2); }
 
 .consult .idbar { position: sticky; top: 64px; z-index: 5; box-shadow: var(--shadow-1); }
 @media (max-width: 1024px) { .consult .idbar { top: 58px; } }
+.cmd-live { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--critical, #c0392b); margin-right: 8px; vertical-align: middle; animation: cmdpulse 1.2s ease-in-out infinite; }
+@keyframes cmdpulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Consultation recording */
+.rec-card .card-h .rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--critical); animation: cmdpulse 1.2s ease-in-out infinite; }
+.rec-card .card-h .rec-dot.paused { background: var(--ink-3, #8a9a98); animation: none; }
+.rec-live { background: var(--surface-2, #F3F5F4); border-radius: 10px; padding: 10px 12px; max-height: 140px; overflow: auto; }
+.rec-live p, .rec-tr p { font-size: 14px; margin: 0 0 6px; color: var(--ink-2); }
+.rec-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.rec-steps li { display: flex; align-items: center; gap: 8px; color: var(--ink-3, #7b8a88); font-size: 14px; }
+.rec-steps li.on { color: var(--ink); font-weight: 600; }
+.rec-steps li.done { color: var(--success, #1f7a4d); }
+.spin-s { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--primary); border-right-color: transparent; animation: spin .7s linear infinite; display: inline-block; }
+.rec-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 14px; }
+.rec-f.empty textarea { background: transparent; border-style: dashed; }
+.rec-f textarea { min-height: 40px; resize: vertical; }
+.rec-ev { margin-top: 3px; font-style: italic; }
+.rec-rx { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+.rec-rx-i { gap: 10px; align-items: flex-start; }
+.rec-tr summary { cursor: pointer; font-size: 14px; color: var(--ink-2); }

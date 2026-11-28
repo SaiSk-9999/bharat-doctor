@@ -40,7 +40,7 @@ function close() {
   rec.cancel();
   if (S.res?.status === 'preview' && S.res.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {});
   S.open = false;
-  Object.assign(S, { state: 'ready', res: null, err: null });
+  Object.assign(S, { state: 'ready', res: null, err: null, hint: null });
   panel?.remove();
   bar.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'false');
 }
@@ -50,6 +50,7 @@ const STATE_LABEL = {
   listening: 'Listening… it stops when you pause.',
   processing: 'Understanding…',
   executing: 'Doing it…',
+  awaiting: 'Listening for your answer: say “yes”, “no”, or pick one…',
 };
 
 function draw() {
@@ -58,13 +59,13 @@ function draw() {
   const voiceOk = app.voice.stt && !S.micBroken;
   mount(panel.querySelector('.cmd-panel'), html`
     <form class="cmd-row" autocomplete="off">
-      ${voiceOk ? html`<button type="button" class="cmd-micbtn ${S.state === 'listening' ? 'on' : ''}" data-act="mic" aria-label="${S.state === 'listening' ? 'Stop listening' : 'Speak'}">${ic(S.state === 'listening' ? 'stop' : 'mic')}</button>` : ''}
+      ${voiceOk ? html`<button type="button" class="cmd-micbtn ${S.state === 'listening' ? 'on' : ''}" data-act="mic" aria-label="${S.state === 'listening' ? 'Stop listening' : 'Speak'}">${ic(S.state === 'listening' || S.state === 'awaiting' ? 'stop' : 'mic')}</button>` : ''}
       <label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label>
       <input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${S.state === 'listening' ? 'disabled' : ''}>
       <button class="btn primary" type="submit" ${['processing', 'executing'].includes(S.state) ? 'disabled' : ''}>Send</button>
       <button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button>
     </form>
-    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : STATE_LABEL[S.state] || ''}
+    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.state === 'awaiting' ? html`<span class="cmd-live" aria-hidden="true"></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : S.hint && S.state === 'ready' ? html`<span>${S.hint}</span>` : STATE_LABEL[S.state] || ''}
       ${!voiceOk ? html`<span class="faint"> · ${app.voice.stt ? 'Microphone unavailable: typing works' : 'Voice key not set: typing works'}</span>` : ''}</div>
     ${r ? result(r) : suggestions()}`);
 }
@@ -110,7 +111,8 @@ function result(r) {
       return html`<div class="cmd-body">${understood(r)}<div class="cmd-card"><h3>${r.message}</h3><div class="cmd-actions"><button class="btn primary" data-act="go">${nav || 'Open'} ${ic('arrowR', 's')}</button></div></div></div>`;
     case 'urgent':
       return html`<div class="cmd-body">${understood(r)}<div class="redflag">${ic('alert', 'l')}<div>${r.message}</div></div>
-        ${r.id && r.title ? html`<div class="cmd-card preview"><h3>${r.title}</h3>${rows(r.items)}<div class="cmd-actions"><button class="btn danger" data-act="confirm" autofocus>${ic('alert', 's')} Mark urgent</button><button class="btn" data-act="cancel">Not now</button></div></div>` : ''}</div>`;
+        ${r.options?.length && !r.marked ? html`<div class="cmd-card"><div class="cmd-kicker">${ic('help', 's')} Which patient?</div><div class="cmd-opts">${r.options.map((o, k) => html`<button class="cmd-opt" data-act="pick" data-k="${k}"><b>${o.label}</b>${o.sub ? html`<span>${o.sub}</span>` : ''}</button>`)}</div></div>` : ''}
+        ${r.marked && r.appointmentId ? html`<div class="cmd-actions"><button class="btn" data-act="go">Open appointment ${ic('arrowR', 's')}</button><button class="btn ghost" data-act="undoUrgent" data-id="${r.appointmentId}">Undo: not urgent</button></div>` : ''}</div>`;
     case 'refused':
       return html`<div class="cmd-body"><div class="banner caution">${ic('shield')}<div>${r.message}</div></div></div>`;
     case 'rejected':
@@ -161,14 +163,62 @@ async function send(body) {
   }
   draw();
 }
+const awaitingAnswer = (r) => r?.id && !r.result && (r.status === 'preview' || r.status === 'clarify' || (r.status === 'urgent' && r.options?.length));
+
+// A request that was spoken gets a spoken answer: after a preview or a question, listen once
+// for "yes" / "no" / "the second one". The buttons stay. Silence just stops listening.
+async function followUp(tries = 0) {
+  if (!S.lastVoice || !awaitingAnswer(S.res) || S.micBroken || !S.open) return;
+  const keep = S.res;
+  S.state = 'awaiting';
+  S.hint = null;
+  draw();
+  let r;
+  try { r = await rec.listen({ maxMs: 9000 }); } catch (err) { S.micBroken = true; S.state = 'ready'; draw(); return; }
+  if (r.cancelled || S.res !== keep) return;
+  if (r.silent) { S.state = 'ready'; S.hint = 'No spoken answer heard. Use the buttons, or tap the mic to answer.'; draw(); return; }
+  await answerAloud(keep, r.wav, tries);
+}
+async function answerAloud(keep, wav, tries = 0) {
+  S.state = 'processing';
+  draw();
+  try {
+    const res = await api(`/api/voice/command/${keep.id}/reply`, { method: 'POST', raw: wav, headers: { 'Content-Type': 'audio/wav' } });
+    if (S.res !== keep) return;
+    if (res.keep) { S.state = 'ready'; S.hint = res.message; draw(); if (tries < 1) followUp(tries + 1); return; }
+    S.res = { ...res, heard: res.heard ? `${keep.heard} → “${res.heard}”` : keep.heard };
+    S.state = 'ready';
+    draw();
+    afterResult(S.res);
+  } catch (err) {
+    // Lost connection mid-answer: keep the preview; a confirm is idempotent, so trying again is safe.
+    S.res = err.code === 'offline' ? { ...keep, uncertain: true } : keep;
+    S.state = 'ready';
+    S.hint = err.code === 'offline' ? null : err.message;
+    draw();
+  }
+}
+
 function afterResult(res) {
   if (res.status === 'urgent') import('./core.js').then((m) => m.alertSound());
+  if (awaitingAnswer(res)) setTimeout(() => followUp(), 200);
   // Done actions that change what's on screen: refresh the current view through live updates (SSE) automatically.
   if (res.status === 'done' && res.navigate?.view === 'consult' && app.view === 'consult') go(res.navigate);
 }
 
 async function listen() {
   if (rec.active) { rec.stop(); return; }
+  // Something is waiting for an answer: the mic answers it rather than starting a new request.
+  if (awaitingAnswer(S.res)) {
+    S.state = 'awaiting';
+    draw();
+    try {
+      const r = await rec.listen({ maxMs: 9000 });
+      if (r.cancelled) return;
+      if (r.silent) { S.state = 'ready'; S.hint = 'No spoken answer heard.'; draw(); return; }
+      return answerAloud(S.res, r.wav, 1);
+    } catch (err) { S.micBroken = true; S.state = 'ready'; S.err = `${err.message} Use the buttons instead.`; draw(); return; }
+  }
   S.state = 'listening';
   S.err = null;
   draw();
@@ -190,14 +240,16 @@ const actions = {
   close: () => close(),
   mic: () => listen(),
   try: (b) => send({ text: b.dataset.t }),
-  again: () => { S.res = null; S.text = ''; draw(); panel.querySelector('#cmd-in')?.focus(); },
-  edit: () => { if (S.res?.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {}); S.res = null; draw(); const i = panel.querySelector('#cmd-in'); i?.focus(); i?.select(); },
+  again: () => { rec.cancel(); S.res = null; S.text = ''; draw(); panel.querySelector('#cmd-in')?.focus(); },
+  edit: () => { rec.cancel(); if (S.res?.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {}); S.res = null; draw(); const i = panel.querySelector('#cmd-in'); i?.focus(); i?.select(); },
   cancel: async () => {
+    rec.cancel();
     const id = S.res?.id;
     S.res = id ? await api(`/api/voice/command/${id}/cancel`, { method: 'POST' }).catch(() => ({ status: 'cancelled', message: 'Cancelled.' })) : null;
     draw();
   },
   confirm: async (b) => {
+    rec.cancel();
     if (S.state === 'executing') return;
     S.state = 'executing';
     b.disabled = true;
@@ -212,6 +264,7 @@ const actions = {
     afterResult(S.res);
   },
   pick: async (b) => {
+    rec.cancel();
     const opt = S.res.options[Number(b.dataset.k)];
     S.state = 'processing';
     draw();
@@ -220,6 +273,10 @@ const actions = {
     draw();
   },
   go: () => go(S.res?.navigate),
+  undoUrgent: async (b) => {
+    if (!confirm('Remove the urgent mark? Only if this was a false alarm.')) return;
+    try { await api(`/api/appointments/${b.dataset.id}/urgent/clear`, { method: 'POST' }); S.res = { status: 'cancelled', message: 'Urgent mark removed. The alert stays in the history.' }; draw(); } catch (err) { toastError(err); }
+  },
   openAppt: (b) => { close(); openAppointment(Number(b.dataset.id)); },
 };
 

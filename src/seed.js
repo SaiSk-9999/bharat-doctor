@@ -75,7 +75,7 @@ function rx(apptId, patient, doctor, date, items, { advice = null, follow = null
     return { drug, strength, form: 'tab', dose_pattern: pattern, food, days, quantity: qty ?? per * days, quantity_edited: qty != null, unsure: false, alternatives: [] };
   });
   return Number(run(`INSERT INTO prescriptions (appointment_id, patient_id, doctor_id, version, status, items, advice, follow_up_date, diagnosis_note, approved_by, approved_at, start_date, voice_lang, voice_status, created_at)
-    VALUES (?,?,?,1,'approved',?,?,?,?,?,?,?,?, 'browser', ?)`, apptId, patient, doctor, JSON.stringify(full), advice, follow, note, doctor === 1 ? 1 : doctor === 2 ? 2 : 3,
+    VALUES (?,?,?,1,'approved',?,?,?,?,?,?,?,?, NULL, ?)`, apptId, patient, doctor, JSON.stringify(full), advice, follow, note, doctor === 1 ? 1 : doctor === 2 ? 2 : 3,
   iso(date, '19:30'), date, one('SELECT lang FROM patients WHERE id = ?', patient).lang, iso(date, '19:20')).lastInsertRowid);
 }
 

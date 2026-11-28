@@ -72,6 +72,10 @@ export async function understand(step, utterance, ctx = {}) {
     const d = digitsFrom(utterance);
     if (d) return { ...BASE, value: d, via: 'rules' };
   }
+  if ((step === 'consent' || step === 'readback') && words(utterance || '').length <= 4) {
+    const quick = confirmIntent(utterance || '');
+    if (quick !== 'unclear' || has(utterance || '', UNSURE)) return { ...BASE, intent: quick, via: 'rules' };
+  }
   if (keys.llm) {
     try {
       const user = JSON.stringify({
@@ -95,9 +99,12 @@ export async function understand(step, utterance, ctx = {}) {
 
 // ---------- Rules-based fallback ----------
 const BASE = { intent: 'answer', value: null, age: null, options: [], updates: {}, redFlag: null };
-const YES = ['yes', 'yeah', 'ok', 'okay', 'sure', 'correct', 'right', 'haa', 'haan', 'ha', 'ji', 'theek', 'sahi', 'start',
-  'avunu', 'sare', 'saree', 'అవును', 'సరే', 'ఓకే', 'హా', 'हाँ', 'हां', 'जी', 'ठीक', 'सही', 'ಹೌದು', 'ಸರಿ', 'ಓಕೆ'];
+const YES = ['yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure', 'correct', 'right', 'exactly', 'confirm', 'confirmed', 'haa', 'haan', 'ha', 'ji', 'theek', 'thik', 'sahi', 'bilkul', 'start',
+  'avunu', 'sare', 'saree', 'correcte', 'అవును', 'సరే', 'ఓకే', 'హా', 'కరెక్ట్', 'కరెక్టే', 'కరెక్ట్‌', 'हाँ', 'हां', 'हा', 'जी', 'ठीक', 'सही', 'बिल्कुल', 'ಹೌದು', 'ಸರಿ', 'ಓಕೆ', 'ಕರೆಕ್ಟ್', 'houdu', 'sari'];
 const NO = ['no', 'nope', 'wrong', 'not', 'nahi', 'nahin', 'kaadu', 'ledu', 'vaddu', 'కాదు', 'లేదు', 'వద్దు', 'नहीं', 'ना', 'गलत', 'ಇಲ್ಲ', 'ಬೇಡ', 'ತಪ್ಪು'];
+// Uncertainty is never a yes or a no: the question is asked again.
+const UNSURE = ['not sure', 'dont know', "don't know", 'do not know', 'maybe', 'i think', 'pata nahi', 'पता नहीं', 'मालूम नहीं', 'शायद', 'తెలియదు', 'ఏమో', 'ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಿಲ್ಲಾ'];
+export const confirmIntent = (t) => (has(t, UNSURE) ? 'unclear' : has(t, NO) ? 'no' : has(t, YES) ? 'yes' : 'unclear');
 const NONE = ['none', 'nothing', 'no', 'emi levu', 'emi ledu', 'ఏమీ లేవు', 'ఏమీ లేదు', 'లేవు', 'कोई नहीं', 'कुछ नहीं', 'नहीं', 'ಯಾವುದೂ ಇಲ್ಲ', 'ಇಲ್ಲ'];
 const ANY = ['any', 'anyone', 'anybody', 'whoever', 'koi bhi', 'कोई भी', 'ఎవరైనా', 'ಯಾರಾದರೂ'];
 
@@ -179,11 +186,7 @@ export function normaliseMedicineText(text) {
 function rules(step, utterance, ctx) {
   const t = (utterance || '').trim();
   if (!t) return { ...BASE, intent: 'unclear' };
-  if (step === 'consent' || step === 'readback') {
-    if (has(t, NO)) return { ...BASE, intent: 'no' };
-    if (has(t, YES)) return { ...BASE, intent: 'yes' };
-    return { ...BASE, intent: 'unclear' };
-  }
+  if (step === 'consent' || step === 'readback') return { ...BASE, intent: confirmIntent(t) };
   if (step === 'phone') return { ...BASE, value: digitsFrom(t), intent: digitsFrom(t) ? 'answer' : 'unclear' };
   if (step === 'name') {
     const age = t.match(/\b(\d{1,3})\b/);

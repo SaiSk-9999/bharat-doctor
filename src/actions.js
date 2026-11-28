@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { one, all, run, json, audit, track, nowISO } from './db.js';
 import { keys } from './config.js';
-import { llmJSON, parseVitals, vitalWarnings } from './understand.js';
+import { llmJSON, parseVitals, vitalWarnings, confirmIntent } from './understand.js';
 import { detectRedFlag } from './safety.js';
 import * as S from './schedule.js';
 import { addVitals } from './patients.js';
@@ -225,19 +225,19 @@ export async function command(staff, text, ctx = {}) {
     track('voice', { role: staff.role, intent: 'rx.approve', outcome: 'rejected', ms: Date.now() - t0 });
     return { heard: said, status: 'rejected', intentLabel: 'Approve prescription', message: staff.role === 'desk' || staff.role === 'owner' && !staff.doctor_id ? 'Only the patient’s doctor can approve a prescription. Nothing was changed.' : 'Voice can prepare a draft, but approval needs your tap on “Approve & share” after reviewing the full prescription. Nothing was approved.' };
   }
-  const u = await understandCommand(said, staff);
-  const base = { heard: said, via: u.via, aiUnavailable: u.aiUnavailable, parseMs: u.ms };
-  // A danger sign mentioned in any staff request interrupts the routine action.
+  // A danger sign interrupts everything, BEFORE any AI call (an AI outage can't delay it).
+  // Staff are alerted at once; if the patient is clearly identified they go to the top of the
+  // queue immediately. No confirmation gates the alert. Undo exists for a false alarm.
   if (flag) {
-    const job = { id: newId(), staff: staff.id, intent: 'appointment.urgent', text: said, ai: u.ai || {}, ctx, params: { flag }, at: Date.now(), flag };
+    const job = { id: newId(), staff: staff.id, intent: 'appointment.urgent', text: said, ai: {}, ctx, params: { flag }, at: Date.now(), flag };
     pending.set(job.id, job);
-    const hits = resolvePatients(said, job.ai, staff, ctx);
+    const hits = resolvePatients(said, {}, staff, ctx);
     staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null);
     track('voice', { role: staff.role, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
-    const out = await resolve(job, staff);
-    return { ...base, ...out, status: out.status === 'preview' ? 'urgent' : out.status, urgent: true, alertSent: true, intent: 'appointment.urgent', intentLabel: INTENTS['appointment.urgent'].label, id: job.id,
-      message: `Danger sign: ${flag}. All staff have been alerted.${out.status === 'preview' ? ' Confirm to put this patient at the top of the queue.' : ''}` };
+    return { heard: said, via: 'rules', ...(await urgentStep(job, staff)) };
   }
+  const u = await understandCommand(said, staff);
+  const base = { heard: said, via: u.via, aiUnavailable: u.aiUnavailable, parseMs: u.ms };
   if (!u.intent) {
     track('voice', { role: staff.role, outcome: 'unknown', ms: Date.now() - t0 });
     return { ...base, status: 'unknown', message: 'I can’t do that from here yet. Try one of the suggestions, or use the screen.', suggestions: examplesFor(staff.role, !!staff.doctor_id).slice(0, 6) };
@@ -249,10 +249,29 @@ export async function command(staff, text, ctx = {}) {
   }
   const job = { id: newId(), staff: staff.id, intent: u.intent, text: said, ai: u.ai, ctx, params: {}, at: Date.now(), flag };
   pending.set(job.id, job);
-  let out = await resolve(job, staff);
+  let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, job.id);
   track('voice', { role: staff.role, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
   return { ...base, ...out, intent: u.intent, intentLabel: INTENTS[u.intent].label, id: job.id };
+}
+
+// Urgent: resolve the patient; when identified, mark at once (no confirmation gate).
+async function urgentStep(job, staff) {
+  const flag = job.params.flag;
+  let out = await resolve(job, staff);
+  const head = { status: 'urgent', urgent: true, alertSent: true, intent: 'appointment.urgent', intentLabel: INTENTS['appointment.urgent'].label, id: job.id };
+  if (out.status === 'preview') {
+    const r = await confirm(staff, job.id);
+    if (r.status === 'done') {
+      const a = S.getAppointment(job.params.patient.appointment_id);
+      return { ...head, marked: true, appointmentId: a.id, navigate: { open: a.id }, message: `Danger sign: ${flag}. Token ${a.token_no}, ${a.patient}, is now URGENT at the top of ${a.doctor}’s queue. All staff were alerted.` };
+    }
+    out = r;
+  }
+  remember(job, out);
+  if (out.status === 'clarify') return { ...head, ...out, status: 'urgent', message: `Danger sign: ${flag}. All staff have been alerted. Which patient is it?` };
+  if (out.status === 'answer') return { ...head, marked: true, navigate: out.navigate, message: `Danger sign: ${flag}. ${out.title}. All staff were alerted.` };
+  return { ...head, message: `Danger sign: ${flag}. All staff have been alerted. ${out.message || 'Find the patient and mark them urgent from their appointment.'}` };
 }
 
 // The user picked an option for an ambiguous slot.
@@ -261,7 +280,8 @@ export async function choose(staff, id, slot, value) {
   if (!job || job.staff !== staff.id) return { status: 'expired', message: 'That request expired. Please say it again.' };
   if (String(slot).endsWith('Text')) job.text = `${job.text} ${value}`;
   else job.params[slot] = value;
-  let out = await resolve(job, staff);
+  if (job.intent === 'appointment.urgent') return { heard: job.text, ...(await urgentStep(job, staff)) };
+  let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, id);
   return { heard: job.text, intent: job.intent, intentLabel: INTENTS[job.intent].label, id, ...out };
 }
@@ -293,6 +313,53 @@ export function cancel(staff, id) {
 }
 
 const clarify = (slot, question, options) => ({ status: 'clarify', slot, question, options });
+
+// ---------- Spoken follow-up: "yes" / "no" / "the second one" for the pending request ----------
+// Scoped: a reply only answers THIS user's pending request, while it is pending. A stray "yes"
+// with nothing pending (or someone else's request, or an expired one) does nothing.
+const ORDINALS = [
+  ['first', 'one', '1', 'pehla', 'pehli', 'पहला', 'पहली', 'మొదటి', 'మొదటిది', 'ಮೊದಲ', 'ಮೊದಲನೇ'],
+  ['second', 'two', '2', 'doosra', 'dusra', 'दूसरा', 'दूसरी', 'రెండో', 'రెండవ', 'రెండవది', 'ಎರಡನೇ'],
+  ['third', 'three', '3', 'teesra', 'तीसरा', 'तीसरी', 'మూడో', 'మూడవ', 'ಮೂರನೇ'],
+  ['fourth', 'four', '4', 'chautha', 'चौथा', 'నాలుగో', 'ನಾಲ್ಕನೇ'],
+];
+function pickOption(said, options) {
+  const t = said.toLowerCase();
+  const w = t.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+  const tk = tokenFrom(said);
+  if (tk != null) { const m = options.filter((o) => o.value?.token_no === tk || new RegExp(`\\btoken ${tk}\\b`, 'i').test(o.sub || '')); if (m.length === 1) return m[0]; }
+  const byName = options.filter((o) => String(o.label).toLowerCase().split(/[\s,]+/).some((x) => x.length >= 3 && w.includes(x)));
+  if (byName.length === 1) return byName[0];
+  const idx = ORDINALS.findIndex((list) => list.some((x) => w.includes(x)));
+  if (idx >= 0 && options[idx] && w.length <= 4) return options[idx];
+  return null;
+}
+export async function reply(staff, id, text) {
+  const said = String(text || '').trim();
+  const job = pending.get(id);
+  if (!job || job.staff !== staff.id) return { status: 'expired', message: 'That request expired. Please say it again.' };
+  if (!said) return { status: 'listen_again', keep: true, message: 'I didn’t catch that. Say “yes” or “no”, or use the buttons.' };
+  if (detectRedFlag(said)) return command(staff, said, job.ctx); // a danger sign always wins
+  if (job.result) return job.result;
+  if (job.ready) {
+    const intent = confirmIntent(said);
+    if (intent === 'yes') return { ...(await confirm(staff, id)), heard: said, confirmedBy: 'voice' };
+    if (intent === 'no') return { ...cancel(staff, id), heard: said };
+    return { status: 'listen_again', keep: true, message: 'Say “yes” to confirm or “no” to cancel, or use the buttons.' };
+  }
+  if (job.lastClarify) {
+    const { slot, options, needsText } = job.lastClarify;
+    if (confirmIntent(said) === 'no' && said.split(/\s+/).length <= 3) return cancel(staff, id);
+    if (options?.length) {
+      const opt = pickOption(said, options);
+      if (opt) return choose(staff, id, slot, opt.value);
+      if (!needsText) return { status: 'listen_again', keep: true, message: 'Say the name, the token number, or “the first one”.' };
+    }
+    if (needsText) return choose(staff, id, slot, said);
+  }
+  return { status: 'listen_again', keep: true, message: 'Use the buttons to continue.' };
+}
+const remember = (job, out) => { if (out?.status === 'clarify' || (out?.options?.length && out.slot)) job.lastClarify = { slot: out.slot, options: out.options, needsText: out.needsText }; else job.lastClarify = null; return out; };
 const needPatient = (job, staff) => {
   if (job.params.patient) return null;
   const hits = resolvePatients(job.text, job.ai, staff, job.ctx);

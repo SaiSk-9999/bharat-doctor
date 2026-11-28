@@ -251,36 +251,102 @@ function viewVisits() {
   return out;
 }
 
+// ---------- Talking prescription player ----------
+// States: idle → loading → (preparing) → playing ⇄ paused → ended; failed / offline / phone (device voice).
+// "Ready" is claimed only when the audio really loads; a failure never hides the written prescription.
+const fmtT = (x) => (Number.isFinite(x) ? `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}` : '0:00');
 function player(rx, featured) {
-  const ready = rx.voice.status === 'ready' && rx.voice.url;
-  const playing = S.playing === rx.id;
-  return html`<div class="player" ${featured ? '' : ''}><button class="pp" data-act="play" data-id="${rx.id}" aria-label="${playing ? 'Pause' : t('listenRx')}">${ic(playing ? 'pause' : 'play')}</button>
-    <div class="grow"><b>${t('listenRx')}</b><div class="small muted">${rx.voice.status === 'preparing' ? t('voiceNotReady') : t('listen')}</div><div class="bar"><i id="bar-${rx.id}"></i></div></div></div>
-    <details class="p-details"><summary>${ic('eye', 's')} ${t('readIt')}</summary><p lang="${(rx.voice.lang || 'en').slice(0, 2)}" style="font-size:17px">${rx.voice.text || ''}</p></details>`;
+  const P = S.pl?.rxId === rx.id ? S.pl : { state: 'idle' };
+  const st = P.state;
+  const busy = st === 'loading' || st === 'preparing';
+  const sub = { idle: t('tapPlay'), loading: t('loadingVoice'), preparing: t('voiceNotReady'), playing: '', paused: t('tapPlay'), ended: t('heardAll'), phone: t('phoneVoice'), failed: P.msg || t('playFailed'), offline: t('voiceOffline'), unavailable: t('noVoice') }[st] || '';
+  const hasAudio = ['playing', 'paused', 'ended'].includes(st);
+  return html`<div class="player ${st}" role="group" aria-label="${t('listenRx')}">
+    <button class="pp" data-act="play" data-id="${rx.id}" aria-label="${st === 'playing' ? 'Pause' : t('listenRx')}" ${busy ? 'aria-busy="true"' : ''}>${busy ? html`<span class="pspin" aria-hidden="true"></span>` : ic(st === 'playing' ? 'pause' : st === 'ended' ? 'refresh' : 'play')}</button>
+    <div class="grow"><b>${t('listenRx')}</b>
+      <div class="small ${['failed', 'offline', 'unavailable'].includes(st) ? 'pl-err' : 'muted'}" role="status" aria-live="polite">${sub}</div>
+      ${hasAudio ? html`<div class="pl-track"><div class="bar"><i id="bar-${rx.id}" style="width:${P.dur ? (P.cur / P.dur) * 100 : 0}%"></i></div><span class="xs muted num" id="time-${rx.id}">${fmtT(P.cur)} / ${fmtT(P.dur)}</span></div>
+        <div class="pl-tools"><button class="p-btn ghost sm" data-act="replay" data-id="${rx.id}">${ic('refresh', 's')} ${t('replay')}</button><button class="p-btn ghost sm" data-act="speed" data-id="${rx.id}" aria-label="${t('speed')}">${t('speed')} ${P.rate || 1}×</button></div>` : ''}
+      ${['failed', 'offline'].includes(st) ? html`<div class="pl-tools"><button class="p-btn ghost sm" data-act="retryVoice" data-id="${rx.id}">${ic('refresh', 's')} ${t('retry')}</button></div>` : ''}</div></div>
+    <details class="p-details" ${featured || ['failed', 'offline', 'unavailable', 'playing', 'phone'].includes(st) ? 'open' : ''}><summary>${ic('eye', 's')} ${t('readIt')}</summary><p lang="${(rx.voice.lang || 'en').slice(0, 2)}" style="font-size:18px;line-height:1.55">${rx.voice.text || ''}</p></details>`;
 }
 
 let audioEl = null;
-async function play(rxId) {
-  const v = S.data.visits.visits.find((x) => x.rx?.id === rxId)?.rx;
-  if (!v) return;
-  if (S.playing === rxId) { audioEl?.pause(); stopSpeaking(); S.playing = null; draw(); return; }
-  audioEl?.pause();
+let pollTimer = null;
+const setPl = (patch) => { S.pl = { ...(S.pl || {}), ...patch }; draw(); };
+function stopAudio() {
+  clearTimeout(pollTimer);
+  if (audioEl) { audioEl.onerror = null; audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); }
+  audioEl = null;
   stopSpeaking();
-  S.playing = rxId;
-  draw();
-  api(`/api/patient/rx/${rxId}/played`, { method: 'POST' }).catch(() => {});
-  if (v.voice.status === 'ready' && v.voice.url) {
-    audioEl = new Audio(v.voice.url);
-    audioEl.ontimeupdate = () => { const b = $(`#bar-${rxId}`); if (b && audioEl.duration) b.style.width = `${(audioEl.currentTime / audioEl.duration) * 100}%`; };
-    audioEl.onended = () => { S.playing = null; draw(); };
-    audioEl.onerror = async () => { if (!(await speakBrowser(v.voice.text, v.voice.lang))) toast(t('noVoice'), 'error'); S.playing = null; draw(); };
-    audioEl.play().catch(() => { S.playing = null; draw(); });
-  } else {
-    const ok = await speakBrowser(v.voice.text, v.voice.lang);
-    if (!ok) { toast(t('noVoice'), 'error'); const det = $$('.p-details')[0]; if (det) det.open = true; }
-    S.playing = null;
-    draw();
+}
+const rxText = (rxId) => S.data.visits?.visits.find((x) => x.rx?.id === rxId)?.rx?.voice;
+
+async function play(rxId) {
+  if (S.pl?.rxId === rxId && audioEl) {
+    if (S.pl.state === 'playing') { audioEl.pause(); return; }
+    if (S.pl.state === 'ended') audioEl.currentTime = 0;
+    audioEl.play().catch(() => setPl({ state: 'failed', msg: t('playFailed') }));
+    return;
   }
+  stopAudio();
+  S.pl = { rxId, state: 'loading', rate: S.pl?.rate || 1 };
+  draw();
+  if (!navigator.onLine) return fallbackVoice(rxId, 'offline');
+  const started = Date.now();
+  const check = async () => {
+    if (S.pl?.rxId !== rxId) return;
+    let v;
+    try { v = await api(`/api/patient/rx/${rxId}/voice`); } catch (err) { return fallbackVoice(rxId, err.code === 'offline' ? 'offline' : 'failed'); }
+    if (S.pl?.rxId !== rxId) return;
+    if (v.status === 'ready' && v.url) return loadAudio(rxId, v.url);
+    if (v.status === 'preparing' || v.status === 'pending') {
+      if (Date.now() - started > 60000) return fallbackVoice(rxId, 'failed');
+      setPl({ state: 'preparing' });
+      pollTimer = setTimeout(check, 2000);
+      return;
+    }
+    return fallbackVoice(rxId, v.status === 'unavailable' ? 'unavailable' : 'failed');
+  };
+  check();
+}
+
+function loadAudio(rxId, url) {
+  const a = new Audio();
+  audioEl = a;
+  a.preload = 'auto';
+  a.playbackRate = S.pl.rate || 1;
+  let counted = false;
+  const guard = setTimeout(() => { if (audioEl === a && S.pl?.state === 'loading') { stopAudio(); fallbackVoice(rxId, 'failed'); } }, 20000);
+  a.onloadedmetadata = () => { if (audioEl === a) S.pl.dur = a.duration; };
+  a.ontimeupdate = () => {
+    if (audioEl !== a) return;
+    S.pl.cur = a.currentTime; S.pl.dur = a.duration;
+    const b = $(`#bar-${rxId}`); if (b && a.duration) b.style.width = `${(a.currentTime / a.duration) * 100}%`;
+    const tl = $(`#time-${rxId}`); if (tl) tl.textContent = `${fmtT(a.currentTime)} / ${fmtT(a.duration)}`;
+  };
+  a.onplaying = () => {
+    clearTimeout(guard);
+    if (!counted) { counted = true; api(`/api/patient/rx/${rxId}/played`, { method: 'POST' }).catch(() => {}); } // counts real playback only
+    setPl({ state: 'playing' });
+  };
+  a.onpause = () => { if (audioEl === a && S.pl.state === 'playing' && !a.ended) setPl({ state: 'paused' }); };
+  a.onended = () => { if (audioEl === a) setPl({ state: 'ended', cur: a.duration }); };
+  a.onerror = () => { clearTimeout(guard); if (audioEl === a) { audioEl = null; fallbackVoice(rxId, 'failed'); } };
+  a.src = url;
+  a.play().catch((err) => { if (audioEl === a && err.name === 'NotAllowedError') setPl({ state: 'paused' }); });
+}
+
+// No playable audio: say why, keep the text, and use the phone's own voice only if it has this language.
+async function fallbackVoice(rxId, why) {
+  const v = rxText(rxId);
+  if (why !== 'offline' && v?.text && 'speechSynthesis' in window) {
+    setPl({ state: 'phone' });
+    const ok = await speakBrowser(v.text, v.lang);
+    if (S.pl?.rxId !== rxId) return;
+    if (ok) return setPl({ state: 'ended' });
+  }
+  setPl({ state: why, msg: why === 'failed' ? t('playFailed') : null });
 }
 
 // ---------- Notices ----------
@@ -432,8 +498,10 @@ function clearDeviceCopies() {
 delegate(root, {
   signOut: async () => {
     if (!confirm(t('signOut') + '?')) return;
+    stopAudio();
     await api('/api/patient/logout', { method: 'POST' }).catch(() => {});
     clearDeviceCopies();
+    S.pl = null;
     stopLive?.();
     S.me = null; S.data = {};
     history.replaceState(null, '', '/app#/login');
@@ -466,6 +534,16 @@ delegate(root, {
   selBook: (b) => S.bookSel({ date: b.dataset.date, time: b.dataset.time }),
   doBook: async () => { const s = S.bookGet(); try { await api('/api/patient/book', { method: 'POST', body: s }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
   play: (b) => play(Number(b.dataset.id)),
+  replay: () => { if (audioEl) { audioEl.currentTime = 0; audioEl.play().catch(() => {}); } },
+  speed: () => { const order = [0.85, 1, 1.25]; const next = order[(order.indexOf(S.pl?.rate || 1) + 1) % order.length]; S.pl.rate = next; if (audioEl) audioEl.playbackRate = next; draw(); },
+  retryVoice: async (b) => {
+    const id = Number(b.dataset.id);
+    stopAudio();
+    setPl({ rxId: id, state: 'loading' });
+    try { await api(`/api/patient/rx/${id}/voice/retry`, { method: 'POST' }); } catch { /* the status check below reports it */ }
+    S.pl = null;
+    play(id);
+  },
   voiceNote: () => voiceSheet(),
   recVoice: () => S.voiceRec?.(),
   install: async () => { deferredInstall?.prompt(); deferredInstall = null; draw(); },

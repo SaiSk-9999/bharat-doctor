@@ -9,8 +9,11 @@
 > - **Ask** for patients, plus updates between visits.
 > - **Kiosk continuity:** "still taking these medicines?" and "see Dr. Rao again?"
 > - **Measured effort saved** for the owner.
+> - **Truly conversational voice:** in a voice session the mic reopens after every question; a spoken "yes", "no" or correction answers it (taps stay optional).
+> - **Talking prescription, reliable:** version-bound audio in the patient's language, with retry, byte-range playback for iPhone, and an elder-friendly player.
+> - **Consented consultation → draft:** the doctor records with the patient's consent, then *Save & generate* gives a source-tagged, editable draft and one private note. Audio is never stored.
 >
-> See [docs/VOICE-TO-ACTION.md](docs/VOICE-TO-ACTION.md).
+> See [docs/VOICE-TO-ACTION.md](docs/VOICE-TO-ACTION.md), [BHARAT_DOCTOR_CONVERSATIONAL_UX_FIXES.md](BHARAT_DOCTOR_CONVERSATIONAL_UX_FIXES.md) and [uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md](uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md).
 
 **A voice-first OPD system for small Indian clinics.** Patients tell their story once, to a kiosk in the waiting room, in Telugu, Hindi, Kannada or English. The front desk stops typing. The doctor sees what changed in 10 seconds and approves a prescription in 30. Elders hear that prescription at home, in their own language.
 
@@ -37,7 +40,7 @@ To turn on live voice and AI understanding:
 cp .env.example .env   # add SARVAM_API_KEY and (optionally) LLM_API_KEY
 docker compose up --build
 ```
-Without Docker (Node ≥ 22.13): `npm install && npm start`. Tests: `npm test` (24 tests, run with AI keys removed to prove the no-AI path).
+Without Docker (Node ≥ 22.13): `npm install && npm start`. Tests: `npm test` (56 tests, run with AI keys removed to prove the no-AI path). Full UAT runner: `node uat/run.mjs post`. Live provider check (needs keys): `node uat/live-e2e.mjs <db>`.
 
 ### Demo logins (fictional clinic)
 | Who | PIN |
@@ -97,7 +100,8 @@ Browser mic (hands-free end-of-speech) → 16 kHz WAV
 | `src/auth.js` | Staff PIN login (5 tries → 5-min lock), patient phone + PIN (5 → 15-min lock), kiosk lock, one-time QR |
 | `src/routes/*` | Staff, intake/kiosk, patient and print APIs; roles enforced server-side |
 | `public/` | `staff.html`, `kiosk.html`, `app.html` and their modules; no build step |
-| `docs/` | PRD, user stories, story coverage and test evidence |
+| `src/consult.js` | Consented consultation recording → source-tagged draft → private note |
+| `docs/`, `uat/` | PRD, user stories, story coverage, UAT runner, results and the pilot validation checklist |
 
 ## Safety, privacy and trust
 - **The doctor decides; the AI drafts.** Nothing reaches a patient until the doctor taps *Approve & share*. Drafts are labelled *Draft · not shared*. Unclear drug names must be confirmed. Re-approving is idempotent, and edits create a new version.
@@ -130,7 +134,6 @@ See `.env.example`. All are optional.
 ## Roadmap (finale)
 - SMS OTP login (after DLT registration).
 - WhatsApp delivery of prescriptions and voice notes.
-- Full consultation listening, opt-in.
 - AI summaries of uploaded reports.
 - Pharmacy and lab links.
 - ABHA.

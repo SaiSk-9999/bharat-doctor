@@ -110,3 +110,68 @@ function encodeWav(samples, rate) {
   }
   return new Blob([buffer], { type: 'audio/wav' });
 }
+
+// Consultation recorder: deliberate start, visible, pausable, auto-stops. Cuts the audio into
+// short pieces at natural pauses (≈20–28 s) so each can be transcribed while the talk continues.
+// Nothing is kept in the browser after a piece is handed over; the mic is released on stop.
+export function createSegmentRecorder({ onSegment, onLevel, onAutoStop, minMs = 20000, maxMs = 28000, quietMs = 450, quietLevel = 0.015, limitMs = 20 * 60000 } = {}) {
+  let ctx, stream, source, node, chunks = [], segStart = 0, quietSince = 0, seq = 0, total = 0, state = 'idle';
+  const now = () => performance.now();
+  function cut() {
+    if (!chunks.length) return;
+    const wav = encodeWav(merge(chunks), ctx.sampleRate);
+    chunks = [];
+    segStart = now();
+    onSegment?.(wav, seq++);
+  }
+  async function start() {
+    if (state === 'recording') return;
+    if (!stream) {
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(window.isSecureContext ? 'This browser cannot use the microphone.' : 'The microphone needs a secure (https) connection.'), { code: 'unsupported' });
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); } catch (err) {
+        throw Object.assign(new Error(err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'No microphone was found.'), { code: 'denied' });
+      }
+    }
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') await ctx.resume();
+    source = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    segStart = now();
+    quietSince = 0;
+    let last = now();
+    node.onaudioprocess = (e) => {
+      if (state !== 'recording') return;
+      const data = e.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(data));
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      onLevel?.(rms);
+      const t = now();
+      total += t - last; last = t;
+      if (rms < quietLevel) { if (!quietSince) quietSince = t; } else quietSince = 0;
+      const len = t - segStart;
+      if ((len > minMs && quietSince && t - quietSince > quietMs) || len > maxMs) cut();
+      if (total > limitMs) { stop(); onAutoStop?.(); }
+    };
+    source.connect(node);
+    node.connect(ctx.destination);
+    state = 'recording';
+  }
+  function pause() {
+    if (state !== 'recording') return;
+    state = 'paused';
+    try { source.disconnect(); node.disconnect(); } catch { /* ok */ }
+    cut();
+  }
+  function stop() {
+    if (state === 'idle' || state === 'stopped') return;
+    const wasRecording = state === 'recording';
+    state = 'stopped';
+    if (wasRecording) { try { source.disconnect(); node.disconnect(); } catch { /* ok */ } }
+    cut();
+    stream?.getTracks().forEach((tr) => tr.stop()); // release the mic: the browser's recording light goes off
+    stream = null;
+  }
+  return { start, pause, resume: start, stop, get state() { return state; }, get seconds() { return Math.round(total / 1000); } };
+}

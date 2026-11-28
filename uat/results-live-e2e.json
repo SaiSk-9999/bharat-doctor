@@ -1,0 +1,100 @@
+{
+ "at": "2026-11-28T13:56:25.957Z",
+ "out": [
+  {
+   "id": "AUDIO-AUTH",
+   "ok": true,
+   "note": "other family → audio 404, voice 404"
+  },
+  {
+   "id": "AUDIO-ANON",
+   "ok": true,
+   "note": "no session → 401"
+  },
+  {
+   "id": "DRAFT-PRIVATE",
+   "ok": true,
+   "note": "draft voice for patient → 404; draft media anon → 404"
+  },
+  {
+   "id": "DICTATE",
+   "ok": true,
+   "note": "dictate → 200 items=Dolo,Telma"
+  },
+  {
+   "id": "APPROVE-IDEMPOTENT",
+   "ok": true,
+   "note": "approve 200/200, approved rows for visit=1"
+  },
+  {
+   "id": "AUDIO-READY",
+   "ok": true,
+   "note": "status=ready in 4.5s, range GET → 206 audio/wav"
+  },
+  {
+   "id": "AUDIO-TEXT-FIDELITY",
+   "ok": true,
+   "note": "caption has Telma 40 in kn-IN: ನಮಸ್ಕಾರ Arjun ಅವರೇ. ಇವು Dr. Srinivas Rao ಅವರು ಬರೆದ ಔಷಧಿಗಳು. Dolo 650: ಬೆಳಿಗ್ಗೆ ಒಂದು, ಮಧ್ಯಾಹ್ನ ಒಂದು, ರಾತ್ರಿ ಒಂದು, ಊಟದ ನಂತ"
+  },
+  {
+   "id": "CONSENT-REQUIRED",
+   "ok": true,
+   "note": "start without consent → 400"
+  },
+  {
+   "id": "CONSULT-ROLE",
+   "ok": true,
+   "note": "desk start → 403"
+  },
+  {
+   "id": "CONSULT-OTHER-DOCTOR",
+   "ok": true,
+   "note": "another doctor start → 403"
+  },
+  {
+   "id": "SEGMENT-IDEMPOTENT",
+   "ok": true,
+   "note": "segments stored=5"
+  },
+  {
+   "id": "GENERATE",
+   "ok": true,
+   "note": "status=ready via=ai; parallel second → ready"
+  },
+  {
+   "id": "NO-FABRICATED-DIAGNOSIS",
+   "ok": true,
+   "note": "assessment=\"\" (doctor never stated one)"
+  },
+  {
+   "id": "PATIENT-SOURCE",
+   "ok": true,
+   "note": "symptoms source=patient"
+  },
+  {
+   "id": "RX-FLAGGED",
+   "ok": true,
+   "note": "rx items flagged unsure: Telma 40 1-0-0 30"
+  },
+  {
+   "id": "SAVE-IDEMPOTENT",
+   "ok": true,
+   "note": "save 200/200, notes=1"
+  },
+  {
+   "id": "NOTE-PRIVATE",
+   "ok": true,
+   "note": "note shared=0; patient visits contain note: false"
+  },
+  {
+   "id": "TRANSCRIPT-ROLE",
+   "ok": true,
+   "note": "desk read consult → 403"
+  },
+  {
+   "id": "URGENT-FROM-HOME",
+   "ok": true,
+   "note": "ask → urgent; visit red_flag=chest pain; arrival unchanged (already arrived)"
+  }
+ ]
+}

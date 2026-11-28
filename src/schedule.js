@@ -310,6 +310,30 @@ export function markUrgent(id, flag, actor) {
   return getAppointment(id);
 }
 
+// A signed-in patient reports a danger sign from home (Ask or a voice note): if they already have
+// an open visit today, it is flagged urgent at once so it rises to the top of the doctor's queue.
+// Unlike markUrgent this does NOT check them in: they may not be at the clinic yet.
+export function flagTodayUrgent(patientId, flag, actorName) {
+  const a = one(`SELECT id FROM appointments WHERE patient_id = ? AND date = ? AND status NOT IN ('done','cancelled','no_show') AND red_flag IS NULL ORDER BY time LIMIT 1`, patientId, todayISO());
+  if (!a) return null;
+  const appt = getAppointment(a.id);
+  run('UPDATE appointments SET red_flag = ? WHERE id = ?', String(flag || 'urgent').slice(0, 60), a.id);
+  audit({ name: actorName, role: 'patient' }, 'appointment.urgent', 'appointment', a.id, { red_flag: null }, { red_flag: flag, via: 'patient app' });
+  emitBoth('appointments', { doctorId: appt.doctor_id, date: appt.date }, [patientId]);
+  return getAppointment(a.id);
+}
+
+// Undo a false alarm. Audited; the doctor's alert history keeps the original.
+export function clearUrgent(id, actor) {
+  const a = getAppointment(id);
+  if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
+  if (!a.red_flag) return a;
+  run('UPDATE appointments SET red_flag = NULL WHERE id = ?', id);
+  audit(actor, 'appointment.urgent_cleared', 'appointment', id, { red_flag: a.red_flag }, { red_flag: null });
+  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+  return getAppointment(id);
+}
+
 // Patient is physically here (US: booked vs present). Idempotent.
 export function checkIn(id, actor) {
   const a = getAppointment(id);

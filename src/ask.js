@@ -5,7 +5,7 @@ import { keys } from './config.js';
 import { llmJSON } from './understand.js';
 import { detectRedFlag, asksAdvice } from './safety.js';
 import { t, whenSpoken, dateSpoken, LANG_EN } from './lang.js';
-import { waitFor, getAppointment } from './schedule.js';
+import { waitFor, getAppointment, flagTodayUrgent } from './schedule.js';
 import { activeItems } from './meds.js';
 import { parsePattern } from './lang.js';
 import { staffAlert } from './notices.js';
@@ -62,7 +62,8 @@ export async function ask(patientId, text) {
   const flag = detectRedFlag(said);
   if (flag) {
     record(patientId, 'unwell', said, L, flag);
-    staffAlert('urgent_update', 'critical', `Patient ${p.name} reported a danger sign in the app (${flag}): “${said.slice(0, 120)}”. Please call them.`, { patientId });
+    const todays = flagTodayUrgent(patientId, flag, `${p.name} (patient app)`);
+    staffAlert('urgent_update', 'critical', `Patient ${p.name} reported a danger sign in the app (${flag}): “${said.slice(0, 120)}”.${todays ? ` Today's token ${todays.token_no} with ${todays.doctor} is now marked URGENT.` : ''} Please call them.`, { patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null);
     track('ask', { role: 'patient', intent: 'update.unwell', outcome: 'urgent', ms: Date.now() - t0 });
     return { status: 'urgent', intent: 'update.unwell', text: say('urgent').replace(/front desk|फ्रंट डेस्क|ముందు డెస్క్|ಮುಂಭಾಗದ ಡೆಸ್ಕ್/, (m) => m), urgent: true };
   }

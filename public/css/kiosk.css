@@ -139,3 +139,7 @@ body.kiosk.urgent { background: #8E1A12; }
   .k-pad button { height: 60px; }
 }
 .k-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+/* Confirmation steps: the mic stays (answer by voice) but yields space to the on-screen choices. */
+.orb.small { width: 88px; height: 88px; box-shadow: 0 8px 20px rgba(7, 107, 102, 0.25); }
+.orb.small svg { width: 30px; height: 30px; }

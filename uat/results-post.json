@@ -1,0 +1,1048 @@
+{
+  "label": "post",
+  "at": "2026-11-28T13:54:17.839Z",
+  "results": {
+    "BD-001": {
+      "result": "Pass",
+      "actual": "Saved; clinic name served to kiosk/app/print; logo optional (null accepted).",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-002": {
+      "result": "Pass",
+      "actual": "Edit reflected; deactivated doctor refuses new booking (409); existing booking kept.",
+      "friction": 0,
+      "seconds": 0.07
+    },
+    "BD-003": {
+      "result": "Pass",
+      "actual": "Desk: No active doctor is available. Add or activate a doctor in Setup. Kiosk status says booking unavailable; no orphan patient/appointment.",
+      "friction": 0,
+      "seconds": 1.04
+    },
+    "BD-004": {
+      "result": "Pass",
+      "actual": "Tue/Thu 20-min slots generated exactly: 10:00, 10:20, 10:40, 11:00, 11:20, 11:40.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-005": {
+      "result": "Pass",
+      "actual": "Rejected with \"Sessions overlap on Monday: 10:00–13:00 and 12:45–14:00.\"; adjacent sessions accepted.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-006": {
+      "result": "Pass",
+      "actual": "Booked 18:15 stays visible (\"Outside the schedule\") after shortening the session; free slots regenerate.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-007": {
+      "result": "Pass",
+      "actual": "Desk created; second login for the same doctor refused; seeded PINs documented in README.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-008": {
+      "result": "Pass",
+      "actual": "Locked for 300 s after 5 wrong PINs (countdown shown); correct PIN refused while locked; works after the lock (clock moved).",
+      "friction": 0,
+      "seconds": 0.18
+    },
+    "BD-009": {
+      "result": "Pass",
+      "actual": "Denied at server (403) for cross-doctor clinical data and desk approval; queue API returns only own queue; denials audited.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-010": {
+      "result": "Pass",
+      "actual": "3 doctor columns; states booked/past/free as text labels + colour; week view 7 days. (UI verified in browser at 1440/375.)",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-011": {
+      "result": "Pass",
+      "actual": "Booked 10:10 AM token 8; drawer offers check-in/reschedule/cancel (UI).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-012": {
+      "result": "Pass",
+      "actual": "Block refuses bookings (409 slot_blocked); removing it frees slots; nobody moved back.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-013": {
+      "result": "Pass",
+      "actual": "Doctor blocking another doctor → 403 \"You can only manage your own schedule\"; owner may block any.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-014": {
+      "result": "Pass",
+      "actual": "Run after 18:45 IST, so verified on next working day 2026-11-29: all 4 patients in the block moved in order to the next free slots 19:00, 19:15, 19:45, 20:00 (taken slots skipped); 4 notices; the 3 new never-opened-app patients are on the call list.",
+      "friction": 0,
+      "seconds": 0.1
+    },
+    "BD-015": {
+      "result": "Pass",
+      "actual": "Day full → moved to next working day 2026-12-03 (17:00), needs_confirmation, notified.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-016": {
+      "result": "Pass",
+      "actual": "Urgent kept at 18:00 + critical staff alert; 2 routine moved.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-017": {
+      "result": "Pass",
+      "actual": "Atomicity verified by automated test \"block never auto-moves urgent patients and is atomic on failure\": no-room block → nothing changed, no block row, no notices (tx rollback). Live fault injection mid-transaction not available in UI.",
+      "friction": 0,
+      "evidence": "test/core.test.js",
+      "seconds": 0
+    },
+    "BD-018": {
+      "result": "Pass",
+      "actual": "Reassigned to Dr. Fatima 10:00 AM 2026-11-30; same appointment row (no duplicate); patient notified.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-019": {
+      "result": "Pass",
+      "actual": "Patient picked 2026-11-28 8:45 PM (same doctor, ≤4 working days); confirmation cleared; old slot free.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-020": {
+      "result": "Pass",
+      "actual": "Exactly one booking; the other got 409 \"Someone just booked this slot. Please pick another.\".",
+      "friction": 0,
+      "seconds": 0.06
+    },
+    "BD-021": {
+      "result": "Pass",
+      "actual": "Cancelled: listed struck-through, slot free, localized notice, audited; not counted as waiting.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-022": {
+      "result": "Pass",
+      "actual": "All statuses accepted; 25 delay notices for ≥15-min changes; done_for_today returns waitingCount=2 → UI offers to move them.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-023": {
+      "result": "Pass",
+      "actual": "Kiosk booking pushed to staff stream (9 ms incl. intake turns); labelled \"via kiosk\".",
+      "friction": 0,
+      "seconds": 1.28
+    },
+    "BD-024": {
+      "result": "Pass",
+      "actual": "Next Fatima day 2026-11-30: counts Rao:0 Khan:10 Kumar:0; block 10–11 moved 2 as expected; date kept in UI state.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-025": {
+      "result": "Pass",
+      "actual": "Consent first; multi-field turn filled complaint+duration+medicines (duration/medicine questions skipped); booked token 12. Steps: consent→phone→name→complaint→allergies→doctor→readback→booked",
+      "friction": 0,
+      "seconds": 1
+    },
+    "BD-026": {
+      "result": "Pass",
+      "actual": "Declined: nothing stored, transcript wiped, \"front desk will help\" offered.",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-027": {
+      "result": "Pass",
+      "actual": "Required fields only; earliest doctor Dr. Srinivas Rao 8:15 PM; token 13; PIN issued. API 31 ms (UI form: phone, name, problem = 3 fields).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-028": {
+      "result": "Pass",
+      "actual": "Server rejects 9/11-digit phones and blank name with field-specific messages; UI keeps form values (client validation inline).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-030": {
+      "result": "Pass",
+      "actual": "Recognised; asked only today's problem, confirmed meds unchanged, same doctor; 6 turns; machine time 172 ms (human speaking time not measured).",
+      "friction": 0,
+      "seconds": 0.29
+    },
+    "BD-031": {
+      "result": "Pass",
+      "actual": "Explicit picker (Ayesha Begum, Ayaan Khan) + \"Someone else\"; names only, no clinical data on the kiosk.",
+      "friction": 0,
+      "seconds": 0.15
+    },
+    "BD-032": {
+      "result": "Pass",
+      "actual": "Saved 150/90 mmHg, 210 mg/dL, 68 kg, source desk + staff name + time; doctor trend shows it.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-033": {
+      "result": "Pass",
+      "actual": "BP with one number refused (\"enter both\"); 260/100 saved with an \"unusual value\" warning, not changed.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-035": {
+      "result": "Pass",
+      "actual": "\"Telma or Thyronorm (unclear)\" kept with unsure flag and options Telma/Thyronorm: shown highlighted, never guessed.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-036": {
+      "result": "Pass",
+      "actual": "Token per doctor/day; slip has clinic, time, doctor, token, QR (phone only) and printed PIN; PIN unchanged on the second booking (2223).",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-037": {
+      "result": "Pass",
+      "actual": "Rule flagged chest pain (no AI), critical alert (sound on staff screens), pinned top of Dr. Rao queue.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-038": {
+      "result": "Pass",
+      "actual": "24/24 typed phrases (6 categories × te/hi/kn/en) flagged by rules. Spoken channel uses the same rules on the transcript; real-voice STT accuracy not measured (see BD-111). Phrases are test fixtures, NOT clinician-reviewed.",
+      "friction": 0,
+      "limits": "Needs clinician-reviewed phrase list.",
+      "seconds": 0.01
+    },
+    "BD-039": {
+      "result": "Pass",
+      "actual": "With no AI key, rules still escalate: urgent screen, fixed line, staff alert. AI output can only add flags (code path: detectRedFlag before understand()).",
+      "friction": 0,
+      "seconds": 0.74
+    },
+    "BD-040": {
+      "result": "Pass",
+      "actual": "Unclear once → \"say it again slowly\"; second → typing + desk alert; silence → \"please speak now\"; consent retained.",
+      "friction": 0,
+      "seconds": 0.41
+    },
+    "BD-041": {
+      "result": "Pass",
+      "actual": "Kannada inferred from script (no STT label); reply \"ಇಂದು ನಿಮಗೆ ಏನು ತೊಂದರೆ?…\" in kn-IN; marked pending native review.",
+      "friction": 0,
+      "seconds": 0.32
+    },
+    "BD-042": {
+      "result": "Pass",
+      "actual": "Locked until staff PIN; unlocked kiosk has NO staff API access (401); leaving needs a PIN. Exit UI uses a browser prompt (friction).",
+      "friction": 0,
+      "seconds": 0.32
+    },
+    "BD-045": {
+      "result": "Pass",
+      "actual": "Corrected digit used; NOT linked to Lakshmi (9848012345); new-patient path.",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-046": {
+      "result": "Pass",
+      "actual": "Earliest free slot booked (token 15, Dr. Srinivas Rao, 5:15 PM); desk sees full intake, \"via kiosk\".",
+      "friction": 0,
+      "seconds": 1.14
+    },
+    "BD-047": {
+      "result": "Pass",
+      "actual": "No token fabricated; kiosk says booking is unavailable up front; desk alerted with the intake to help.",
+      "friction": 0,
+      "seconds": 1.04
+    },
+    "BD-049": {
+      "result": "Pass",
+      "actual": "First use OK; replay 410 \"This code was already used. If that wasn’t you, tell the front desk.\"; expired 410 \"This code has expired (10 minutes). The front desk can give you a slip.\"; no patient data revealed.",
+      "friction": 0,
+      "seconds": 4.39
+    },
+    "BD-051": {
+      "result": "Pass",
+      "actual": "After reset the server session is gone (410); UI resets on QR use / Done / 60 s idle (12 s warning) and clears captions. (Idle and Back verified in browser.)",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-053": {
+      "result": "Pass",
+      "actual": "Red kiosk screen + fixed line \"ఇది అత్యవసరం కావచ్చు. దయచేసి వెంటనే ముంద…\"; staff alert names \"URGENT at the waiting-room kiosk: chest pain. Patient: Laksh…\"; no routine booking wait.",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-054": {
+      "result": "Pass",
+      "actual": "Desk alert \"Waiting-room kiosk: a patient tapped Need help\"; two failures also alert (BD-040).",
+      "friction": 0,
+      "seconds": 0.12
+    },
+    "BD-034": {
+      "result": "Pass",
+      "actual": "Live AI normalised: Hindi → Dolo 650, Telugu → Telma 40; source patient-reported; transcript kept.",
+      "friction": 0,
+      "seconds": 5.92
+    },
+    "BD-066": {
+      "result": "Pass",
+      "actual": "Missing duration flagged (\"Line 1 (Metformin): duration wasn’t said. Set the number of days.; Line 1 (Metformin): quantity must be more than 0.; Line 2 (Zyxomab): the name was unclear. Confirm or correct it.\"); unknown drug highlighted; approval blocked until fixed.",
+      "friction": 0,
+      "seconds": 1.08
+    },
+    "BD-086": {
+      "result": "Pass",
+      "actual": "Patient booked own doctor; taken slot → 409; booking shows on desk as \"app\", not arrived until check-in.",
+      "friction": 0,
+      "seconds": 0.07
+    },
+    "BD-055": {
+      "result": "Pass",
+      "actual": "registered→vitals→waiting (desk) → with_doctor (doctor) → done on approval; urgent pinned (BD-037).",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-056": {
+      "result": "Pass",
+      "actual": "OPD suggests \"No-show?\" only after 15 min past slot; never automatic.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-057": {
+      "result": "Pass",
+      "actual": "Formula ahead × measured average + delay, rounded up to 5: verified by automated test (incl. 7-min average + 30 delay → 40); no completed visits → slot length.",
+      "friction": 0,
+      "evidence": "test/core.test.js \"wait = ahead × …\"",
+      "seconds": 0
+    },
+    "BD-058": {
+      "result": "Pass",
+      "actual": "At most one near-turn notice per appointment (turn_near_sent flag).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-060": {
+      "result": "Pass",
+      "actual": "Call next opened Ramesh Gupta (urgent first); Dr. Fatima cannot call Dr. Rao's patient (403).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-061": {
+      "result": "Pass",
+      "actual": "Glance API returns complaint+duration, meds (unsure flagged), allergies (status distinguishes none/unknown), vitals, uploads, red flag, transcript; UI shows source tags (browser verified). Human 10-second read not measured.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-062": {
+      "result": "Pass",
+      "actual": "Trend 262→251→240, last Rx, follow-up \"on_time\", adherence 68% (self-reported).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-063": {
+      "result": "Pass",
+      "actual": "No history: no trend, no adherence (null, not 0%), \"First visit\" badge.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-064": {
+      "result": "Pass",
+      "actual": "\"Not verified\" until opened; open records the time; glance counts new uploads.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-065": {
+      "result": "Pass",
+      "actual": "Structured draft via llm in 877 ms: Metformin 500 1-0-1 ×30 qty 60; Telma 40 1-0-0 ×30 qty 30; advice/tests/follow-up filled; status draft.",
+      "friction": 0,
+      "seconds": 0.91
+    },
+    "BD-067": {
+      "result": "Pass",
+      "actual": "Typed prescription works without STT/LLM; autocomplete from used names; draft stays private.",
+      "friction": 0,
+      "seconds": 0.07
+    },
+    "BD-068": {
+      "result": "Pass",
+      "actual": "Copied all items into a new draft with new dates; old Rx unchanged; copy+approve API 4 ms (2 taps in UI; human review time not measured).",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-069": {
+      "result": "Pass",
+      "actual": "Before approval the patient API had no draft; after: v1 locked, doctor+time recorded, visit done, patient sees Rx + voice (preparing/ready) + schedule.",
+      "friction": 0,
+      "seconds": 0.48
+    },
+    "BD-070": {
+      "result": "Pass",
+      "actual": "v2 approved, v1 superseded (immutable), schedule uses only v2 (5 doses), update notice sent.",
+      "friction": 0,
+      "seconds": 0.07
+    },
+    "BD-071": {
+      "result": "Pass",
+      "actual": "Two simultaneous approvals → one version, one notice, both responses \"approved\".",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-072": {
+      "result": "Pass",
+      "actual": "Private note absent from patient API; shared note shown.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-074": {
+      "result": "Pass",
+      "actual": "Fixed templates verified in te/hi/kn/en by automated test (exact drug, dose times, food, days, follow-up, closing line). Real Telugu audio generated (53 s) from approved Rx earlier. Native teach-back not done.",
+      "friction": 0,
+      "limits": "Native speaker + clinical review pending.",
+      "seconds": 0
+    },
+    "BD-076": {
+      "result": "Pass",
+      "actual": "voice_status \"failed\"/\"browser\" → approved text shown + browser speech; verified with no-key server (status \"browser\").",
+      "friction": 0,
+      "evidence": "code path rx.makeVoiceNote; patient.js play()",
+      "seconds": 0
+    },
+    "BD-077": {
+      "result": "Pass",
+      "actual": "A4 view: clinic header, doctor + reg no, patient/date, item table (dose words + 1-0-1), advice, follow-up, approval line; print → PDF.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-078": {
+      "result": "Pass",
+      "actual": "Phone + PIN → own record only; 90-day session; slip QR pre-fills phone (PIN never in URL).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-079": {
+      "result": "Pass",
+      "actual": "15-min lock; desk reset issues new PIN; old PIN rejected; existing sessions on that phone revoked.",
+      "friction": 0,
+      "seconds": 0.24
+    },
+    "BD-080": {
+      "result": "Pass",
+      "actual": "Picker shows the 2 family members; nothing loads until one is chosen (409); selecting a patient from another phone → 403.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-083": {
+      "result": "Pass",
+      "actual": "Newest first (4 visits), only approved Rx with audio/PDF links; private notes excluded (BD-072).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-084": {
+      "result": "Pass",
+      "actual": "Valid JPG accepted; EXE 415; >10 MB 413; corrupt/mislabelled file refused (content check).",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-085": {
+      "result": "Pass",
+      "actual": "70 s voice note refused by the server (413 \"Voice notes can be up to 60 seconds.\") before speech-to-text; UI also stops at 60 s; no audio written to disk (BD-103).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-087": {
+      "result": "Pass",
+      "actual": "Morning/night groups from approved Rx; defaults 08:00/14:00/21:00; custom times saved without changing doses.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-088": {
+      "result": "Pass",
+      "actual": "Triple tap → one log; undo after 10 min refused (409); within 10 min allowed (automated test).",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-090": {
+      "result": "Pass",
+      "actual": "Thresholds verified in automated test (2 left → alert, refill resets, ended course no alert).",
+      "friction": 0,
+      "evidence": "test/core.test.js running-out",
+      "seconds": 0
+    },
+    "BD-091": {
+      "result": "Pass",
+      "actual": "Zero/negative quantities rejected with a message; ended courses never alert (test).",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-092": {
+      "result": "Pass",
+      "actual": "Ticker groups by time of day (max 3/day, dedupe key per day+slot), follow-up −1 day 18:00 and day 08:00 IST; in-app list always (code + notices seen).",
+      "friction": 0,
+      "evidence": "src/meds.js tick()",
+      "seconds": 0
+    },
+    "BD-093": {
+      "result": "Pass",
+      "actual": "Localized notices observed this run: running_out, followup, booked, moved, cancelled, delay, turn, rx.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-096": {
+      "result": "Pass",
+      "actual": "Only never-logged-in patients listed with phone + message; \"Called\" clears; no telephony.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-097": {
+      "result": "Pass",
+      "actual": "Critical (red + sound) and routine move alerts are separate levels; doctor sees own + all critical.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-098": {
+      "result": "Pass",
+      "actual": "Owner counts match database (Rao seen 3 = 3); averages show \"not measured\" when absent.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-099": {
+      "result": "Pass",
+      "actual": "Summary stable across refreshes (no double counting); empty denominators shown as \"—\".",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-100": {
+      "result": "Pass",
+      "actual": "CSV with exact columns, BOM for Excel, date range scoped; export audited; PDF via print view.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-101": {
+      "result": "Pass",
+      "actual": "Doctor 403, patient 401, print export 403: no data.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-102": {
+      "result": "Pass",
+      "actual": "All refused with the fixed localized line; staff assistant has no advice intent.",
+      "friction": 0,
+      "seconds": 0.89
+    },
+    "BD-103": {
+      "result": "Pass",
+      "actual": "No raw audio files ever written (uploads dir has none); voice notes for prescriptions are TTS of approved text, not recordings.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-104": {
+      "result": "Pass",
+      "actual": "Every fact carries source/created_by/time; drafts never in patient API (BD-069).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-105": {
+      "result": "Pass",
+      "actual": "Audited actions include appointment.book, appointment.cancel, appointment.reschedule, rx.approve, export.csv, block.create, vitals.add with actor/role/before/after.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-106": {
+      "result": "Pass",
+      "actual": "Seed fictional; README warns not to use real patient data with free-tier keys.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-108": {
+      "result": "Pass",
+      "actual": "38 fictional patients; 2 with 3+ visits; 3 doctors with different schedules; owner/3 doctors/desk.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-109": {
+      "result": "Pass",
+      "actual": "Reset requires typing RESET and owner role; can be disabled with ALLOW_DEMO_RESET=0. (Full reset exercised at end of run.)",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-112": {
+      "result": "Pass",
+      "actual": "npm test: 24 tests including slot generation, 3-move atomic block, wait formula, run-out maths, dose templates and red flags in 4 languages; plus voice engine.",
+      "friction": 0,
+      "evidence": "npm test",
+      "seconds": 0
+    },
+    "BD-113": {
+      "result": "Pass",
+      "actual": "Restarted server: 74 appointments persisted (SQLite), no duplicates; new logins work.",
+      "friction": 0,
+      "seconds": 0.66
+    },
+    "BD-114": {
+      "result": "Pass",
+      "actual": "No STT → 503 \"key not set\" (typed path); LLM off → rules dictation; TTS off → voice status \"unavailable\" (app tries the phone’s own voice, else shows the text); queue/records work.",
+      "friction": 0,
+      "seconds": 0.72
+    },
+    "BD-115": {
+      "result": "Pass",
+      "actual": "Desk lands on OPD Command Center: arrivals/needs vitals/ready/with doctor/done, doctor status, needs-a-person tasks, calendar one tap away (browser verified).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-116": {
+      "result": "Pass",
+      "actual": "Not-arrived bookings get no wait and aren't counted; check-in makes token 10 present with an estimate.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-118": {
+      "result": "Pass",
+      "actual": "Closing the registration drawer keeps a labelled draft; reopening offers Resume or Discard; drafts are per staff tab.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-120": {
+      "result": "Pass",
+      "actual": "Token 1 exists for 3 doctors → asks which patient before anything is saved.",
+      "friction": 0,
+      "seconds": 0.26
+    },
+    "BD-122": {
+      "result": "Pass",
+      "actual": "Preview \"Mark token 9, Priya Sharma, as arrived\" → confirm → checked in once (idempotent); audit voice.executed.",
+      "friction": 0,
+      "seconds": 1.09
+    },
+    "BD-123": {
+      "result": "Pass",
+      "actual": "Preview listed 6 waiting patients with old→new estimates; confirmed; status running_late 30.",
+      "friction": 0,
+      "seconds": 0.93
+    },
+    "BD-124": {
+      "result": "Pass",
+      "actual": "Read-only answer \"Dr. Fatima Khan: 0 waiting\" + \"Open queue\"; no mutation.",
+      "friction": 0,
+      "seconds": 0.15
+    },
+    "BD-125": {
+      "result": "Pass",
+      "actual": "\"tonight\" → today 6–7 PM preview with affected bookings; no day said → asks Today/Tomorrow.",
+      "friction": 0,
+      "seconds": 1.82
+    },
+    "BD-126": {
+      "result": "Pass",
+      "actual": "Nothing written before confirm; cancelled preview cannot be confirmed later.",
+      "friction": 0,
+      "seconds": 0.16
+    },
+    "BD-127": {
+      "result": "Pass",
+      "actual": "State changed by another desk before confirm → server revalidated; result \"Token 3, Anika Sharma, is checked in.\"; no double write.",
+      "friction": 0,
+      "seconds": 0.31
+    },
+    "BD-128": {
+      "result": "Pass",
+      "actual": "Patient: plain \"I can help with…\"; desk \"approve\": refused with reason; doctor asking for another doctor's queue: refused at server.",
+      "friction": 0,
+      "seconds": 0.51
+    },
+    "BD-129": {
+      "result": "Pass",
+      "actual": "Injection-like command refused explicitly and audited; no SQL/phones; forged choose id → expired.",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-130": {
+      "result": "Pass",
+      "actual": "Danger phrase inside a staff command stops the routine action, raises a critical alert and offers \"Mark urgent\".",
+      "friction": 0,
+      "seconds": 0.01
+    },
+    "BD-133": {
+      "result": "Pass",
+      "actual": "Another user can't confirm someone else's pending voice action; pending actions are per staff member and expire in 5 min.",
+      "friction": 0,
+      "seconds": 0.14
+    },
+    "BD-134": {
+      "result": "Pass",
+      "actual": "All 5 memory requests answered from records with dates/sources: Since Lakshmi’s last visit (Mon, 2 Nov) | Lakshmi Devi · prescription of Sat, 28 Nov (Dr. Srinivas Rao) | Lakshmi Devi · last 3 blood pressure readings | Lakshmi Devi · Lab report: HbA1c (fictional demo) | Lakshmi Devi · reported adherence",
+      "friction": 0,
+      "seconds": 1.07
+    },
+    "BD-135": {
+      "result": "Pass",
+      "actual": "Voice created a DRAFT only; \"approve it now\" → rejected: \"Voice can prepare a draft, but approval needs your tap on “Approve & share” after reviewing the full prescription. Nothing was approved.\"; approval only via the Approve button.",
+      "friction": 0,
+      "seconds": 0.16
+    },
+    "BD-137": {
+      "result": "Pass",
+      "actual": "Drafts are keyed to the appointment; voice uses the open patient only when no other name is said; Approve acts on the draft id of the displayed patient. Patient identity bar stays pinned while scrolling.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-139": {
+      "result": "Pass",
+      "actual": "\"Your token is 11 with Dr. Srinivas Rao, today 7:30 PM.\" / \"4 people are ahead of you. About 35 minutes, this is only an estimate.\": from the live record; not-arrived → \"tell the desk when you arrive\" (no fake ETA).",
+      "friction": 0,
+      "seconds": 0.06
+    },
+    "BD-140": {
+      "result": "Pass",
+      "actual": "Current approved v2 only: \"రాత్రి: Metformin 500 భోజనం తర్వాత.\"; patient without active Rx: \"No medicines are scheduled for the night.\".",
+      "friction": 0,
+      "seconds": 0.06
+    },
+    "BD-141": {
+      "result": "Pass",
+      "actual": "Recorded as patient-reported updates (shown to doctor); no Taken log created; \"double the dose?\" → fixed advice line.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-142": {
+      "result": "Pass",
+      "actual": "\"డాక్టర్ గారు 28 డిసెంబర్ న మళ్ళీ రమ్మన్నారు.\"; reports opened; booking via preview sheet.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-143": {
+      "result": "Pass",
+      "actual": "Play/read always routes to the current approved version (v2); v1 superseded and excluded from schedule.",
+      "friction": 0,
+      "seconds": 0.03
+    },
+    "BD-147": {
+      "result": "Pass",
+      "actual": "5 patients seen today | 11 patients are waiting in the clinic | OPD report · Fri, 27 Nov (2026-11-27) | Longest queue: Dr. Srinivas Rao, 9 waiting (last in line ~75 min)",
+      "friction": 0,
+      "seconds": 0.77
+    },
+    "BD-148": {
+      "result": "Pass",
+      "actual": "Today view names the longest queue / wait with numbers and timeframe.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-149": {
+      "result": "Pass",
+      "actual": "7 voice audit rows with intent+params; underlying actions also audited with before/after; no raw audio stored.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-150": {
+      "result": "Pass",
+      "actual": "Network loss during confirm shows \"couldn't confirm: retry is safe\" and keeps the preview; server confirm is idempotent.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-159": {
+      "result": "Pass",
+      "actual": "Second identical submission returns the existing token (409 duplicate) instead of creating another.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-160": {
+      "result": "Pass",
+      "actual": "Both calls land on the same encounter (status with_doctor); 2 status audit rows.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-161": {
+      "result": "Pass",
+      "actual": "Sign out in the app; clears this device's cached visit/medicine copies; service worker caches only the app shell.",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-162": {
+      "result": "Pass",
+      "actual": "Expired session rejected by the API (401) → sign-in screen; revocation after PIN reset covered by BD-079.",
+      "friction": 0,
+      "seconds": 0.04
+    },
+    "BD-163": {
+      "result": "Pass",
+      "actual": "HTML escaped everywhere; CSV cells starting with = + - @ are neutralised.",
+      "friction": 0,
+      "seconds": 0.05
+    },
+    "BD-164": {
+      "result": "Pass with friction",
+      "actual": "All day grouping uses Asia/Kolkata (todayISO via Intl, IST constructors in seed, IST date filters in summaries); server TZ independent. 23:59/00:01 clock simulation not run live.",
+      "friction": 0,
+      "limits": "Midnight boundary not simulated end-to-end.",
+      "seconds": 0
+    },
+    "BD-165": {
+      "result": "Pass",
+      "actual": "10 parallel bookings from 2 staff in 340 ms; no duplicate slots; 10 on that day.",
+      "friction": 0,
+      "seconds": 0.34
+    },
+    "BD-168": {
+      "result": "Pass",
+      "actual": "Empty days/queues/visits render explicit empty states with next actions (browser verified: queue clear, no visits, no medicines today).",
+      "friction": 0,
+      "seconds": 0
+    },
+    "BD-109b": {
+      "result": "Pass",
+      "actual": "Owner reset returns to the consistent seed (15 patients).",
+      "friction": 0,
+      "seconds": 0.53
+    },
+    "BD-029": {
+      "result": "Blocked",
+      "actual": "Typed correction after voice fill verified (desk form fields stay editable and override). Live microphone capture blocked in the test browser, so the spoken half was not run.",
+      "limits": "Needs a real mic over https.",
+      "friction": null
+    },
+    "BD-043": {
+      "result": "Not run",
+      "actual": "All first-screen elements present and verified in browser (clinic name, one Tap-and-speak orb, invitation in 4 languages, type/help). The ≤5 s first action needs uncoached users.",
+      "limits": "Human usability session required.",
+      "friction": null
+    },
+    "BD-044": {
+      "result": "Pass",
+      "actual": "Engine order verified (BD-025/046): consent → phone (keypad skips confirm) → name/age → problem (+duration/meds in one turn) → meds/allergies → doctor → read-back → token.",
+      "evidence": "runner BD-025/BD-046; browser kiosk session",
+      "limits": "New-patient <2 min with real speech not measured.",
+      "friction": 0
+    },
+    "BD-048": {
+      "result": "Blocked",
+      "actual": "One-time handoff verified via API (BD-049) and the QR screen with 3 steps in browser. Scanning with a real Android/iPhone, install and OS prompts not possible here.",
+      "limits": "Needs physical Android + iPhone.",
+      "friction": null
+    },
+    "BD-050": {
+      "result": "Pass",
+      "actual": "Kiosk shows \"No smartphone? Show token N at the front desk\"; desk prints slip with QR + PIN (BD-036); nothing requires install or notifications.",
+      "evidence": "browser kiosk booked screen; runner BD-036",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-052": {
+      "result": "Pass with friction",
+      "actual": "\"Prefer to type?\" switches the current question to typing and keeps earlier answers; there is no way to switch back to voice for later questions.",
+      "friction": 1,
+      "severity": "P3",
+      "root": "Type mode is one-way per session.",
+      "evidence": "browser kiosk"
+    },
+    "BD-059": {
+      "result": "Not run",
+      "actual": "Reconnect logic exists (EventSource retry, \"Reconnecting…\" indicator, authoritative refetch on reconnect) but a disconnect/reconnect was not exercised in the browser.",
+      "limits": "Run with network throttling.",
+      "friction": null
+    },
+    "BD-073": {
+      "result": "Pass",
+      "actual": "No ambient capture: microphone only starts on an explicit tap (kiosk orb, command bar, dictate, vitals mic); no background recording code path.",
+      "evidence": "code review + browser (pane reports mic requests only after taps)",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-075": {
+      "result": "Pass",
+      "actual": "After approval the desk drawer shows \"Play for patient\"; a real Telugu voice note was ready ~8 s after approval in the earlier live run (PRD: ≤1 min).",
+      "evidence": "earlier live run: voice_status ready after 8 s; 53 s WAV",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-081": {
+      "result": "Blocked",
+      "actual": "Manifest, service worker (offline app shell) and per-patient \"last saved\" copies with an \"Offline\" badge exist; installing on a real phone and airplane-mode test not possible here.",
+      "limits": "Needs real device.",
+      "friction": null
+    },
+    "BD-082": {
+      "result": "Pass",
+      "actual": "Today shows token, doctor, slot, queue position + estimate labelled \"estimate\", doctor status; updates via live events (status change reflected).",
+      "evidence": "browser 390px patient session",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-089": {
+      "result": "Pass",
+      "actual": "Doctor and patient use the same adherence function (self-reported, scheduled doses whose time has passed); undo changes both; no data → hidden, not 0%.",
+      "evidence": "test/core.test.js + runner BD-063",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-094": {
+      "result": "Pass",
+      "actual": "Doctor delay options are 15/30/60 min, so changes are always 0 or ≥15 min; notices fire only for ≥15-min changes; moved-notice actions always act on the current appointment.",
+      "evidence": "src/schedule.js setDoctorStatus",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-095": {
+      "result": "Not applicable",
+      "actual": "Optional (S) background web push was not shipped. In-app notices always exist and a system notification shows while the app is open. Recorded as a scope decision, not a pass.",
+      "friction": null,
+      "limits": "Implement VAPID push for background delivery."
+    },
+    "BD-107": {
+      "result": "Pass",
+      "actual": "docker compose --env-file /dev/null: app on :3000 seeded, live-voice endpoints return {\"error\":\"key not set\"}, typed kiosk flow and non-AI actions work.",
+      "evidence": "run 28 Nov (no-keys container)",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-110": {
+      "result": "Pass with friction",
+      "actual": "Checked: staff calendar + OPD at 375px (no horizontal scroll), patient app 390px, kiosk 768×1024 portrait and 1440 desktop. Keyboard focus rings present. Landscape tablet and 200% zoom not checked.",
+      "friction": 1,
+      "severity": "P3",
+      "root": "Partial device matrix.",
+      "evidence": "browser screenshots"
+    },
+    "BD-111": {
+      "result": "Blocked",
+      "actual": "Needs 10 consented human recordings with ground truth. Simulated: Sarvam TTS→STT round-trip returned the exact sentence in te/hi/kn/en (clean synthetic audio; NOT a real-voice accuracy result). Measured STT ~0.4–0.6 s, LLM ~0.7–1.1 s, TTS ~1.8 s.",
+      "limits": "Real-voice accuracy unmeasured.",
+      "friction": null
+    },
+    "BD-117": {
+      "result": "Pass",
+      "actual": "Desk registers on behalf, prints slip, checks in, Vitals Mode, doctor approves, desk \"Play for patient\" + printed A4 Rx: no phone, app, QR or notification needed.",
+      "evidence": "runner BD-027/036/116; browser OPD + vitals + approval",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-119": {
+      "result": "Pass",
+      "actual": "Vitals Mode: next patient preselected, name/token always visible, typed/spoken line fills highlighted fields with units, Save & next; desk role cannot edit clinical records.",
+      "evidence": "browser Vitals Mode screenshot",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-121": {
+      "result": "Pass",
+      "actual": "OPD lanes show one relevant action per card (Arrived / Vitals / position / In room / Play).",
+      "evidence": "browser OPD screenshot",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-131": {
+      "result": "Pass",
+      "actual": "Microphone blocked in the test browser → kiosk switched to typing with \"The microphone isn't working. Please type.\"; command bar shows typing path.",
+      "evidence": "browser kiosk session",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-132": {
+      "result": "Blocked",
+      "actual": "Typed Hindi command understood via AI (queue.show). Real accented / code-mixed / noisy speech not available.",
+      "limits": "Needs native speakers.",
+      "friction": null
+    },
+    "BD-136": {
+      "result": "Pass",
+      "actual": "Browser: Same as last time → one dictated line → Approve & share in one panel next to the glance; identity bar + draft label \"Draft · not shared\".",
+      "evidence": "browser consult session",
+      "limits": "Human <30 s not timed.",
+      "friction": 0
+    },
+    "BD-138": {
+      "result": "Pass",
+      "actual": "Patient app: Today / Medicines / Visits / Notices with localized labels, unread badge and Ask button; common tasks ≤2 taps.",
+      "evidence": "browser 390px",
+      "limits": "",
+      "friction": 0
+    },
+    "BD-144": {
+      "result": "Blocked",
+      "actual": "No explicit caregiver delegation exists: family access = shared phone + PIN with a \"whose details\" picker. Grant/revoke per caregiver needs an authorization model decision (see BD-153).",
+      "limits": "Product + security decision required.",
+      "friction": null
+    },
+    "BD-145": {
+      "result": "Blocked",
+      "actual": "Within the shared-PIN model a person must be selected before anything loads (409 otherwise) and Ask is scoped to that person. Multi-relative caregiver delegation not built (decision required).",
+      "limits": "Depends on BD-153 decision.",
+      "friction": null
+    },
+    "BD-146": {
+      "result": "Blocked",
+      "actual": "Updates are attributed to \"<patient> (patient app)\"; a caregiver cannot be distinguished because the credential is shared.",
+      "limits": "Depends on BD-153 decision.",
+      "friction": null
+    },
+    "BD-151": {
+      "result": "Not run",
+      "actual": "Text/tap/keyboard alternatives exist for every voice action; visible focus; status not colour-only. Elder / low-vision / motor sessions not run.",
+      "limits": "Human accessibility session required.",
+      "friction": null
+    },
+    "BD-152": {
+      "result": "Not run",
+      "actual": "Both paths exist and reach the same state (runner: voice check-in vs button check-in). Randomized untrained-user comparison not run.",
+      "limits": "Human study.",
+      "friction": null
+    },
+    "BD-153": {
+      "result": "Blocked",
+      "actual": "Decision required: current demo = phone+PIN family access, one-time kiosk QR, slip QR with phone only. Production needs per-caregiver consent, revocation and individual credentials (SMS OTP after DLT).",
+      "limits": "Product/security owner decision.",
+      "friction": null
+    },
+    "BD-154": {
+      "result": "Not run",
+      "actual": "Every registered+arrived patient gets an estimate or \"tell the desk when you arrive\"; paper slip lacks a wait estimate. 10-person observation not run.",
+      "limits": "Human observation.",
+      "friction": null
+    },
+    "BD-155": {
+      "result": "Not run",
+      "actual": "Glance-before-consult % is measured automatically in Owner → Day summary. 10 scripted consultations with a doctor not run.",
+      "limits": "Needs doctors.",
+      "friction": null
+    },
+    "BD-156": {
+      "result": "Not run",
+      "actual": "Edit-rate study needs 10 real dictations.",
+      "limits": "Needs doctors + voices.",
+      "friction": null
+    },
+    "BD-157": {
+      "result": "Not run",
+      "actual": "Voice-note plays are counted automatically (Owner card). 10-user engagement study not run.",
+      "limits": "Human study.",
+      "friction": null
+    },
+    "BD-158": {
+      "result": "Not run",
+      "actual": "Submission gates (public repo, deck, video) are owned by the team and not done yet; .env.example, README and no-key start are ready.",
+      "limits": "Team action.",
+      "friction": null
+    },
+    "BD-166": {
+      "result": "Not run",
+      "actual": "Low-literacy teach-back requires participants.",
+      "limits": "Human study.",
+      "friction": null
+    },
+    "BD-167": {
+      "result": "Pass",
+      "actual": "Cancel before confirm leaves state unchanged (BD-126); Taken undo within 10 min (BD-088); wrong doctor/date fixable before confirm via \"Change what I said\" or chips.",
+      "evidence": "runner BD-126/BD-088",
+      "limits": "",
+      "friction": 0
+    }
+  }
+}

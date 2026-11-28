@@ -52,10 +52,17 @@ export function normaliseItem(it) {
   const days = Number.isFinite(d) && d >= 1 && d <= 365 ? Math.round(d) : null;
   const auto = pattern && days ? Math.ceil(perDay(pattern) * days) : null;
   const missing = [!pattern && 'dose_pattern', !days && 'days'].filter(Boolean);
+  const strength = String(it.strength || '').trim();
+  let drug = String(it.drug || '').trim();
+  // "Telma 40" + strength "40" would read "Telma 40 40": drop the repeated strength from the name.
+  if (strength) {
+    const esc = strength.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s*mg$/i, '');
+    drug = drug.replace(new RegExp(`\\s+${esc}\\s*(mg)?$`, 'i'), '').trim() || drug;
+  }
   return {
     missing,
-    drug: String(it.drug || '').trim(),
-    strength: String(it.strength || '').trim(),
+    drug,
+    strength,
     form: FORMS.includes(it.form) ? it.form : 'tab',
     dose_pattern: pattern,
     food: FOODS.includes(it.food) ? it.food : 'any',
@@ -233,8 +240,8 @@ export function approve(rxId, staff) {
     if (prev) run("UPDATE prescriptions SET status = 'superseded' WHERE id = ?", prev.id);
     const patient = one('SELECT * FROM patients WHERE id = ?', rx.patient_id);
     const voiceText = voiceNoteText({ patientName: patient.name.split(' ')[0], doctorName: appt.doctor, items: rx.items, advice: rx.advice, followUpDate: rx.follow_up_date }, patient.lang);
-    run(`UPDATE prescriptions SET status = 'approved', approved_by = ?, approved_at = ?, start_date = ?, voice_lang = ?, voice_text = ?, voice_status = ? WHERE id = ?`,
-      staff.id, nowISO(), todayISO(), patient.lang, voiceText, keys.sarvam ? 'preparing' : 'browser', rxId);
+    run(`UPDATE prescriptions SET status = 'approved', approved_by = ?, approved_at = ?, start_date = ?, voice_lang = ?, voice_text = ?, voice_status = ?, voice_file = NULL WHERE id = ?`,
+      staff.id, nowISO(), todayISO(), patient.lang, voiceText, keys.sarvam ? 'pending' : 'unavailable', rxId);
     // The patient's "current medicines" become the doctor-approved list.
     run('UPDATE patients SET medicines = ? WHERE id = ?', JSON.stringify(rx.items.map((i) => ({ name: [i.drug, i.strength].filter(Boolean).join(' '), unsure: false }))), rx.patient_id);
     if (appt.status !== 'done') setStatus(appt.id, 'done', staff);
@@ -244,7 +251,7 @@ export function approve(rxId, staff) {
   });
   if (!res.already) {
     emitBoth('rx', { appointmentId: res.appt.id }, [res.appt.patient_id]);
-    makeVoiceNote(rxId).catch((err) => console.warn('[rx] voice note failed:', err.message));
+    prepareVoice(rxId);
   }
   return res.rx;
 }
@@ -282,24 +289,79 @@ export function joinWavs(bufs) {
   return Buffer.concat([header, pcm]);
 }
 
-export async function makeVoiceNote(rxId) {
+// ---------- Talking prescription: one audio per (prescription version, language) ----------
+// The text comes ONLY from the approved items through fixed, reviewed templates (lang.js);
+// nothing is generated freely. Audio is made on approval and again on demand (retry), and is
+// tied to the prescription id + version + language so an old voice note is never served as new.
+const inFlight = new Map(); // rxId → Promise (one generation at a time per prescription)
+const lastTry = new Map();  // rxId → ms, so a broken provider isn't hammered by retries
+
+export function voiceTextFor(rx, lang) {
+  const r = shape(rx);
+  const appt = getAppointment(r.appointment_id);
+  const patient = one('SELECT name FROM patients WHERE id = ?', r.patient_id);
+  return voiceNoteText({ patientName: patient.name.split(' ')[0], doctorName: appt?.doctor || '', items: r.items, advice: r.advice, followUpDate: r.follow_up_date }, lang);
+}
+
+// Make sure an approved prescription has voice text in the patient's CURRENT language.
+// Returns the fresh row. Draft prescriptions are never voiced.
+export function ensureVoiceText(rxId) {
   const rx = one('SELECT * FROM prescriptions WHERE id = ?', rxId);
+  if (!rx || !['approved', 'superseded'].includes(rx.status)) return rx;
+  const lang = one('SELECT lang FROM patients WHERE id = ?', rx.patient_id)?.lang || 'en-IN';
+  if (rx.voice_text && rx.voice_lang === lang) return rx;
+  const text = voiceTextFor(rx, lang);
+  // Language changed (or text never made, e.g. seeded data): the old audio no longer matches.
+  run('UPDATE prescriptions SET voice_text = ?, voice_lang = ?, voice_status = ?, voice_file = NULL WHERE id = ?', text, lang, keys.sarvam ? 'pending' : 'unavailable', rxId);
+  return one('SELECT * FROM prescriptions WHERE id = ?', rxId);
+}
+
+const audioPath = (rx) => path.join(DATA_DIR, 'audio', `rx-${rx.id}-v${rx.version}-${rx.voice_lang}.wav`);
+export function voiceState(rxId) {
+  const rx = ensureVoiceText(rxId);
+  if (!rx) return null;
+  const ready = rx.voice_status === 'ready' && rx.voice_file && fs.existsSync(rx.voice_file);
+  const status = ready ? 'ready' : rx.voice_status === 'ready' ? 'pending' : (rx.voice_status || (keys.sarvam ? 'pending' : 'unavailable'));
+  return { rxId: rx.id, version: rx.version, status: inFlight.has(rx.id) ? 'preparing' : status, text: rx.voice_text, lang: rx.voice_lang, key: `${rx.version}-${rx.voice_lang}`, providerConfigured: keys.sarvam };
+}
+
+// Start (or join) audio generation. Safe to call repeatedly: never duplicates work or rows.
+export function prepareVoice(rxId, { force = false } = {}) {
+  const st = voiceState(rxId);
+  if (!st || st.status === 'ready' || !keys.sarvam) return st;
+  if (inFlight.has(rxId)) return { ...st, status: 'preparing' };
+  if (!force && st.status === 'failed' && Date.now() - (lastTry.get(rxId) || 0) < 15000) return st;
+  lastTry.set(rxId, Date.now());
+  const p = makeVoiceNote(rxId).finally(() => inFlight.delete(rxId));
+  inFlight.set(rxId, p);
+  return { ...st, status: 'preparing' };
+}
+
+export async function makeVoiceNote(rxId) {
+  const rx = ensureVoiceText(rxId);
   if (!rx?.voice_text || !keys.sarvam) return;
+  run("UPDATE prescriptions SET voice_status = 'preparing' WHERE id = ?", rxId);
+  const want = `${rx.version}-${rx.voice_lang}`;
   try {
     const bufs = [];
     for (const part of splitForTTS(rx.voice_text)) {
-      const b64 = await textToSpeech(part, rx.voice_lang);
-      if (!b64) throw new Error('no audio');
+      let b64 = await textToSpeech(part, rx.voice_lang);
+      if (!b64) b64 = await textToSpeech(part, rx.voice_lang); // one retry per part (provider hiccups)
+      if (!b64) throw new Error('speech service returned no audio');
       bufs.push(Buffer.from(b64, 'base64'));
     }
     const wav = joinWavs(bufs);
-    if (!wav) throw new Error('could not join audio');
-    const file = path.join(DATA_DIR, 'audio', `rx-${rxId}.wav`);
-    fs.writeFileSync(file, wav);
+    if (!wav || wav.length < 1000) throw new Error('could not join audio');
+    // The prescription may have changed language/version while we worked: don't attach stale audio.
+    const now = one('SELECT version, voice_lang, status FROM prescriptions WHERE id = ?', rxId);
+    if (`${now.version}-${now.voice_lang}` !== want || !['approved', 'superseded'].includes(now.status)) return;
+    const file = audioPath(rx);
+    fs.writeFileSync(`${file}.tmp`, wav);
+    fs.renameSync(`${file}.tmp`, file); // never serve a half-written file
     run("UPDATE prescriptions SET voice_status = 'ready', voice_file = ? WHERE id = ?", file, rxId);
   } catch (err) {
     run("UPDATE prescriptions SET voice_status = 'failed' WHERE id = ?", rxId);
-    console.warn('[rx] TTS failed, patient app will use browser speech:', err.message);
+    console.warn('[rx] voice note failed:', err.message);
   }
   emitBoth('rx', { rxId }, [rx.patient_id]);
 }

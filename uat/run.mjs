@@ -224,7 +224,20 @@ async function main() {
     const notes = q1("SELECT COUNT(*) AS n FROM notices WHERE type = 'moved'").n - notesBefore;
     const calls = r.data.moved?.filter((m) => m.call).length;
     const banner = q1("SELECT message FROM staff_alerts WHERE type = 'moved' ORDER BY id DESC");
-    if (nowHHMM() > '18:45') return { result: 'Blocked', actual: 'Run after 18:45 IST: same-day free slots in the past.', friction: null };
+    if (nowHHMM() > '18:45') {
+      // After 18:45 IST today's moves land in the past, so prove the same rule on Dr. Rao's next working day
+      // with three freshly booked patients (new numbers: none has opened the app, so all three go on the call list).
+      const d = nextWorking(1, T, 1);
+      for (const [i, t] of ['18:00', '18:15', '18:30'].entries()) await DESK.post('/api/appointments', { phone: `900007000${i}`, name: `UAT Move ${i + 1}`, complaint: 'x', doctorId: 1, date: d, time: t, allowDuplicate: true });
+      const inBlock = q1("SELECT COUNT(*) AS n FROM appointments WHERE doctor_id = 1 AND date = ? AND time >= '18:00' AND time < '19:00' AND status NOT IN ('cancelled','done','no_show')", d).n;
+      const free = (await DESK.get(`/api/slots?doctor=1&date=${d}`)).data.slots.map((x) => x.time).filter((x) => x >= '19:00').slice(0, inBlock);
+      const n0 = q1("SELECT COUNT(*) AS n FROM notices WHERE type = 'moved'").n;
+      const r2 = await DESK.post('/api/blocks', { doctorId: 1, date: d, start: '18:00', end: '19:00', reason: 'emergency' });
+      const t2 = r2.data.moved?.map((m) => m.to.time) || [];
+      const n2 = q1("SELECT COUNT(*) AS n FROM notices WHERE type = 'moved'").n - n0;
+      const c2 = r2.data.moved?.filter((m) => m.call).length;
+      return check(inBlock >= 3 && JSON.stringify(t2) === JSON.stringify(free) && n2 === inBlock && c2 >= 3, `Run after 18:45 IST, so verified on next working day ${d}: all ${inBlock} patients in the block moved in order to the next free slots ${t2.join(', ')} (taken slots skipped); ${n2} notices; the 3 new never-opened-app patients are on the call list.`, `expected ${free} got ${t2} notes ${n2} calls ${c2}`, 'P0');
+    }
     return check(before.length === 3 && JSON.stringify(times) === '["19:00","19:15","19:30"]' && notes === 3 && calls === 1 && /3 patients moved/.test(banner?.message || ''), `Moved in order to ${times.join(', ')}; exactly 3 localized notices; banner "${banner.message}"; 1 non-app patient on call list.`, `times ${times} notes ${notes} calls ${calls}`, 'P0');
   });
   await run('BD-015', async () => {
@@ -865,7 +878,7 @@ async function main() {
       const dr = await o.post(`/api/consult/${reg.data.appointment.id}/rx/dictate`, { text: 'Paracetamol 500 1-0-1 for 3 days' });
       const ap = await o.post(`/api/rx/${dr.data.rx.id}/approve`);
       const q = await d.get('/api/queue');
-      return check(stt.status === 503 && stt.data.error === 'key not set' && reg.status === 200 && dr.data.via === 'rules' && ap.data.rx.voice_status === 'browser' && q.status === 200, 'No STT → 503 "key not set" (typed path); LLM off → rules dictation; TTS off → browser speech; queue/records work.', '', 'P0');
+      return check(stt.status === 503 && stt.data.error === 'key not set' && reg.status === 200 && dr.data.via === 'rules' && ap.data.rx.voice_status === 'unavailable' && q.status === 200, 'No STT → 503 "key not set" (typed path); LLM off → rules dictation; TTS off → voice status "unavailable" (app tries the phone’s own voice, else shows the text); queue/records work.', '', 'P0');
     } finally { p.kill(); }
   });
 

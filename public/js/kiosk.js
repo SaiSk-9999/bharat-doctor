@@ -22,6 +22,8 @@ const K = {
   listening: { 'te-IN': 'వింటున్నాను… మాట్లాడండి', 'hi-IN': 'सुन रही हूँ… बोलिए', 'kn-IN': 'ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮಾತನಾಡಿ', 'en-IN': 'Listening… please speak' },
   thinking: { 'te-IN': 'ఒక్క క్షణం…', 'hi-IN': 'एक पल…', 'kn-IN': 'ಒಂದು ಕ್ಷಣ…', 'en-IN': 'One moment…' },
   speaking: { 'te-IN': 'మాట్లాడుతున్నాను', 'hi-IN': 'बोल रही हूँ', 'kn-IN': 'ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ', 'en-IN': 'Speaking' },
+  paused: { 'te-IN': 'వినడం ఆపాను. మళ్ళీ మాట్లాడాలంటే మైక్ నొక్కండి', 'hi-IN': 'सुनना रोका है। फिर बोलने के लिए माइक दबाइए', 'kn-IN': 'ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿದೆ. ಮತ್ತೆ ಮಾತನಾಡಲು ಮೈಕ್ ಒತ್ತಿ', 'en-IN': 'Listening paused. Tap the mic to speak again' },
+  pause: { 'te-IN': 'వినడం ఆపు', 'hi-IN': 'सुनना रोकें', 'kn-IN': 'ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿ', 'en-IN': 'Pause listening' },
   tapToAnswer: { 'te-IN': 'జవాబు చెప్పడానికి నొక్కండి', 'hi-IN': 'जवाब देने के लिए दबाइए', 'kn-IN': 'ಉತ್ತರಿಸಲು ಒತ್ತಿ', 'en-IN': 'Tap to answer' },
   heard: { 'te-IN': 'నేను విన్నది', 'hi-IN': 'मैंने सुना', 'kn-IN': 'ನಾನು ಕೇಳಿದ್ದು', 'en-IN': 'What I heard' },
   typeAnswer: { 'te-IN': 'ఇక్కడ టైప్ చేయండి', 'hi-IN': 'यहाँ टाइप कीजिए', 'kn-IN': 'ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ', 'en-IN': 'Type your answer here' },
@@ -138,9 +140,8 @@ function talk() {
     <div class="k-prompt" lang="${(o.reply?.lang || S.lang).slice(0, 2)}" aria-live="polite">${o.reply?.text || ''}</div>
     ${o.reply?.text ? html`<button class="k-btn quiet k-hear" data-act="hearAgain" style="min-height:44px;font-size:16px">${ic('volume', 's')} ${L('hearAgain')}</button>` : ''}
     ${stepControls(step, o)}
-    ${voiceOn() && !['phone_confirm', 'person', 'doctor', 'choice', 'readback'].includes(step) ? html`<button class="orb ${S.orb}" data-act="mic" style="--lv:0px" aria-label="${orbLabel}" ${S.orb === 'thinking' ? 'disabled' : ''}>${ic(S.orb === 'listening' ? 'stop' : S.orb === 'thinking' ? 'sparkle' : S.orb === 'speaking' ? 'volume' : 'mic')}</button>
-      <div class="k-state" role="status">${orbLabel}</div>` : ''}
-    ${voiceOn() && ['readback', 'doctor', 'person', 'choice', 'phone_confirm'].includes(step) ? html`<div class="k-state" role="status">${S.orb === 'listening' ? L('listening') : S.orb === 'thinking' ? L('thinking') : ''}</div>` : ''}
+    ${voiceOn() && !S.typeMode ? html`<button class="orb ${S.orb} ${['phone_confirm', 'person', 'doctor', 'choice', 'readback', 'consent', 'medsConfirm', 'sameDoctor'].includes(step) ? 'small' : ''}" data-act="mic" style="--lv:0px" aria-label="${orbLabel}" ${S.orb === 'thinking' ? 'disabled' : ''}>${ic(S.orb === 'listening' ? 'stop' : S.orb === 'thinking' ? 'sparkle' : S.orb === 'speaking' ? 'volume' : 'mic')}</button>
+      <div class="k-state" role="status">${S.muted && S.orb === 'idle' ? L('paused') : orbLabel}</div>` : ''}
     ${S.heard ? html`<div class="k-heard"><small>${L('heard')}</small>${S.heard}</div>` : ''}
     ${showText && !['phone', 'phone_confirm', 'person', 'doctor', 'choice', 'readback', 'consent'].includes(step) ? html`<form class="k-type" data-onsubmit="sendText"><input id="k-text" autocomplete="off" placeholder="${L('typeAnswer')}" aria-label="${L('typeAnswer')}"><button class="k-btn primary" type="submit">${L('send')}</button></form>` : ''}
     ${S.err ? html`<div class="k-banner warn" role="alert">${ic('alert')} ${S.err}</div>` : ''}
@@ -148,6 +149,7 @@ function talk() {
   <footer class="k-bottom"><button class="k-btn quiet" data-act="reset">${ic('refresh')} ${L('startOver')}</button>
     ${voiceOn() && !S.typeMode && !['phone', 'phone_confirm', 'consent', 'readback', 'doctor', 'person', 'choice'].includes(step) ? html`<button class="k-btn quiet" data-act="typeMode">${ic('keyboard')} ${L('type')}</button>` : ''}
     ${voiceOn() && S.typeMode ? html`<button class="k-btn quiet" data-act="voiceMode">${ic('mic')} ${L('tap')}</button>` : ''}
+    ${voiceOn() && !S.typeMode && (S.orb === 'listening' || S.orb === 'speaking') ? html`<button class="k-btn quiet" data-act="mute">${ic('stop')} ${L('pause')}</button>` : ''}
     <button class="k-btn quiet" data-act="help">${ic('help')} ${S.help ? L('helpSent') : L('help')}</button></footer>`;
 }
 
@@ -269,8 +271,10 @@ function afterReply() {
   if (o.step === 'phone_confirm') S.phoneDraft = o.fields?.phone || '';
   if (o.step === 'phone') S.phoneDraft = '';
   render();
-  const handsFree = voiceOn() && !S.typeMode && !['phone_confirm', 'person', 'doctor', 'choice'].includes(o.step) && !(o.step === 'phone' && S.padOpen);
-  if (handsFree) listen();
+  // Once the patient started a voice session, every question is answered by speaking:
+  // yes/no, the number check, the doctor and the read-back. Touch controls stay on screen as an alternative.
+  const handsFree = voiceOn() && !S.typeMode && !S.muted && !(o.step === 'phone' && S.padOpen);
+  if (handsFree) setTimeout(() => { if (S.out === o && S.orb === 'idle' && !rec.active) listen(); }, 250); // let the speaker fall silent first (no self-echo)
 }
 
 async function listen() {
@@ -303,8 +307,9 @@ async function send(body) {
   render();
   thinkingTone(true);
   try {
+    S.seq = (S.seq || 0) + 1;
     const opts = body instanceof Blob ? { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } } : { method: 'POST', body };
-    const out = await api(`/api/intake/${S.session}/turn`, opts);
+    const out = await api(`/api/intake/${S.session}/turn?seq=${S.seq}`, opts);
     S.out = out;
     S.heard = out.heard || (body.text ?? '');
     if (out.lang && out.lang !== S.lang) S.lang = out.lang;
@@ -371,7 +376,7 @@ function resetAll() {
   clearTimeout(S.urgentTimer);
   clearTimeout(S.demoTimer);
   if (S.session) api(`/api/intake/${S.session}`, { method: 'DELETE' }).catch(() => {});
-  Object.assign(S, { screen: 'welcome', session: null, out: null, heard: '', orb: 'idle', err: null, typeMode: false, help: false, phoneDraft: '', booking: null, connected: false, idleWarn: false, padOpen: false, demo: false, formErr: null });
+  Object.assign(S, { screen: 'welcome', session: null, out: null, heard: '', orb: 'idle', err: null, typeMode: false, help: false, phoneDraft: '', booking: null, connected: false, idleWarn: false, padOpen: false, demo: false, formErr: null, muted: false, seq: 0 });
   S.lang = S.status.clinic.defaultLang;
   render();
 }
@@ -400,13 +405,14 @@ delegate(root, {
   help: async () => { if (S.help) return; S.help = true; render(); api('/api/kiosk/help', { method: 'POST' }).catch(() => {}); },
   stay: () => bump(),
   reset: () => resetAll(),
-  mic: () => { if (rec.active) rec.stop(); else if (S.orb === 'idle') listen(); else if (S.orb === 'speaking') { stopSpeaking(); listen(); } },
+  mic: () => { S.muted = false; if (rec.active) rec.stop(); else if (S.orb === 'idle') listen(); else if (S.orb === 'speaking') { stopSpeaking(); listen(); } },
+  mute: () => { rec.cancel(); stopSpeaking(); S.muted = true; S.orb = 'idle'; render(); },
   hearAgain: () => speak(S.out?.reply).then(() => { if (S.orb === 'idle') render(); }),
   typeMode: () => { rec.cancel(); S.typeMode = true; S.orb = 'idle'; render(); },
   voiceMode: () => { S.typeMode = false; render(); listen(); },
   padOpen: () => { rec.cancel(); S.padOpen = true; S.orb = 'idle'; render(); },
   value: (b) => { rec.cancel(); stopSpeaking(); send({ value: b.dataset.v }); },
-  digit: (b) => { if ((S.phoneDraft || '').length < 10) { S.phoneDraft = (S.phoneDraft || '') + b.dataset.d; render(); } },
+  digit: (b) => { rec.cancel(); if (S.orb === 'listening') S.orb = 'idle'; if ((S.phoneDraft || '').length < 10) { S.phoneDraft = (S.phoneDraft || '') + b.dataset.d; render(); } },
   digitDel: () => { S.phoneDraft = (S.phoneDraft || '').slice(0, -1); render(); },
   digitClear: () => { S.phoneDraft = ''; render(); },
   phoneOk: () => { rec.cancel(); stopSpeaking(); S.padOpen = false; send({ value: S.phoneDraft }); },

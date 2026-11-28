@@ -30,10 +30,10 @@ const S = {
     'en-IN': 'Please tell me your 10-digit mobile number.',
   },
   phoneConfirm: {
-    'te-IN': 'ఇది మీ నంబరేనా? స్క్రీన్ మీద చూసి సరిచూడండి.',
-    'hi-IN': 'क्या यह आपका नंबर है? स्क्रीन पर देखकर पक्का कीजिए।',
-    'kn-IN': 'ಇದು ನಿಮ್ಮ ನಂಬರ್ ಅಲ್ಲವೇ? ಪರದೆಯ ಮೇಲೆ ನೋಡಿ ಖಚಿತಪಡಿಸಿ.',
-    'en-IN': 'Is this your number? Please check it on the screen.',
+    'te-IN': 'చివరి అంకెలు {last4} ఉన్న ఈ నంబర్ మీదేనా? అవును అని చెప్పండి, లేదా సరైన నంబర్ చెప్పండి.',
+    'hi-IN': 'आखिरी अंक {last4} वाला यह नंबर आपका है? हाँ कहिए, या सही नंबर बताइए।',
+    'kn-IN': 'ಕೊನೆಯ ಅಂಕೆಗಳು {last4} ಇರುವ ಈ ನಂಬರ್ ನಿಮ್ಮದೇ? ಹೌದು ಎನ್ನಿ, ಅಥವಾ ಸರಿಯಾದ ನಂಬರ್ ಹೇಳಿ.',
+    'en-IN': 'Is this your number, ending in {last4}? Say yes, or tell me the right number.',
   },
   whoIsPatient: {
     'te-IN': 'ఈ రోజు ఎవరికి చూపించాలి?',
@@ -441,7 +441,7 @@ export function voiceNoteText({ patientName, doctorName, items, advice, followUp
   const L = RX[lang] || RX['en-IN'];
   const parts = [fill(L.intro, { name: patientName, doctor: doctorName })];
   for (const it of items) parts.push(doseLine(it, lang));
-  if (advice) parts.push(fill(L.advice, { advice }));
+  if (advice) parts.push(fill(L.advice, { advice: String(advice).trim().replace(/[.।!\s]+$/u, '') })); // the template adds its own full stop
   if (followUpDate) parts.push(fill(L.followUp, { date: dateSpoken(followUpDate, lang) }));
   parts.push(L.close);
   return parts.join(' ');

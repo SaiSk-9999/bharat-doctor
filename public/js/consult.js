@@ -1,7 +1,7 @@
 // Doctor workspace: my queue · 10-second glance + since last visit · prescription composer.
 // The AI only drafts. "Approve & share" is the only way anything reaches the patient.
 import { api, html, mount, ic, $, $$, delegate, toast, toastError, overlay, confirmDialog, busy, time12, dateLabel, statusBadge, LANG_LABEL, debounce, ago, clock, speakBrowser, stopSpeaking } from './core.js';
-import { createRecorder } from './voice.js';
+import { createRecorder, createSegmentRecorder } from './voice.js';
 import { app } from './staff.js';
 import { askCommand } from './command.js';
 
@@ -14,6 +14,11 @@ let issues = [];
 let saveState = 'saved';
 let dictation = { state: 'idle', heard: '', err: null };
 let rec = null;
+// Consultation recording (consented, visible, stops itself). Bound to ONE appointment.
+let recSess = null;   // server view of the session
+let recDev = null;    // segment recorder
+let recUi = { phase: 'idle', uploads: 0, pending: 0, err: null, fields: null };
+let recTimer = null;
 
 export default {
   async render(root, { params }) {
@@ -39,7 +44,7 @@ export default {
       }
     }
   },
-  destroy() { el = null; rec?.release(); stopSpeaking(); },
+  destroy() { stopRecording('left'); el = null; rec?.release(); stopSpeaking(); },
 };
 
 async function loadQueue() {
@@ -57,6 +62,9 @@ async function select(id) {
   if (id) history.replaceState(null, '', `#/consult/${id}`);
   dictation = { state: 'idle', heard: '', err: null };
   issues = [];
+  // Switching patient ends any recording: speech is never carried to another patient's record.
+  if (recSess && recSess.appointmentId !== id) await stopRecording('switched');
+  recSess = null; recUi = { phase: 'idle', uploads: 0, pending: 0, err: null, fields: null };
   if (!id) { data = null; rx = null; drawShell(); return; }
   drawShell(true);
   try {
@@ -64,6 +72,8 @@ async function select(id) {
     if (currentId !== id) return; // a later selection won; ignore this late response
     data = d;
     rx = d.rx.draft;
+    recSess = d.recording || null;
+    if (recSess?.status === 'recording') recSess.status = 'stopped'; // a reload never resumes recording by itself
     drawMain();
   } catch (err) {
     if (currentId === id) mount($('#c-main', el), html`<div class="banner critical">${ic('alert')}<div>${err.message}</div></div>`);
@@ -128,6 +138,7 @@ function drawMain() {
         <div class="g-row"><span class="k">Vitals today</span><span class="v">${v ? html`<span class="num">${v.bp_sys ? `BP ${v.bp_sys}/${v.bp_dia}` : ''}${v.sugar ? ` · Sugar ${v.sugar}` : ''}${v.weight ? ` · ${v.weight} kg` : ''}</span> ${v.warnings?.length ? html`<span class="badge amber">Unusual value: confirm</span>` : ''} <span class="src desk">Desk · ${clock(v.created_at)}</span>` : html`<span class="na">Not taken yet</span>`}</span></div>
         <div class="g-row"><span class="k">New uploads</span><span class="v">${newUploads ? html`<a href="#uploads" data-act="scrollUploads">${newUploads} new from the patient</a> <span class="src patient">Not verified</span>` : html`<span class="na">None</span>`}</span></div>
       </div></section>
+    <section class="card rec-card" id="c-rec" aria-labelledby="rec-h"></section>
     ${sinceLast()}
     ${data.uploads.length ? html`<section class="card" id="uploads"><div class="card-h">${ic('file')}<h3 class="grow">Reports and uploads</h3></div><div class="uploads">${data.uploads.map((u) => html`
       <button class="up" data-act="upload" data-id="${u.id}"><div class="thumb">${u.kind === 'image' ? html`<img src="/media/upload/${u.id}" alt="" loading="lazy">` : ic(u.kind === 'voice' ? 'mic' : 'file', 'xl')}</div>
@@ -141,6 +152,7 @@ function drawMain() {
         <div class="field"><label class="sr-only" for="note">Add a note</label><textarea id="note" class="input" placeholder="Add a note for the next visit…"></textarea></div>
         <div class="row"><label class="switch small"><input type="checkbox" id="note-share"> Share with patient</label><span class="spacer"></span><button class="btn sm" data-act="note">Save note</button></div></div></section>`);
   drawRx();
+  drawRec();
 }
 
 function sinceLast() {
@@ -236,7 +248,7 @@ function itemView(it, k) {
 }
 
 function approvedView(a) {
-  const voice = { ready: html`<span class="badge green">Voice note ready</span>`, preparing: html`<span class="badge amber">Preparing voice note…</span>`, failed: html`<span class="badge amber">Voice: device speech</span>`, browser: html`<span class="badge">Voice: device speech</span>` }[a.voice_status] || '';
+  const voice = { ready: html`<span class="badge green">Voice note ready</span>`, preparing: html`<span class="badge amber">Preparing voice note…</span>`, pending: html`<span class="badge amber">Preparing voice note…</span>`, failed: html`<span class="badge amber">Voice note failed: the patient can retry or read it</span>`, unavailable: html`<span class="badge">Voice key not set: written prescription only</span>` }[a.voice_status] || '';
   return html`<div class="rx-h"><h3 class="grow">Prescription</h3><span class="rx-state approved">Approved v${a.version}</span></div>
     <div class="approved-box">
       <div class="banner success">${ic('checkCircle')}<div><b>Shared with ${data.patient.name.split(' ')[0]}.</b> Approved ${clock(a.approved_at)}. The app shows the prescription, a ${LANG_LABEL[a.voice_lang]} voice note and reminders.</div></div>
@@ -270,6 +282,7 @@ async function flushSave() {
   }
 }
 function onInput(e) {
+  if (e.target.dataset?.recf) { recUi.fields = collectRecFields(); if (e.target.dataset.recf === '__note') recUi.note = e.target.value; return; }
   const t = e.target;
   if (!rx) return;
   const k = Number(t.dataset.k);
@@ -303,7 +316,214 @@ async function ensureDraft() {
   return rx;
 }
 
+// ---------- Consultation recording → reviewed draft ----------
+const FIELD_ORDER = [
+  ['chief_complaint', 'Chief complaint'], ['duration', 'Duration'], ['symptoms', 'Symptoms reported'], ['history', 'Relevant history'],
+  ['current_medicines', 'Medicines taken now'], ['allergies', 'Allergies mentioned'], ['vitals', 'Readings said aloud'], ['observations', 'Your observations'],
+  ['assessment', 'Your assessment'], ['instructions', 'Your instructions'], ['investigations', 'Tests requested'], ['follow_up', 'Follow-up'],
+];
+const SRC_TAG = { patient: ['patient', 'Patient said'], doctor: ['doctor', 'You said'], uncertain: ['desk', 'Speaker unclear: check'], not_stated: ['', 'Not stated'] };
+let uploadChain = Promise.resolve();
+
+function drawRec() {
+  const box = $('#c-rec', el);
+  if (!box || !data) return;
+  const can = data.canPrescribe;
+  const s = recSess;
+  const st = recUi.phase !== 'idle' ? recUi.phase : s?.status || 'none';
+  const head = (extra = '') => html`<div class="card-h">${ic('mic')}<h3 id="rec-h" class="grow">Consultation notes from the conversation</h3>${extra}</div>`;
+  if (!can) return mount(box, html`${head()}<div class="card-b small faint">Only this patient’s doctor can record the consultation.</div>`);
+  if (!app.voice.stt) return mount(box, html`${head()}<div class="card-b small faint">Voice key not set: write notes by hand below.</div>`);
+  const segs = s?.segments || [];
+  const live = segs.length ? html`<div class="rec-live" aria-live="polite">${segs.slice(-3).map((x) => html`<p>${x.text}</p>`)}</div>` : '';
+  if (st === 'none' || st === 'discarded') {
+    return mount(box, html`${head()}<div class="card-b row wrap" style="gap:12px"><p class="small grow" style="min-width:240px">With the patient’s permission, record the conversation. The app writes a draft of your notes; you review everything. Audio is not stored.</p>
+      <button class="btn primary" data-act="recStart">${ic('mic', 's')} Record consultation</button></div>`);
+  }
+  if (st === 'recording' || st === 'paused') {
+    return mount(box, html`${head(html`<span class="rec-dot ${st === 'paused' ? 'paused' : ''}" aria-hidden="true"></span><b class="num" id="rec-time">${fmtSec(recDev?.seconds || 0)}</b>`)}
+      <div class="card-b stack" style="gap:10px"><div class="banner ${st === 'paused' ? 'info' : 'caution'}" role="status">${ic(st === 'paused' ? 'pause' : 'mic')}<div><b>${st === 'paused' ? 'Paused.' : 'Recording with consent.'}</b> ${st === 'paused' ? 'Nothing is being captured.' : 'Speak normally. It stops by itself after 20 minutes.'}${recUi.pending ? ` · Transcribing ${recUi.pending} part${recUi.pending > 1 ? 's' : ''}…` : ''}</div></div>
+      ${live}
+      <div class="row wrap" style="gap:8px">${st === 'paused' ? html`<button class="btn" data-act="recResume">${ic('mic', 's')} Resume</button>` : html`<button class="btn" data-act="recPause">${ic('pause', 's')} Pause</button>`}
+        <button class="btn primary" data-act="recFinish">${ic('check', 's')} Stop &amp; generate draft</button><span class="spacer"></span><button class="btn ghost danger-ghost" data-act="recDiscard">Discard</button></div>
+      ${recUi.err ? html`<p class="small" style="color:var(--critical)">${recUi.err}</p>` : ''}</div>`);
+  }
+  if (st === 'stopped' || st === 'failed' || st === 'transcribing' || st === 'generating') {
+    const working = st === 'transcribing' || st === 'generating';
+    const step = (on, done, label) => html`<li class="${done ? 'done' : on ? 'on' : ''}">${done ? ic('check', 's') : on ? html`<span class="spin-s"></span>` : ''} ${label}</li>`;
+    return mount(box, html`${head()}<div class="card-b stack" style="gap:10px">
+      ${working || st === 'stopped' ? html`<ol class="rec-steps">${step(false, true, 'Recording completed')}${step(st === 'transcribing', st === 'generating', `Transcribing the conversation${recUi.pending ? ` (${recUi.pending} left)` : ''}`)}${step(st === 'generating', false, 'Picking out what was said')}${step(false, false, 'Draft ready for your review')}</ol>` : ''}
+      ${st === 'failed' ? html`<div class="banner critical">${ic('alert')}<div>${s?.error || recUi.err || 'The draft could not be prepared.'} The transcript is kept.</div></div>` : ''}
+      ${segs.length ? html`<details class="rec-tr"><summary>Transcript so far (${segs.length} part${segs.length > 1 ? 's' : ''})</summary>${segs.map((x) => html`<p>${x.text}</p>`)}</details>` : html`<p class="small faint">Nothing was transcribed yet.</p>`}
+      ${!working ? html`<div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recGenerate" ${segs.length ? '' : 'disabled'}>${ic('sparkle', 's')} ${st === 'failed' ? 'Try again' : 'Save &amp; generate draft'}</button><button class="btn" data-act="recResume">${ic('mic', 's')} Record more</button><span class="spacer"></span><button class="btn ghost" data-act="recDiscard">Discard</button></div>` : ''}
+      ${recUi.err && st !== 'failed' ? html`<p class="small" style="color:var(--critical)">${recUi.err}</p>` : ''}</div>`);
+  }
+  // ready / saved: review workspace
+  const d = s.draft || { fields: {}, prescription: [] };
+  const f = recUi.fields || d.fields || {};
+  const saved = st === 'saved';
+  return mount(box, html`${head(html`<span class="badge ${saved ? 'green' : 'violet'}">${saved ? 'Saved as private note' : 'Draft · review every field'}</span>`)}
+    <div class="card-b stack" style="gap:12px">
+      ${d.via === 'rules' ? html`<div class="banner caution">${ic('alert')}<div><b>${d.aiError ? 'AI was unavailable.' : 'AI key not set.'}</b> Only readings and dictated medicines were picked out by rules. Read the transcript and fill the rest.</div></div>` : html`<p class="xs faint">Speakers are inferred from the words, not the voices. Patient statements stay labelled “Patient said”. Nothing here is shared with the patient.</p>`}
+      <div class="rec-fields">${FIELD_ORDER.map(([k, label]) => { const x = f[k] || { value: '', source: 'not_stated' }; const [cls, tag] = SRC_TAG[x.source] || SRC_TAG.uncertain; return html`<div class="field rec-f ${x.value ? '' : 'empty'}"><label for="rf-${k}">${label} ${x.value ? html`<span class="src ${cls}">${tag}</span>` : html`<span class="faint xs">Not stated</span>`}</label>
+        <textarea id="rf-${k}" class="input" rows="1" data-recf="${k}" placeholder="Not stated">${x.value || ''}</textarea>${x.evidence ? html`<div class="xs faint rec-ev">“${x.evidence}”</div>` : ''}</div>`; })}</div>
+      <div class="field"><label for="rf-note">Summary note</label><textarea id="rf-note" class="input" data-recf="__note" rows="2">${recUi.note ?? d.note ?? ''}</textarea></div>
+      ${d.prescription?.length ? html`<div class="rec-rx"><h4 class="small strong">Medicines you dictated (${d.prescription.length})</h4>
+        ${d.prescription.map((it, k) => html`<label class="row rec-rx-i"><input type="checkbox" data-recrx="${k}" checked><span class="grow"><b>${it.drug} ${it.strength}</b> <span class="muted small">${it.dose_pattern || 'dose not said'} · ${it.days ? `${it.days} days` : 'days not said'}</span>${it.evidence ? html`<br><span class="xs faint">“${it.evidence}”</span>` : ''}</span><span class="src ${(SRC_TAG[it.source] || SRC_TAG.uncertain)[0]}">${(SRC_TAG[it.source] || SRC_TAG.uncertain)[1]}</span></label>`)}
+        <button class="btn sm" data-act="recToRx">${ic('pill', 's')} Add ticked medicines to the prescription draft</button><p class="xs faint">They arrive marked “unclear” so you confirm each one before approving.</p></div>` : ''}
+      <details class="rec-tr"><summary>Full transcript (${(s.segments || []).length} parts)</summary>${(s.segments || []).map((x) => html`<p>${x.text}</p>`)}</details>
+      <div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recSave">${ic('check', 's')} ${saved ? 'Update note' : 'Save clinical note'}</button><button class="btn ghost" data-act="recResume">${ic('mic', 's')} Record more</button></div>
+    </div>`);
+}
+function collectRecFields() {
+  const base = recSess?.draft?.fields || {};
+  const out = {};
+  for (const [k] of FIELD_ORDER) {
+    const v = $(`[data-recf="${k}"]`, el)?.value ?? base[k]?.value ?? '';
+    const was = base[k] || { value: '', source: 'not_stated' };
+    // A field the doctor typed or changed is the doctor's now.
+    out[k] = { value: v.trim(), source: v.trim() === (was.value || '').trim() ? was.source : (v.trim() ? 'doctor' : 'not_stated'), evidence: v.trim() === (was.value || '').trim() ? was.evidence : '' };
+  }
+  return out;
+}
+const fmtSec = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+
+function queueSegment(wav, seq, sid, apptId) {
+  recUi.pending++;
+  drawRecSoon();
+  uploadChain = uploadChain.then(async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const v = await api(`/api/consult/${apptId}/recording/${sid}/segment?seq=${seq}`, { method: 'POST', raw: wav, headers: { 'Content-Type': 'audio/wav' } });
+        if (recSess?.id === sid && currentId === apptId) recSess = { ...v, status: recSess.status === 'recording' ? 'recording' : v.status };
+        recUi.err = null;
+        break;
+      } catch (err) {
+        if (attempt === 2) recUi.err = `One part (${seq + 1}) could not be transcribed: ${err.message}`;
+        else await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
+    }
+    recUi.pending--;
+    drawRecSoon();
+  });
+}
+const drawRecSoon = debounce(() => { if (el) drawRec(); }, 120);
+
+async function stopRecording(why) {
+  clearInterval(recTimer);
+  if (recDev && recDev.state !== 'stopped' && recDev.state !== 'idle') recDev.stop(); // releases the mic
+  recDev = null;
+  if (recSess && (recUi.phase === 'recording' || recUi.phase === 'paused')) {
+    const { id, appointmentId } = recSess;
+    recUi.phase = 'idle';
+    await uploadChain.catch(() => {});
+    api(`/api/consult/${appointmentId}/recording/${id}/stop`, { method: 'POST' }).then((v) => { if (recSess?.id === id) recSess = v; drawRecSoon(); }).catch(() => {});
+    if (why === 'switched' || why === 'left') toast('Recording stopped: you left this patient.', 'info');
+  }
+}
+
+async function beginRecording(sid, apptId) {
+  recDev = createSegmentRecorder({
+    onSegment: (wav, seq) => queueSegment(wav, seq + (recUi.seqBase || 0), sid, apptId),
+    onAutoStop: () => { recUi.phase = 'stopped'; toast('Recording stopped after 20 minutes.', 'info'); stopRecording('limit'); drawRec(); },
+  });
+  recUi.seqBase = Math.floor(Date.now() / 1000) * 100; // increasing and unique across pauses/resumes; the server ignores repeats
+  try {
+    await recDev.start();
+  } catch (err) {
+    recDev = null;
+    recUi.phase = 'idle';
+    recUi.err = `${err.message} Write the notes by hand instead.`;
+    api(`/api/consult/${apptId}/recording/${sid}/stop`, { method: 'POST' }).catch(() => {});
+    recSess = { ...recSess, status: 'stopped' };
+    return drawRec();
+  }
+  recUi.phase = 'recording';
+  clearInterval(recTimer);
+  recTimer = setInterval(() => { const t = $('#rec-time', el); if (t && recDev) t.textContent = fmtSec(recDev.seconds); }, 1000);
+  drawRec();
+}
+
 const actions = {
+  recStart: () => {
+    const { el: m, close } = overlay('modal', html`<div class="modal-b"><h2>Ask the patient first</h2>
+      <p>Say: <i>“May I record our conversation so the app can write my notes? The recording itself is not kept.”</i></p>
+      <label class="switch" style="margin-top:12px"><input type="checkbox" id="rec-consent"> <span>${data.patient.name.split(' ')[0]} agreed to the recording</span></label></div>
+      <div class="modal-f"><button class="btn" data-x="no">They said no: I’ll write notes</button><button class="btn primary" data-x="yes" disabled>${ic('mic', 's')} Start recording</button></div>`, { label: 'Recording consent' });
+    const yes = m.querySelector('[data-x=yes]');
+    m.querySelector('#rec-consent').onchange = (e) => { yes.disabled = !e.target.checked; };
+    m.querySelector('[data-x=no]').onclick = () => { close(); $('#note', el)?.focus(); };
+    yes.onclick = async () => {
+      close();
+      const apptId = currentId;
+      try {
+        const v = await api(`/api/consult/${apptId}/recording`, { method: 'POST', body: { patientConsent: true } });
+        if (currentId !== apptId) return;
+        recSess = v;
+        recUi = { phase: 'idle', uploads: 0, pending: 0, err: null, fields: null };
+        await beginRecording(v.id, apptId);
+      } catch (err) { toastError(err); }
+    };
+  },
+  recPause: () => { recDev?.pause(); recUi.phase = 'paused'; drawRec(); },
+  recResume: async () => {
+    if (recDev && recUi.phase === 'paused') { await recDev.resume(); recUi.phase = 'recording'; return drawRec(); }
+    const apptId = currentId;
+    try { const v = await api(`/api/consult/${apptId}/recording`, { method: 'POST', body: { patientConsent: true } }); recSess = v; recUi.fields = null; await beginRecording(v.id, apptId); } catch (err) { toastError(err); }
+  },
+  recFinish: async () => { await stopRecording('done'); actions.recGenerate(); },
+  recGenerate: async () => {
+    if (!recSess) return;
+    const { id, appointmentId } = recSess;
+    recUi.phase = 'transcribing';
+    drawRec();
+    await uploadChain.catch(() => {});
+    if (recSess?.id !== id || currentId !== appointmentId) return;
+    recUi.phase = 'generating';
+    drawRec();
+    try {
+      const v = await api(`/api/consult/${appointmentId}/recording/${id}/generate`, { method: 'POST' });
+      if (recSess?.id !== id || currentId !== appointmentId) return; // another patient is open now: ignore
+      recSess = v;
+      recUi = { phase: 'idle', uploads: 0, pending: 0, err: null, fields: null };
+    } catch (err) { recUi.phase = 'idle'; recSess = { ...recSess, status: 'failed', error: err.message }; }
+    drawRec();
+    $('#c-rec', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
+  recSave: (b) => busy(b, async () => {
+    const { id, appointmentId } = recSess;
+    const fields = collectRecFields();
+    try {
+      const v = await api(`/api/consult/${appointmentId}/recording/${id}/save`, { method: 'POST', body: { fields, note: $('#rf-note', el)?.value || '' } });
+      if (currentId !== appointmentId) return;
+      recSess = v; recUi.fields = null; recUi.note = undefined;
+      data = await api(`/api/consult/${appointmentId}`);
+      toast('Saved as a private clinical note. Nothing was shared with the patient.', 'success');
+      drawMain();
+    } catch (err) { toastError(err); }
+  }),
+  recToRx: (b) => busy(b, async () => {
+    const { id, appointmentId } = recSess;
+    const items = recSess.draft.prescription.filter((_, k) => $(`[data-recrx="${k}"]`, el)?.checked);
+    if (!items.length) return toast('Tick at least one medicine.', 'error');
+    const fields = collectRecFields();
+    try {
+      await flushSave();
+      const out = await api(`/api/consult/${appointmentId}/recording/${id}/to-rx`, { method: 'POST', body: { items, tests: fields.investigations?.value || '', advice: fields.instructions?.value || '' } });
+      if (currentId !== appointmentId) return;
+      rx = out.rx;
+      drawRx();
+      toast(`${out.added} added to the prescription draft${out.skipped ? ` (${out.skipped} already there)` : ''}. Confirm each before approving.`, 'success');
+    } catch (err) { toastError(err); }
+  }),
+  recDiscard: async () => {
+    if (!recSess || !confirm('Discard this recording’s transcript and draft? Notes you saved stay.')) return;
+    const { id, appointmentId } = recSess;
+    await stopRecording('discard');
+    try { await api(`/api/consult/${appointmentId}/recording/${id}/discard`, { method: 'POST' }); } catch (err) { toastError(err); }
+    recSess = null; recUi = { phase: 'idle', uploads: 0, pending: 0, err: null, fields: null };
+    drawRec();
+  },
   call: (b) => busy(b, async () => {
     const id = Number(b.dataset.id);
     try { data = await api(`/api/consult/${id}/call`, { method: 'POST' }); currentId = id; rx = data.rx.draft; history.replaceState(null, '', `#/consult/${id}`); drawShell(true); drawMain(); loadQueue().then(drawQueue); } catch (err) { toastError(err); }

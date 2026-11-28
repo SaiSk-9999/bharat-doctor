@@ -1,0 +1,213 @@
+ID,Initial,Reported final,Independent retest,Evidence
+BD-001,Pass,Pass,Pass,Saved; clinic name served to kiosk/app/print; logo optional (null accepted).
+BD-002,Pass,Pass,Pass,Edit reflected; deactivated doctor refuses new booking (409); existing booking kept.
+BD-003,Fail,Pass,Pass,Desk: No active doctor is available. Add or activate a doctor in Setup. Kiosk status says booking unavailable; no orphan patient/appointment.
+BD-004,Pass,Pass,Pass,"Tue/Thu 20-min slots generated exactly: 10:00, 10:20, 10:40, 11:00, 11:20, 11:40."
+BD-005,Pass,Pass,Pass,"Rejected with ""Sessions overlap on Monday: 10:00–13:00 and 12:45–14:00.""; adjacent sessions accepted."
+BD-006,Pass,Pass,Pass,"Booked 18:15 stays visible (""Outside the schedule"") after shortening the session; free slots regenerate."
+BD-007,Pass,Pass,Pass,Desk created; second login for the same doctor refused; seeded PINs documented in README.
+BD-008,Pass,Pass,Pass,Locked for 300 s after 5 wrong PINs (countdown shown); correct PIN refused while locked; works after the lock (clock moved).
+BD-009,Pass with friction,Pass,Pass,Denied at server (403) for cross-doctor clinical data and desk approval; queue API returns only own queue; denials audited.
+BD-010,Pass,Pass,Pass,3 doctor columns; states booked/past/free as text labels + colour; week view 7 days. (UI verified in browser at 1440/375.)
+BD-011,Fail,Pass,Pass,Booked 10:10 AM token 8; drawer offers check-in/reschedule/cancel (UI).
+BD-012,Pass,Pass,Pass,Block refuses bookings (409 slot_blocked); removing it frees slots; nobody moved back.
+BD-013,Pass,Pass,Pass,"Doctor blocking another doctor → 403 ""You can only manage your own schedule""; owner may block any."
+BD-014,Pass,Pass,Pass,"Run after 18:45 IST, so verified on next working day 2026-11-29: all 4 patients in the block moved in order to the next free slots 19:00, 19:15, 19:45, 20:00 (taken slots skipped); 4 notices; the 3 new never-opened-app patients are on the call list."
+BD-015,Pass,Pass,Pass,"Day full → moved to next working day 2026-12-03 (17:00), needs_confirmation, notified."
+BD-016,Pass,Pass,Pass,Urgent kept at 18:00 + critical staff alert; 2 routine moved.
+BD-017,Pass,Pass,Pass,"Atomicity verified by automated test ""block never auto-moves urgent patients and is atomic on failure"": no-room block → nothing changed, no block row, no notices (tx rollback). Live fault injection mid-transaction not available in UI."
+BD-018,Pass,Pass,Pass,Reassigned to Dr. Fatima 10:00 AM 2026-11-30; same appointment row (no duplicate); patient notified.
+BD-019,Pass,Pass,Pass,"Patient picked 2026-11-28 8:45 PM (same doctor, ≤4 working days); confirmation cleared; old slot free."
+BD-020,Pass,Pass,Pass,"Exactly one booking; the other got 409 ""Someone just booked this slot. Please pick another.""."
+BD-021,Pass,Pass,Pass,"Cancelled: listed struck-through, slot free, localized notice, audited; not counted as waiting."
+BD-022,Pass,Pass,Pass,All statuses accepted; 25 delay notices for ≥15-min changes; done_for_today returns waitingCount=2 → UI offers to move them.
+BD-023,Pass,Pass,Pass,"Kiosk booking pushed to staff stream (9 ms incl. intake turns); labelled ""via kiosk""."
+BD-024,Pass,Pass,Pass,Next Fatima day 2026-11-30: counts Rao:0 Khan:10 Kumar:0; block 10–11 moved 2 as expected; date kept in UI state.
+BD-025,Pass,Pass,Pass,Consent first; multi-field turn filled complaint+duration+medicines (duration/medicine questions skipped); booked token 12. Steps: consent→phone→name→complaint→allergies→doctor→readback→booked
+BD-026,Pass,Pass,Pass,"Declined: nothing stored, transcript wiped, ""front desk will help"" offered."
+BD-027,Pass,Pass,Pass,"Required fields only; earliest doctor Dr. Srinivas Rao 8:15 PM; token 13; PIN issued. API 31 ms (UI form: phone, name, problem = 3 fields)."
+BD-028,Pass,Pass,Pass,Server rejects 9/11-digit phones and blank name with field-specific messages; UI keeps form values (client validation inline).
+BD-029,Blocked,Blocked,Blocked,"Typed correction after voice fill verified (desk form fields stay editable and override). Live microphone capture blocked in the test browser, so the spoken half was not run."
+BD-030,Pass,Pass,Pass,"Recognised; asked only today's problem, confirmed meds unchanged, same doctor; 6 turns; machine time 172 ms (human speaking time not measured)."
+BD-031,Pass,Pass,Pass,"Explicit picker (Ayesha Begum, Ayaan Khan) + ""Someone else""; names only, no clinical data on the kiosk."
+BD-032,Pass,Pass,Pass,"Saved 150/90 mmHg, 210 mg/dL, 68 kg, source desk + staff name + time; doctor trend shows it."
+BD-033,Fail,Pass,Pass,"BP with one number refused (""enter both""); 260/100 saved with an ""unusual value"" warning, not changed."
+BD-034,Fail,Pass,Pass,"Live AI normalised: Hindi → Dolo 650, Telugu → Telma 40; source patient-reported; transcript kept."
+BD-035,Pass,Pass,Pass,"""Telma or Thyronorm (unclear)"" kept with unsure flag and options Telma/Thyronorm: shown highlighted, never guessed."
+BD-036,Fail,Pass,Pass,"Token per doctor/day; slip has clinic, time, doctor, token, QR (phone only) and printed PIN; PIN unchanged on the second booking (2223)."
+BD-037,Pass,Pass,Pass,"Rule flagged chest pain (no AI), critical alert (sound on staff screens), pinned top of Dr. Rao queue."
+BD-038,Pass,Pass,Pass,"24/24 typed phrases (6 categories × te/hi/kn/en) flagged by rules. Spoken channel uses the same rules on the transcript; real-voice STT accuracy not measured (see BD-111). Phrases are test fixtures, NOT clinician-reviewed."
+BD-039,Pass,Pass,Pass,"With no AI key, rules still escalate: urgent screen, fixed line, staff alert. AI output can only add flags (code path: detectRedFlag before understand())."
+BD-040,Pass,Pass,Pass,"Unclear once → ""say it again slowly""; second → typing + desk alert; silence → ""please speak now""; consent retained."
+BD-041,Pass,Pass,Pass,"Kannada inferred from script (no STT label); reply ""ಇಂದು ನಿಮಗೆ ಏನು ತೊಂದರೆ?…"" in kn-IN; marked pending native review."
+BD-042,Pass,Pass,Pass,Locked until staff PIN; unlocked kiosk has NO staff API access (401); leaving needs a PIN. Exit UI uses a browser prompt (friction).
+BD-043,Not run,Not run,Not run,"All first-screen elements present and verified in browser (clinic name, one Tap-and-speak orb, invitation in 4 languages, type/help). The ≤5 s first action needs uncoached users."
+BD-044,Pass,Pass,Pass,Engine order verified (BD-025/046): consent → phone (keypad skips confirm) → name/age → problem (+duration/meds in one turn) → meds/allergies → doctor → read-back → token.
+BD-045,Pass,Pass,Pass,Corrected digit used; NOT linked to Lakshmi (9848012345); new-patient path.
+BD-046,Pass,Pass,Pass,"Earliest free slot booked (token 15, Dr. Srinivas Rao, 5:15 PM); desk sees full intake, ""via kiosk""."
+BD-047,Pass with friction,Pass,Pass,No token fabricated; kiosk says booking is unavailable up front; desk alerted with the intake to help.
+BD-048,Blocked,Blocked,Blocked,"One-time handoff verified via API (BD-049) and the QR screen with 3 steps in browser. Scanning with a real Android/iPhone, install and OS prompts not possible here."
+BD-049,Fail,Pass,Pass,"First use OK; replay 410 ""This code was already used. If that wasn’t you, tell the front desk.""; expired 410 ""This code has expired (10 minutes). The front desk can give you a slip.""; no patient data revealed."
+BD-050,Pass,Pass,Pass,"Kiosk shows ""No smartphone? Show token N at the front desk""; desk prints slip with QR + PIN (BD-036); nothing requires install or notifications."
+BD-051,Pass,Pass,Pass,After reset the server session is gone (410); UI resets on QR use / Done / 60 s idle (12 s warning) and clears captions. (Idle and Back verified in browser.)
+BD-052,Pass with friction,Pass with friction,Pass with friction,"""Prefer to type?"" switches the current question to typing and keeps earlier answers; there is no way to switch back to voice for later questions."
+BD-053,Pass,Pass,Pass,"Red kiosk screen + fixed line ""ఇది అత్యవసరం కావచ్చు. దయచేసి వెంటనే ముంద…""; staff alert names ""URGENT at the waiting-room kiosk: chest pain. Patient: Laksh…""; no routine booking wait."
+BD-054,Pass,Pass,Pass,"Desk alert ""Waiting-room kiosk: a patient tapped Need help""; two failures also alert (BD-040)."
+BD-055,Pass,Pass,Pass,registered→vitals→waiting (desk) → with_doctor (doctor) → done on approval; urgent pinned (BD-037).
+BD-056,Pass with friction,Pass,Pass,"OPD suggests ""No-show?"" only after 15 min past slot; never automatic."
+BD-057,Pass,Pass,Pass,"Formula ahead × measured average + delay, rounded up to 5: verified by automated test (incl. 7-min average + 30 delay → 40); no completed visits → slot length."
+BD-058,Pass,Pass,Pass,At most one near-turn notice per appointment (turn_near_sent flag).
+BD-059,Not run,Not run,Not run,"Reconnect logic exists (EventSource retry, ""Reconnecting…"" indicator, authoritative refetch on reconnect) but a disconnect/reconnect was not exercised in the browser."
+BD-060,Pass,Pass,Pass,Call next opened Ramesh Gupta (urgent first); Dr. Fatima cannot call Dr. Rao's patient (403).
+BD-061,Pass,Pass,Pass,"Glance API returns complaint+duration, meds (unsure flagged), allergies (status distinguishes none/unknown), vitals, uploads, red flag, transcript; UI shows source tags (browser verified). Human 10-second read not measured."
+BD-062,Pass,Pass,Pass,"Trend 262→251→240, last Rx, follow-up ""on_time"", adherence 68% (self-reported)."
+BD-063,Pass,Pass,Pass,"No history: no trend, no adherence (null, not 0%), ""First visit"" badge."
+BD-064,Pass,Pass,Pass,"""Not verified"" until opened; open records the time; glance counts new uploads."
+BD-065,Pass,Pass,Pass,Structured draft via llm in 877 ms: Metformin 500 1-0-1 ×30 qty 60; Telma 40 1-0-0 ×30 qty 30; advice/tests/follow-up filled; status draft.
+BD-066,Fail,Pass,Pass,"Missing duration flagged (""Line 1 (Metformin): duration wasn’t said. Set the number of days.; Line 1 (Metformin): quantity must be more than 0.; Line 2 (Zyxomab): the name was unclear. Confirm or correct it.""); unknown drug highlighted; approval blocked until fixed."
+BD-067,Pass,Pass,Pass,Typed prescription works without STT/LLM; autocomplete from used names; draft stays private.
+BD-068,Pass,Pass,Pass,Copied all items into a new draft with new dates; old Rx unchanged; copy+approve API 4 ms (2 taps in UI; human review time not measured).
+BD-069,Pass,Pass,Pass,"Before approval the patient API had no draft; after: v1 locked, doctor+time recorded, visit done, patient sees Rx + voice (preparing/ready) + schedule."
+BD-070,Pass,Pass,Pass,"v2 approved, v1 superseded (immutable), schedule uses only v2 (5 doses), update notice sent."
+BD-071,Pass,Pass,Pass,"Two simultaneous approvals → one version, one notice, both responses ""approved""."
+BD-072,Pass,Pass,Pass,Private note absent from patient API; shared note shown.
+BD-073,Pass,Pass,Pass,"No ambient capture: microphone only starts on an explicit tap (kiosk orb, command bar, dictate, vitals mic); no background recording code path."
+BD-074,Pass,Pass,Pass,"Fixed templates verified in te/hi/kn/en by automated test (exact drug, dose times, food, days, follow-up, closing line). Real Telugu audio generated (53 s) from approved Rx earlier. Native teach-back not done."
+BD-075,Pass,Pass,Pass,"After approval the desk drawer shows ""Play for patient""; a real Telugu voice note was ready ~8 s after approval in the earlier live run (PRD: ≤1 min)."
+BD-076,Pass,Pass,Pass,"voice_status ""failed""/""browser"" → approved text shown + browser speech; verified with no-key server (status ""browser"")."
+BD-077,Pass,Pass,Pass,"A4 view: clinic header, doctor + reg no, patient/date, item table (dose words + 1-0-1), advice, follow-up, approval line; print → PDF."
+BD-078,Pass,Pass,Pass,Phone + PIN → own record only; 90-day session; slip QR pre-fills phone (PIN never in URL).
+BD-079,Fail,Pass,Pass,15-min lock; desk reset issues new PIN; old PIN rejected; existing sessions on that phone revoked.
+BD-080,Pass,Pass,Pass,Picker shows the 2 family members; nothing loads until one is chosen (409); selecting a patient from another phone → 403.
+BD-081,Blocked,Blocked,Blocked,"Manifest, service worker (offline app shell) and per-patient ""last saved"" copies with an ""Offline"" badge exist; installing on a real phone and airplane-mode test not possible here."
+BD-082,Pass,Pass,Pass,"Today shows token, doctor, slot, queue position + estimate labelled ""estimate"", doctor status; updates via live events (status change reflected)."
+BD-083,Pass,Pass,Pass,"Newest first (4 visits), only approved Rx with audio/PDF links; private notes excluded (BD-072)."
+BD-084,Fail,Pass,Pass,Valid JPG accepted; EXE 415; >10 MB 413; corrupt/mislabelled file refused (content check).
+BD-085,Pass with friction,Pass,Pass,"70 s voice note refused by the server (413 ""Voice notes can be up to 60 seconds."") before speech-to-text; UI also stops at 60 s; no audio written to disk (BD-103)."
+BD-086,Pass,Pass,Pass,"Patient booked own doctor; taken slot → 409; booking shows on desk as ""app"", not arrived until check-in."
+BD-087,Pass,Pass,Pass,Morning/night groups from approved Rx; defaults 08:00/14:00/21:00; custom times saved without changing doses.
+BD-088,Pass,Pass,Pass,Triple tap → one log; undo after 10 min refused (409); within 10 min allowed (automated test).
+BD-089,Pass,Pass,Pass,"Doctor and patient use the same adherence function (self-reported, scheduled doses whose time has passed); undo changes both; no data → hidden, not 0%."
+BD-090,Pass,Pass,Pass,"Thresholds verified in automated test (2 left → alert, refill resets, ended course no alert)."
+BD-091,Pass,Pass,Pass,Zero/negative quantities rejected with a message; ended courses never alert (test).
+BD-092,Pass,Pass,Pass,"Ticker groups by time of day (max 3/day, dedupe key per day+slot), follow-up −1 day 18:00 and day 08:00 IST; in-app list always (code + notices seen)."
+BD-093,Pass,Pass,Pass,"Localized notices observed this run: running_out, followup, booked, moved, cancelled, delay, turn, rx."
+BD-094,Pass,Pass,Pass,"Doctor delay options are 15/30/60 min, so changes are always 0 or ≥15 min; notices fire only for ≥15-min changes; moved-notice actions always act on the current appointment."
+BD-095,Not applicable,Not applicable,Not applicable,"Optional (S) background web push was not shipped. In-app notices always exist and a system notification shows while the app is open. Recorded as a scope decision, not a pass."
+BD-096,Pass,Pass,Pass,"Only never-logged-in patients listed with phone + message; ""Called"" clears; no telephony."
+BD-097,Pass,Pass,Pass,Critical (red + sound) and routine move alerts are separate levels; doctor sees own + all critical.
+BD-098,Pass,Pass,Pass,"Owner counts match database (Rao seen 3 = 3); averages show ""not measured"" when absent."
+BD-099,Pass,Pass,Pass,"Summary stable across refreshes (no double counting); empty denominators shown as ""—""."
+BD-100,Pass,Pass,Pass,"CSV with exact columns, BOM for Excel, date range scoped; export audited; PDF via print view."
+BD-101,Pass,Pass,Pass,"Doctor 403, patient 401, print export 403: no data."
+BD-102,Pass with friction,Pass,Pass,All refused with the fixed localized line; staff assistant has no advice intent.
+BD-103,Pass,Pass,Pass,"No raw audio files ever written (uploads dir has none); voice notes for prescriptions are TTS of approved text, not recordings."
+BD-104,Pass,Pass,Pass,Every fact carries source/created_by/time; drafts never in patient API (BD-069).
+BD-105,Pass,Pass,Pass,"Audited actions include appointment.book, appointment.cancel, appointment.reschedule, rx.approve, export.csv, block.create, vitals.add with actor/role/before/after."
+BD-106,Pass,Pass,Pass,Seed fictional; README warns not to use real patient data with free-tier keys.
+BD-107,Pass,Pass,Pass,"docker compose --env-file /dev/null: app on :3000 seeded, live-voice endpoints return {""error"":""key not set""}, typed kiosk flow and non-AI actions work."
+BD-108,Pass,Pass,Pass,38 fictional patients; 2 with 3+ visits; 3 doctors with different schedules; owner/3 doctors/desk.
+BD-109,Pass,Pass,Pass,Reset requires typing RESET and owner role; can be disabled with ALLOW_DEMO_RESET=0. (Full reset exercised at end of run.)
+BD-109b,Pass,Pass,Pass,Owner reset returns to the consistent seed (15 patients).
+BD-110,Pass with friction,Pass with friction,Pass with friction,"Checked: staff calendar + OPD at 375px (no horizontal scroll), patient app 390px, kiosk 768×1024 portrait and 1440 desktop. Keyboard focus rings present. Landscape tablet and 200% zoom not checked."
+BD-111,Blocked,Blocked,Blocked,"Needs 10 consented human recordings with ground truth. Simulated: Sarvam TTS→STT round-trip returned the exact sentence in te/hi/kn/en (clean synthetic audio; NOT a real-voice accuracy result). Measured STT ~0.4–0.6 s, LLM ~0.7–1.1 s, TTS ~1.8 s."
+BD-112,Pass,Pass,Pass,"npm test: 24 tests including slot generation, 3-move atomic block, wait formula, run-out maths, dose templates and red flags in 4 languages; plus voice engine."
+BD-113,Pass,Pass,Pass,"Restarted server: 74 appointments persisted (SQLite), no duplicates; new logins work."
+BD-114,Pass,Pass,Pass,"No STT → 503 ""key not set"" (typed path); LLM off → rules dictation; TTS off → voice status ""unavailable"" (app tries the phone’s own voice, else shows the text); queue/records work."
+BD-115,Pass,Pass,Pass,"Desk lands on OPD Command Center: arrivals/needs vitals/ready/with doctor/done, doctor status, needs-a-person tasks, calendar one tap away (browser verified)."
+BD-116,Pass,Pass,Pass,Not-arrived bookings get no wait and aren't counted; check-in makes token 10 present with an estimate.
+BD-117,Pass,Pass,Pass,"Desk registers on behalf, prints slip, checks in, Vitals Mode, doctor approves, desk ""Play for patient"" + printed A4 Rx: no phone, app, QR or notification needed."
+BD-118,Fail,Pass,Pass,Closing the registration drawer keeps a labelled draft; reopening offers Resume or Discard; drafts are per staff tab.
+BD-119,Pass,Pass,Pass,"Vitals Mode: next patient preselected, name/token always visible, typed/spoken line fills highlighted fields with units, Save & next; desk role cannot edit clinical records."
+BD-120,Pass,Pass,Pass,Token 1 exists for 3 doctors → asks which patient before anything is saved.
+BD-121,Pass,Pass,Pass,OPD lanes show one relevant action per card (Arrived / Vitals / position / In room / Play).
+BD-122,Pass,Pass,Pass,"Preview ""Mark token 9, Priya Sharma, as arrived"" → confirm → checked in once (idempotent); audit voice.executed."
+BD-123,Pass,Pass,Pass,Preview listed 6 waiting patients with old→new estimates; confirmed; status running_late 30.
+BD-124,Pass,Pass,Pass,"Read-only answer ""Dr. Fatima Khan: 0 waiting"" + ""Open queue""; no mutation."
+BD-125,Pass,Pass,Pass,"""tonight"" → today 6–7 PM preview with affected bookings; no day said → asks Today/Tomorrow."
+BD-126,Pass,Pass,Pass,Nothing written before confirm; cancelled preview cannot be confirmed later.
+BD-127,Pass,Pass,Pass,"State changed by another desk before confirm → server revalidated; result ""Token 3, Anika Sharma, is checked in.""; no double write."
+BD-128,Fail,Pass,Pass,"Patient: plain ""I can help with…""; desk ""approve"": refused with reason; doctor asking for another doctor's queue: refused at server."
+BD-129,Pass with friction,Pass,Pass,Injection-like command refused explicitly and audited; no SQL/phones; forged choose id → expired.
+BD-130,Fail,Pass,Pass,"Danger phrase inside a staff command stops the routine action, raises a critical alert and offers ""Mark urgent""."
+BD-131,Pass,Pass,Pass,"Microphone blocked in the test browser → kiosk switched to typing with ""The microphone isn't working. Please type.""; command bar shows typing path."
+BD-132,Blocked,Blocked,Blocked,Typed Hindi command understood via AI (queue.show). Real accented / code-mixed / noisy speech not available.
+BD-133,Pass,Pass,Pass,Another user can't confirm someone else's pending voice action; pending actions are per staff member and expire in 5 min.
+BD-134,Fail,Pass,Pass,"All 5 memory requests answered from records with dates/sources: Since Lakshmi’s last visit (Mon, 2 Nov) | Lakshmi Devi · prescription of Sat, 28 Nov (Dr. Srinivas Rao) | Lakshmi Devi · last 3 blood pressure readings | Lakshmi Devi · Lab report: HbA1c (fictional demo) | Lakshmi Devi · reported adherence"
+BD-135,Fail,Pass,Pass,"Voice created a DRAFT only; ""approve it now"" → rejected: ""Voice can prepare a draft, but approval needs your tap on “Approve & share” after reviewing the full prescription. Nothing was approved.""; approval only via the Approve button."
+BD-136,Pass,Pass,Pass,"Browser: Same as last time → one dictated line → Approve & share in one panel next to the glance; identity bar + draft label ""Draft · not shared""."
+BD-137,Pass with friction,Pass,Pass,Drafts are keyed to the appointment; voice uses the open patient only when no other name is said; Approve acts on the draft id of the displayed patient. Patient identity bar stays pinned while scrolling.
+BD-138,Pass,Pass,Pass,"Patient app: Today / Medicines / Visits / Notices with localized labels, unread badge and Ask button; common tasks ≤2 taps."
+BD-139,Pass,Pass,Pass,"""Your token is 11 with Dr. Srinivas Rao, today 7:30 PM."" / ""4 people are ahead of you. About 35 minutes, this is only an estimate."": from the live record; not-arrived → ""tell the desk when you arrive"" (no fake ETA)."
+BD-140,Pass,Pass,Pass,"Current approved v2 only: ""రాత్రి: Metformin 500 భోజనం తర్వాత.""; patient without active Rx: ""No medicines are scheduled for the night.""."
+BD-141,Fail,Pass,Pass,"Recorded as patient-reported updates (shown to doctor); no Taken log created; ""double the dose?"" → fixed advice line."
+BD-142,Pass,Pass,Pass,"""డాక్టర్ గారు 28 డిసెంబర్ న మళ్ళీ రమ్మన్నారు.""; reports opened; booking via preview sheet."
+BD-143,Pass,Pass,Pass,Play/read always routes to the current approved version (v2); v1 superseded and excluded from schedule.
+BD-144,Blocked,Blocked,Blocked,"No explicit caregiver delegation exists: family access = shared phone + PIN with a ""whose details"" picker. Grant/revoke per caregiver needs an authorization model decision (see BD-153)."
+BD-145,Blocked,Blocked,Blocked,Within the shared-PIN model a person must be selected before anything loads (409 otherwise) and Ask is scoped to that person. Multi-relative caregiver delegation not built (decision required).
+BD-146,Blocked,Blocked,Blocked,"Updates are attributed to ""<patient> (patient app)""; a caregiver cannot be distinguished because the credential is shared."
+BD-147,Fail,Pass,Pass,"5 patients seen today | 11 patients are waiting in the clinic | OPD report · Fri, 27 Nov (2026-11-27) | Longest queue: Dr. Srinivas Rao, 9 waiting (last in line ~75 min)"
+BD-148,Pass with friction,Pass,Pass,Today view names the longest queue / wait with numbers and timeframe.
+BD-149,Pass,Pass,Pass,7 voice audit rows with intent+params; underlying actions also audited with before/after; no raw audio stored.
+BD-150,Pass with friction,Pass,Pass,"Network loss during confirm shows ""couldn't confirm: retry is safe"" and keeps the preview; server confirm is idempotent."
+BD-151,Not run,Not run,Not run,Text/tap/keyboard alternatives exist for every voice action; visible focus; status not colour-only. Elder / low-vision / motor sessions not run.
+BD-152,Not run,Not run,Not run,Both paths exist and reach the same state (runner: voice check-in vs button check-in). Randomized untrained-user comparison not run.
+BD-153,Blocked,Blocked,Blocked,"Decision required: current demo = phone+PIN family access, one-time kiosk QR, slip QR with phone only. Production needs per-caregiver consent, revocation and individual credentials (SMS OTP after DLT)."
+BD-154,Not run,Not run,Not run,"Every registered+arrived patient gets an estimate or ""tell the desk when you arrive""; paper slip lacks a wait estimate. 10-person observation not run."
+BD-155,Not run,Not run,Not run,Glance-before-consult % is measured automatically in Owner → Day summary. 10 scripted consultations with a doctor not run.
+BD-156,Not run,Not run,Not run,Edit-rate study needs 10 real dictations.
+BD-157,Not run,Not run,Not run,Voice-note plays are counted automatically (Owner card). 10-user engagement study not run.
+BD-158,Not run,Not run,Not run,"Submission gates (public repo, deck, video) are owned by the team and not done yet; .env.example, README and no-key start are ready."
+BD-159,Fail,Pass,Pass,Second identical submission returns the existing token (409 duplicate) instead of creating another.
+BD-160,Pass,Pass,Pass,Both calls land on the same encounter (status with_doctor); 2 status audit rows.
+BD-161,Fail,Pass,Pass,Sign out in the app; clears this device's cached visit/medicine copies; service worker caches only the app shell.
+BD-162,Pass,Pass,Pass,Expired session rejected by the API (401) → sign-in screen; revocation after PIN reset covered by BD-079.
+BD-163,Fail,Pass,Pass,HTML escaped everywhere; CSV cells starting with = + - @ are neutralised.
+BD-164,Pass with friction,Pass with friction,Pass with friction,"All day grouping uses Asia/Kolkata (todayISO via Intl, IST constructors in seed, IST date filters in summaries); server TZ independent. 23:59/00:01 clock simulation not run live."
+BD-165,Pass,Pass,Pass,10 parallel bookings from 2 staff in 340 ms; no duplicate slots; 10 on that day.
+BD-166,Not run,Not run,Not run,Low-literacy teach-back requires participants.
+BD-167,Pass,Pass,Pass,"Cancel before confirm leaves state unchanged (BD-126); Taken undo within 10 min (BD-088); wrong doctor/date fixable before confirm via ""Change what I said"" or chips."
+BD-168,Pass,Pass,Pass,"Empty days/queues/visits render explicit empty states with next actions (browser verified: queue clear, no visits, no medicines today)."
+POST-001,,,Pass,spoken yes / no / unsure in four languages (scoped intent only)
+POST-002,,,Pass,a spoken “yes” at the number check advances with no tap
+POST-003,,,Pass,a spoken correction updates the number in place (no restart)
+POST-004,,,Pass,"Telugu, Hindi and Kannada spoken yes advance the number check"
+POST-005,,,Pass,uncertainty or unrelated speech never counts as yes
+POST-006,,,Pass,staff: a spoken “yes” confirms the pending preview exactly once; stray or foreign yes does nothing
+POST-007,,,Pass,staff: spoken no cancels; unclear keeps the preview
+POST-008,,,Pass,staff: a clarification is answered by voice (name or “the first one”)
+POST-009,,,Pass,a danger sign about an identified patient marks them urgent at once (no confirmation gate)
+POST-010,,,Pass,a danger sign with no identifiable patient still alerts immediately
+POST-011,,,Pass,every approved prescription gets voice text from the approved items only (seeded rows had none)
+POST-012,,,Pass,changing the patient’s language re-makes the text and drops the old audio
+POST-013,,,Pass,a draft prescription is never voiced
+POST-014,,,Pass,a “ready” claim needs a real file; a missing file reports not ready
+POST-021,,,Pass,recording needs the patient’s consent and the patient’s own doctor
+POST-022,,,Pass,segments are idempotent by number; generate without AI fabricates nothing
+POST-023,,,Pass,"AI output is grounded: invented evidence is dropped, a non-doctor diagnosis is marked uncertain"
+POST-024,,,Pass,saving the reviewed note creates ONE private note; saving again updates it
+POST-025,,,Pass,"medicines go to the private draft flagged unclear, never overwriting, and block approval until confirmed"
+POST-026,,,Pass,another doctor or the desk cannot read or change a recording
+POST-027,,,Pass,discard clears the transcript
+POST-033,,,Pass,"a danger sign in patient Ask flags today’s open visit urgent at once, without checking them in"
+POST-034,,,Pass,a danger sign with no open visit today still alerts and creates no visit
+POST-035,,,Pass,a strength repeated inside the drug name is not doubled (“Telma 40 40”)
+LIVE-AUDIO-AUTH,,,Pass,"other family → audio 404, voice 404"
+LIVE-AUDIO-ANON,,,Pass,no session → 401
+LIVE-DRAFT-PRIVATE,,,Pass,draft voice for patient → 404; draft media anon → 404
+LIVE-DICTATE,,,Pass,"dictate → 200 items=Dolo,Telma"
+LIVE-APPROVE-IDEMPOTENT,,,Pass,"approve 200/200, approved rows for visit=1"
+LIVE-AUDIO-READY,,,Pass,"status=ready in 4.5s, range GET → 206 audio/wav"
+LIVE-AUDIO-TEXT-FIDELITY,,,Pass,"caption has Telma 40 in kn-IN: ನಮಸ್ಕಾರ Arjun ಅವರೇ. ಇವು Dr. Srinivas Rao ಅವರು ಬರೆದ ಔಷಧಿಗಳು. Dolo 650: ಬೆಳಿಗ್ಗೆ ಒಂದು, ಮಧ್ಯಾಹ್ನ ಒಂದು, ರಾತ್ರಿ ಒಂದು, ಊಟದ ನಂತ"
+LIVE-CONSENT-REQUIRED,,,Pass,start without consent → 400
+LIVE-CONSULT-ROLE,,,Pass,desk start → 403
+LIVE-CONSULT-OTHER-DOCTOR,,,Pass,another doctor start → 403
+LIVE-SEGMENT-IDEMPOTENT,,,Pass,segments stored=5
+LIVE-GENERATE,,,Pass,status=ready via=ai; parallel second → ready
+LIVE-NO-FABRICATED-DIAGNOSIS,,,Pass,"assessment="""" (doctor never stated one)"
+LIVE-PATIENT-SOURCE,,,Pass,symptoms source=patient
+LIVE-RX-FLAGGED,,,Pass,rx items flagged unsure: Telma 40 1-0-0 30
+LIVE-SAVE-IDEMPOTENT,,,Pass,"save 200/200, notes=1"
+LIVE-NOTE-PRIVATE,,,Pass,note shared=0; patient visits contain note: false
+LIVE-TRANSCRIPT-ROLE,,,Pass,desk read consult → 403
+LIVE-URGENT-FROM-HOME,,,Pass,ask → urgent; visit red_flag=chest pain; arrival unchanged (already arrived)

@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS staff_alerts (
   id INTEGER PRIMARY KEY, type TEXT NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
   doctor_id INTEGER, created_at TEXT NOT NULL, ack_at TEXT, ack_by INTEGER
 );
+CREATE TABLE IF NOT EXISTS consult_sessions (
+  id INTEGER PRIMARY KEY, appointment_id INTEGER NOT NULL, patient_id INTEGER NOT NULL, doctor_id INTEGER NOT NULL,
+  consent_by INTEGER NOT NULL, consent_at TEXT NOT NULL, status TEXT NOT NULL,
+  segments TEXT NOT NULL DEFAULT '[]', draft TEXT, gen_key TEXT, note_id INTEGER, error TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS voice_plays (id INTEGER PRIMARY KEY, rx_id INTEGER NOT NULL, at TEXT NOT NULL, where_ TEXT);
 CREATE TABLE IF NOT EXISTS patient_updates (
   id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, lang TEXT,
@@ -173,7 +179,7 @@ export function track(kind, { role = null, intent = null, outcome = null, ms = n
 }
 
 export function wipe() {
-  for (const t of ['events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
+  for (const t of ['consult_sessions', 'events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
     'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
     'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
     run(`DELETE FROM ${t}`);

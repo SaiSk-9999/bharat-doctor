@@ -100,3 +100,15 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 .ask-fab { position: fixed; z-index: 31; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; background: var(--primary); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 12px 28px rgba(7, 107, 102, .35); }
 .ask-fab .i { width: 24px; height: 24px; }
 body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+
+/* Talking prescription: large target for elders, honest state line, progress + time, replay and speed. */
+.player .pp { width: 64px; height: 64px; }
+.player .pp .i { width: 28px; height: 28px; }
+.player.failed, .player.offline, .player.unavailable { background: #FFF4E5; }
+.pl-err { color: #8A4B00; font-weight: 600; }
+.pl-track { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.pl-track .bar { flex: 1; margin-top: 0; }
+.pl-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.p-btn.sm { min-height: 40px; padding: 6px 12px; font-size: 15px; }
+.pspin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255,255,255,.45); border-top-color: #fff; animation: pspin .8s linear infinite; }
+@keyframes pspin { to { transform: rotate(360deg); } }
