@@ -45,7 +45,7 @@ async function draw(quiet) {
       </div>
       <div class="opd-quick">
         <button class="btn primary" data-act="register">${ic('userPlus')} Register</button>
-        <button class="btn soft" data-act="speak">${ic('mic')} Speak a task</button>
+        <button class="btn soft" data-act="speak">${app.voice.stt ? html`${ic('mic')} Speak a task` : html`${ic('keyboard')} Type a task`}</button>
         <a class="btn" href="#/vitals">${ic('heart')} Vitals Mode</a>
         <a class="btn" href="#/calendar">${ic('calendar')} Calendar</a>
       </div>

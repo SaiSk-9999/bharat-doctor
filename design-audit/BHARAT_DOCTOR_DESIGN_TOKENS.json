@@ -1,0 +1,237 @@
+{
+  "$meta": {
+    "product": "Bharat Doctor 2.0",
+    "extractedFrom": "commit f596644 working tree, public/css/*.css, public/js/*.js, public/*.html, src/clinic.js, src/seed.js",
+    "extractedOn": "2026-11-28",
+    "rules": [
+      "Only values that exist in the code are listed. Nothing here is proposed or invented.",
+      "\"centralised\": true means the value is a CSS custom property in public/css/base.css :root.",
+      "\"centralised\": false means the value is a literal repeated in CSS or JS. These are flagged for an uplift.",
+      "Counts come from grep over public/css and public/js on the date above."
+    ],
+    "designSystemName": "\"Calm Clinical Intelligence\" (comment at public/css/base.css:1)",
+    "themes": ["light only: color-scheme: light; no dark theme exists"]
+  },
+
+  "color": {
+    "centralised": {
+      "source": "public/css/base.css:3-39",
+      "surface": {
+        "canvas":    { "value": "#F5F7F6", "use": "page background (all surfaces)" },
+        "surface":   { "value": "#FFFFFF", "use": "cards, panels, inputs" },
+        "surface-2": { "value": "#FAFBFB", "use": "secondary panels, table stripes" }
+      },
+      "ink": {
+        "ink":   { "value": "#172B2A", "use": "primary text", "contrastOnWhite": 14.84 },
+        "ink-2": { "value": "#53646A", "use": "secondary text", "contrastOnWhite": 6.18 },
+        "ink-3": { "value": "#7B8A8E", "use": "tertiary text, table headers, placeholders, 'Passed' slots", "contrastOnWhite": 3.58, "contrastOnCanvas": 3.33, "contrastOnPrimarySoft": 3.16, "flag": "FAILS WCAG AA 4.5:1 for body text. It is used at 11–13px, so the large-text exemption does not apply." }
+      },
+      "line": {
+        "line":   { "value": "#D9E3E1", "use": "borders, input outlines", "contrastOnWhite": 1.31, "flag": "Input borders are below the 3:1 non-text contrast guideline (WCAG 1.4.11)." },
+        "line-2": { "value": "#E8EEED", "use": "dividers, desk source tag" }
+      },
+      "brand": {
+        "primary":       { "value": "#076B66", "use": "primary buttons, active nav, brand mark, theme-color", "whiteOnIt": 6.36 },
+        "primary-hover": { "value": "#055650" },
+        "primary-soft":  { "value": "#E5F4F1", "use": "active nav, soft buttons, selected chips", "primaryOnIt": 5.61 },
+        "primary-ink":   { "value": "#04443F", "use": "text on primary-soft" }
+      },
+      "semantic": {
+        "caution":       { "value": "#8A5700", "onSoft": 5.58 },
+        "caution-soft":  { "value": "#FFF4DA" },
+        "caution-line":  { "value": "#F0D28E" },
+        "critical":      { "value": "#B42318", "onSoft": 5.75, "whiteOnIt": 6.57 },
+        "critical-hover":{ "value": "#912018" },
+        "critical-soft": { "value": "#FDECEA" },
+        "critical-line": { "value": "#F4B9B2" },
+        "success":       { "value": "#147447", "onSoft": 5.13 },
+        "success-soft":  { "value": "#E4F5EC" },
+        "info":          { "value": "#1559A3", "onSoft": 6.09 },
+        "info-soft":     { "value": "#E6F0FB" },
+        "violet":        { "value": "#5B45A6", "onSoft": 6.30, "use": "AI source tag, desk avatar" },
+        "violet-soft":   { "value": "#EFEBFA" },
+        "focus":         { "value": "#1C7CD6", "use": "focus-visible outline" }
+      }
+    },
+
+    "notCentralised": {
+      "summary": "66 distinct hex literals appear in CSS outside :root (#FFF ×45 not counted as a problem). Several duplicate a token exactly, and some nearly duplicate one.",
+      "duplicatesOfTokens": [
+        { "value": "#076B66", "count": 4, "equals": "--primary", "files": "staff.css, kiosk.css, app.css" },
+        { "value": "#B42318", "count": 1, "equals": "--critical", "files": "kiosk.css (listening orb gradient)" }
+      ],
+      "nearDuplicatesOrFallbacks": [
+        { "value": "#C0392B", "note": "critical-like fallback, differs from --critical #B42318" },
+        { "value": "#1F7A4D", "note": "success-like fallback, differs from --success #147447" },
+        { "value": "#8A9A98", "note": "grey text, differs from --ink-3; 2.93:1 on white (fails AA)" },
+        { "value": "#7B8A88", "note": "differs from --ink-3 #7B8A8E by one channel" },
+        { "value": "#17302D", "note": "toast background, near --ink" }
+      ],
+      "repeatedLiterals": [
+        { "value": "#BFCFCC", "count": 5, "use": "secondary borders (hover/strong)" },
+        { "value": "#6B4300", "count": 5, "use": "dark caution text" },
+        { "value": "#BFE2DA", "count": 4, "use": "primary-tinted borders" },
+        { "value": "#F2FBF8", "count": 3, "use": "command-bar gradient start" },
+        { "value": "#E2B23A", "count": 3, "use": "'unsure' underline/border (mark.unsure, rx-item.unsure)" },
+        { "value": "#BBD3EE", "count": 3, "use": "info borders" },
+        { "value": "#B5DEC8", "count": 3, "use": "success borders" },
+        { "value": "#0F4682", "count": 3, "use": "dark info text" },
+        { "value": "#FFE7A3", "count": 2, "use": "mark.unsure background" },
+        { "value": "#0F5C38", "count": 2, "use": "dark success text" },
+        { "value": "#8E1A12", "count": 2, "use": "kiosk urgent screen background (white text 9.10:1)" }
+      ],
+      "gradients": {
+        "staffSignInPanel":  ["#0A5D58", "#076B66", "#0E7C6F"],
+        "kioskStartOrb":     ["#19938A", "#076B66", "#054F4B"],
+        "kioskListeningOrb": ["#E0483C", "#B42318"],
+        "kioskThinkingOrb":  ["#4FA79F", "…"],
+        "patientHeroCard":   ["#087A73", "#05554F"],
+        "commandTrigger":    ["#F2FBF8", "…"],
+        "kioskBackground":   "radial, #E3F3EF"
+      },
+      "medicineTimeSlots": {
+        "source": "public/css/app.css",
+        "morning":   { "bg": "#FFF3D6", "fg": "#A66700", "contrast": 4.17, "flag": "below 4.5:1" },
+        "afternoon": { "bg": "#FFE9DC", "fg": "#B4570F", "contrast": 4.16, "flag": "below 4.5:1" },
+        "night":     { "bg": "#E8E7FA", "fg": "#4B3FA0", "contrast": 6.85 }
+      },
+      "states": {
+        "unsureMark":        { "bg": "#FFE7A3", "border": "#E2B23A" },
+        "unsureRxItem":      { "bg": "#FFFBEF", "border": "#E2B23A" },
+        "vitalsFilledInput": { "bg": "#FFFBE6" },
+        "playerFailed":      { "bg": "#FFF4E5" },
+        "micBusy":           { "bg": "#8FB3AD", "fg": "#FFFFFF", "contrast": 2.28, "flag": "FAILS AA" },
+        "opdLaneBg":         { "bg": "#EEF3F2" }
+      },
+      "inJavaScript": [
+        { "file": "public/js/staff.js:78", "value": { "desk": "#5B45A6", "owner": "#076B66", "doctor": "#1559A3" }, "use": "staff avatar by role" },
+        { "file": "public/js/patient.js", "value": "#A8D9CF", "use": "inline style" },
+        { "file": "src/clinic.js:29", "name": "DOC_COLORS", "value": ["#076B66", "#6A4FB3", "#B4570F", "#1559A3", "#8A3B6E", "#3C6E2E"], "use": "per-doctor identity colour (calendar column top border, OPD doctor strip, owner table bar)" },
+        { "file": "src/seed.js", "value": ["#076B66", "#6A4FB3", "#B4570F"], "use": "seeded doctor colours" }
+      ],
+      "rgbaTints": "Many rgba(7,107,102,x) (primary) and rgba(180,35,24,x) (critical) literals are used for focus rings, halos and pulses. They are not tokenised."
+    },
+
+    "sourceTags": {
+      "source": "public/css/base.css .src",
+      "patient": "info / info-soft",
+      "desk": "ink-2 / line-2",
+      "doctor": "primary / primary-soft",
+      "ai": "violet / violet-soft"
+    }
+  },
+
+  "typography": {
+    "families": {
+      "centralised": true,
+      "sans": "--font: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "mono": "--mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
+      "loading": "Google Fonts <link> per HTML page; the weights differ per page (not centralised)",
+      "weightsLoadedPerPage": {
+        "index.html": "Inter 400–800; Noto Telugu 600 only",
+        "staff.html": "Inter 400–800; Noto Telugu/Devanagari/Kannada 400,600",
+        "kiosk.html": "Inter 400–800; Noto Telugu/Devanagari/Kannada 400,600,700,800",
+        "app.html":   "Inter 400–800; Noto Telugu/Devanagari/Kannada 400,600,700"
+      },
+      "flag": "Staff loads Indic fonts only at 400/600 but CSS uses 700/800, so the browser synthesises bold for Indic text on staff screens."
+    },
+    "baseSize": {
+      "staff":   "15px / 1.5 (base.css body)",
+      "patient": "17px (app.css body)",
+      "kiosk":   "fluid clamp() display sizes"
+    },
+    "scale": {
+      "centralised": false,
+      "flag": "There is no type scale token. There are 33 distinct font-size values in CSS, plus 24 inline font-sizes in JS.",
+      "observedCounts": {
+        "14px": 27, "13px": 22, "12.5px": 17, "12px": 16, "18px": 13, "15px": 13, "22px": 10, "16px": 10, "13.5px": 10,
+        "20px": 8, "17px": 8, "11px": 8, "26px": 7, "11.5px": 6, "24px": 5, "21px": 3, "14.5px": 3, "30px": 2, "19px": 2, "10px": 2,
+        "76px": 1, "64px": 1, "56px": 1, "34px": 1, "15.5px": 1, "10.5px": 1
+      },
+      "fluid": {
+        "kioskToken":   "clamp(96px, 13vw, 150px)",
+        "kioskPhone":   "clamp(44px, 6vw, 64px)",
+        "kioskPrompt":  "clamp(28px, 3.6vw, 40px)",
+        "others":       ["clamp(36px,5vw,56px)", "clamp(30px,4.2vw,46px)", "clamp(22px,2.6vw,30px)", "clamp(17px,2vw,22px)"],
+        "landingHero":  "clamp(34px, …, 54px) inline in public/index.html"
+      }
+    },
+    "weights": { "400": 1, "500": 10, "600": 52, "700": 32, "800": 11 },
+    "textTransforms": "UPPERCASE 12px ink-3 for table headers and glance-row labels (staff.css .g-row)"
+  },
+
+  "radius": {
+    "centralised": { "radius-s": "8px", "radius": "12px", "radius-l": "16px" },
+    "tokenUses": { "var(--radius)": 5, "var(--radius-l)": 1, "var(--radius-s)": "rare" },
+    "notCentralised": {
+      "flag": "There are 23 distinct radius values; the literals far outnumber token uses.",
+      "observedCounts": { "50%": 25, "10px": 21, "12px": 20, "999px": 11, "14px": 11, "16px": 7, "99px": 5, "6px": 5, "18px": 5, "8px": 4, "20px": 3, "9px": 2, "4px": 2, "24px": 2, "7px": 1, "5px": 1, "3px": 1, "13px": 1, "22px 22px 0 0": 1 },
+      "notable": { "button": "10px", "input": "10px", "kioskButton": "18px", "patientCard": "18px", "commandPanel": "18px", "bottomSheet": "22px 22px 0 0", "pill": "999px and 99px (two spellings)" }
+    }
+  },
+
+  "shadow": {
+    "centralised": {
+      "shadow-1": "0 1px 2px rgba(16,40,38,.06)",
+      "shadow-2": "0 4px 16px rgba(16,40,38,.08)",
+      "shadow-3": "0 18px 48px rgba(16,40,38,.16)"
+    },
+    "notCentralised": "The orb halos, focus rings and mic pulses use literal rgba box-shadows."
+  },
+
+  "spacing": {
+    "centralised": false,
+    "flag": "There are no spacing tokens. Gaps and paddings are literals, mostly on a loose 2px grid.",
+    "gapCounts": { "10px": 53, "8px": 41, "6px": 33, "12px": 29, "16px": 13, "14px": 18, "4px": 12, "2px": 7, "3px": 3 },
+    "commonPadding": ["10px 12px", "12px 14px", "10px 16px", "12px 16px", "10px 14px", "6px 8px", "6px 12px"],
+    "layout": { "staffRail": "232px", "staffTopbar": "60px", "contentPadding": "20px 24px", "drawer": "560px (wide 760px)", "modal": "460px", "commandPanel": "720px", "kioskQR": "240px", "consultColumns": "3 columns at ≥1281px only" }
+  },
+
+  "sizing": {
+    "centralised": false,
+    "controls": {
+      "btn": "40px", "btn.sm": "32px", "btn.lg": "48px", "btn.icon": "40px",
+      "input": "40px", "input.lg": "52px",
+      "chip": "36px",
+      "keypadKey": "56px (staff PIN)",
+      "calendarSlot": "40px",
+      "kiosk.k-btn": "64px", "kiosk.yes/no": "84px",
+      "kiosk.startOrb": "200–260px", "kiosk.conversationOrb": "150px (small 88px)",
+      "patient.p-btn": "52px", "patient.take": "112×52px", "patient.play": "64px", "patient.askFab": "56px", "patient.bottomNavItem": "56px",
+      "command.mic": "48px"
+    },
+    "icons": { "source": "public/js/icons.js", "grid": "24×24, stroke", "sizes": { "s": "16px", "default": "18px", "l": "22px", "xl": "28px" } }
+  },
+
+  "motion": {
+    "easing": { "centralised": true, "ease": "cubic-bezier(0.2, 0.7, 0.2, 1)" },
+    "durations": { "centralised": false, "observed": ["0.05s", "0.08s", "0.1s", "0.12s", "0.15s"] },
+    "keyframes": ["spin", "fade", "slide", "pop", "rise", "shimmer", "pulse", "shake", "micpulse (staff.css)", "cmdpulse (staff.css)", "halo (kiosk.css)", "breathe (kiosk.css)"],
+    "reducedMotion": "Honoured globally: base.css:231-233 sets animation and transition durations to 0.001ms on * with !important, which covers the kiosk orb, the mic pulse and the toasts. Note: the orb then loses its only non-colour 'listening' cue (the pulse), so the state relies on colour, icon and the text label."
+  },
+
+  "breakpoints": {
+    "centralised": false,
+    "observed": {
+      "max-width: 1280px": 2, "min-width: 1281px": 1, "max-width: 1024px": 4, "max-width: 860px": 1, "max-width: 720px": 4,
+      "landscape and max-height: 820px": 1
+    },
+    "flag": "Later overrides are appended out of order in staff.css (the 1281px rule was added in the post-UAT pass)."
+  },
+
+  "zIndex": {
+    "centralised": false,
+    "observed": [1, 5, 20, 30, 31, 50, 51, 52, 55, 60, 70]
+  },
+
+  "brandAssets": {
+    "appIcon": { "file": "public/icons/icon.svg", "description": "64px rounded square #076B66, white glyph, mint #8FE3D3 dot", "png": ["icon-192.png", "icon-512.png"] },
+    "themeColor": "#076B66 (meta theme-color on every page)",
+    "manifests": {
+      "public/app.webmanifest":   { "name": "My clinic", "theme_color": "#076B66", "background_color": "#F5F7F6" },
+      "public/kiosk.webmanifest": { "display": "fullscreen", "icons": "svg only" }
+    },
+    "clinicMark": "Clinic initials (e.g. 'RF') in a teal rounded square; used on staff, kiosk, patient and print. Clinic logo upload is supported (print.js header).",
+    "productName": "'Bharat Doctor' appears on the landing page, the staff sign-in footer and the command placeholder 'Speak to Bharat Doctor…'."
+  }
+}

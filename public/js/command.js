@@ -12,8 +12,11 @@ let bar;
 
 export function mountCommandBar(host) {
   bar = host;
-  mount(host, html`<button class="cmd-trigger" data-act="cmdOpen" aria-haspopup="dialog" aria-expanded="false" title="Speak to Bharat Doctor (press /)">
-    <span class="cmd-mic">${ic('mic', 's')}</span><span class="cmd-ph">Speak to Bharat Doctor…</span><kbd>/</kbd></button>`);
+  // Without a speech key the bar must not promise voice: same panel, typing wording and icon.
+  const voice = !!app.voice.stt;
+  const label = voice ? 'Speak to Bharat Doctor' : 'Ask Bharat Doctor';
+  mount(host, html`<button class="cmd-trigger" data-act="cmdOpen" aria-haspopup="dialog" aria-expanded="false" title="${label} (press /)">
+    <span class="cmd-mic">${ic(voice ? 'mic' : 'keyboard', 's')}</span><span class="cmd-ph">${label}…</span><kbd>/</kbd></button>`);
   delegate(host, { cmdOpen: () => open() });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.querySelector('.drawer, .modal')) { e.preventDefault(); open(); }
@@ -65,7 +68,7 @@ function draw() {
       <button class="btn primary" type="submit" ${['processing', 'executing'].includes(S.state) ? 'disabled' : ''}>Send</button>
       <button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button>
     </form>
-    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.state === 'awaiting' ? html`<span class="cmd-live" aria-hidden="true"></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : S.hint && S.state === 'ready' ? html`<span>${S.hint}</span>` : STATE_LABEL[S.state] || ''}
+    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.state === 'awaiting' ? html`<span class="cmd-live" aria-hidden="true"></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : S.hint && S.state === 'ready' ? html`<span>${S.hint}</span>` : S.state === 'ready' && !voiceOk ? 'Type your request. Press Enter to send.' : STATE_LABEL[S.state] || ''}
       ${!voiceOk ? html`<span class="faint"> · ${app.voice.stt ? 'Microphone unavailable: typing works' : 'Voice key not set: typing works'}</span>` : ''}</div>
     ${r ? result(r) : suggestions()}`);
 }
@@ -74,7 +77,7 @@ const placeholder = () => ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Ra
 
 function suggestions() {
   const list = S.examples.slice(0, 8);
-  return html`<div class="cmd-body"><div class="cmd-h">Try saying</div><div class="cmd-sugs">${list.map((e) => html`<button class="chip-btn" data-act="try" data-t="${e.example}">${e.example}</button>`)}</div>
+  return html`<div class="cmd-body"><div class="cmd-h">${app.voice.stt && !S.micBroken ? 'Try saying' : 'Try asking'}</div><div class="cmd-sugs">${list.map((e) => html`<button class="chip-btn" data-act="try" data-t="${e.example}">${e.example}</button>`)}</div>
     <p class="xs faint" style="margin-top:12px">Changes are always shown first and need your confirmation. Your role decides what you can ask for.</p></div>`;
 }
 
