@@ -148,7 +148,7 @@ function shell() {
     <div class="shell">
       <nav class="rail" aria-label="Main">
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
-          <div class="grow"><b>${app.clinic.name}</b><span>Clinic workspace</span></div></div>
+          <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
         ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
         <div class="sep"></div>

@@ -49,8 +49,8 @@ body.kiosk { background: radial-gradient(1200px 600px at 50% -10%, #E3F3EF 0%, v
 .k-hear { margin-top: 6px; }
 .orb { position: relative; width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #19938A, #076B66 60%, #054F4B); color: #fff; border: 0; transition: transform 0.12s; box-shadow: 0 16px 40px rgba(7, 107, 102, 0.3); cursor: pointer; }
 .orb .i { width: 52px; height: 52px; }
-.orb.listening { background: radial-gradient(circle at 35% 30%, #E0483C, #B42318 60%, #8E1A12); box-shadow: 0 16px 40px rgba(180, 35, 24, 0.35); }
-.orb.listening::before { content: ''; position: absolute; inset: calc(-10px - var(--lv, 0px)); border-radius: 50%; border: 3px solid rgba(180, 35, 24, 0.35); transition: inset 0.08s; }
+.orb.listening { background: radial-gradient(circle at 35% 30%, #3A86D6, #1559A3 60%, #0F4682); box-shadow: 0 16px 40px rgba(21, 89, 163, 0.35); }
+.orb.listening::before { content: ''; position: absolute; inset: calc(-10px - var(--lv, 0px)); border-radius: 50%; border: 3px solid rgba(21, 89, 163, 0.4); transition: inset 0.08s; }
 .orb.thinking { animation: breathe 1.6s ease-in-out infinite; background: radial-gradient(circle at 35% 30%, #4FA79F, #2D7F78 60%, #1E5F59); }
 .orb.speaking::before, .orb.speaking::after { content: ''; position: absolute; inset: -12px; border-radius: 50%; border: 2px solid rgba(7, 107, 102, 0.35); animation: halo 1.6s ease-out infinite; }
 .orb.speaking::after { animation-delay: 0.8s; }
@@ -143,3 +143,6 @@ body.kiosk.urgent { background: #8E1A12; }
 /* Confirmation steps: the mic stays (answer by voice) but yields space to the on-screen choices. */
 .orb.small { width: 88px; height: 88px; box-shadow: 0 8px 20px rgba(7, 107, 102, 0.25); }
 .orb.small svg { width: 30px; height: 30px; }
+
+.k-powered { margin: 0; padding: 0 0 12px; text-align: center; font-size: 13px; color: var(--ink-3); }
+.k-powered b { color: var(--primary); }

@@ -124,7 +124,8 @@ function welcome() {
     ${!voiceOn() ? html`<div class="k-banner info">${ic('keyboard')} ${L('voiceOff')}</div>` : ''}
   </main>
   <footer class="k-bottom"><button class="k-btn quiet" data-act="typeForm">${ic('keyboard')} ${L('type')}</button><button class="k-btn quiet" data-act="help">${ic('help')} ${S.help ? L('helpSent') : L('help')}</button>
-    ${!S.status.voice.stt ? html`<button class="k-btn quiet" data-act="demo">${ic('play')} ${L('demo')}</button>` : ''}</footer>`;
+    ${!S.status.voice.stt ? html`<button class="k-btn quiet" data-act="demo">${ic('play')} ${L('demo')}</button>` : ''}</footer>
+  <p class="k-powered">Powered by <b>Bharat Doctor</b> · తెలుగు · हिन्दी · ಕನ್ನಡ · English</p>`;
 }
 
 const STEP_GROUP = { consent: 0, phone: 0, phone_confirm: 0, person: 1, name: 1, complaint: 2, duration: 2, medsConfirm: 3, medicines: 3, choice: 3, allergies: 3, sameDoctor: 4, doctor: 4, readback: 5, correct: 5 };

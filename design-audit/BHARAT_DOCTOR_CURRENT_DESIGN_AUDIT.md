@@ -201,6 +201,6 @@ The audit recommends **no removal or weakening** of any of these.
 | D1 | High (output) | `/css/print.css` is missing, so all print pages are unstyled | [`src/routes/print.js:20`](../src/routes/print.js), `git log --all -- public/css/print.css` is empty, [screenshot](screenshots/10-print/prescription-a4-1440.png) |
 | D2 | Medium (visible copy) | "Save &amp;amp; generate draft": the entity is escaped twice | [`public/js/consult.js:358`](../public/js/consult.js) |
 | D3 | Low | The staff avatar colour differs between the list (role colour) and the PIN step (default teal) | [`staff.js:78` vs `:84`](../public/js/staff.js) |
-| D4 | Low (a11y) | The patient app never updates `<html lang>` when the language changes | `public/app.html` `lang="en"`; there is no `documentElement.lang` in patient.js |
+| D4 | ~~Low (a11y)~~ **Withdrawn** | ~~The patient app never updates `<html lang>`~~. This was wrong: `public/js/patient.js:95` and `:557` set `document.documentElement.lang`. The original search output was truncated. | — |
 | D5 | Low | Staff loads Indic fonts at 400/600, but the CSS uses 700/800, so bold is synthesised | `public/staff.html` font link |
 | D6 | Low (UX) | No-key command panel says "Tap the mic and speak" | [screenshot](screenshots/11-fallback-no-keys/command-typing-only-1440.png) |
