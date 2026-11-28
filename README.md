@@ -2,6 +2,13 @@
 
 **Patients speak. Clinics remember. Prescriptions speak back.** Listen · Remember · Act · Speak.
 
+| | |
+|---|---|
+| **Live prototype** | https://bharat-doctor.onrender.com (free host: the first load can take up to a minute to wake). Kiosk PIN `4444` · Doctor `1111` · Desk `4444` · Patient `9848012345` / `2345` |
+| **Demo video** | *(YouTube link added at submission)* · script: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
+| **Pitch deck** | [docs/Bharat_Doctor_Pitch_Deck.pdf](docs/Bharat_Doctor_Pitch_Deck.pdf) |
+| **Run locally** | `docker compose up --build` → http://localhost:3000. No keys or `.env` needed |
+
 > **New in 2.0:**
 > - **Speak to Bharat Doctor:** a voice-to-action layer for every staff role ("Dr. Rao will be 30 minutes late", "Token 14 has arrived", "What changed since her last visit?"). Every change is previewed and needs confirmation.
 > - **OPD Command Center** and **Vitals Mode** for the desk.
@@ -40,7 +47,7 @@ To turn on live voice and AI understanding:
 cp .env.example .env   # add SARVAM_API_KEY and (optionally) LLM_API_KEY
 docker compose up --build
 ```
-Without Docker (Node ≥ 22.13): `npm install && npm start`. Tests: `npm test` (56 tests, run with AI keys removed to prove the no-AI path). Full UAT runner: `node uat/run.mjs post`. Live provider check (needs keys): `node uat/live-e2e.mjs <db>`.
+Without Docker (Node ≥ 22.13): `npm install && npm start`. Tests: `npm test` (57 tests, run with AI keys removed to prove the no-AI path). Full UAT runner: `node uat/run.mjs post`. Live provider check (needs keys): `node uat/live-e2e.mjs <db>`.
 
 ### Demo logins (fictional clinic)
 | Who | PIN |
@@ -129,6 +136,7 @@ See `.env.example`. All are optional.
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Any OpenAI-compatible chat API for extraction and prescription drafts (default: Gemini `gemini-3.5-flash-lite`) |
 | `COOKIE_SECURE` | Set `1` behind https |
 | `ALLOW_DEMO_RESET` | Set `0` to disable *Reset demo data* |
+| `DAILY_STT_LIMIT`, `DAILY_TTS_LIMIT`, `DAILY_LLM_LIMIT` | Optional daily caps on paid provider calls for a public link (unset = unlimited); past a cap it falls back to typing, browser voice and rules |
 | `DATA_DIR`, `DB_FILE` | Where SQLite, uploads and voice notes live (Docker volume `bd-data`) |
 
 ## Roadmap (finale)
