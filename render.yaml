@@ -1,0 +1,29 @@
+# Render Blueprint: the public demo link (https, so the microphone works).
+# Render → New → Blueprint → pick this repo. Paste the two keys when asked (they stay in Render, never in git).
+# Free plan: sleeps when idle (~30 s to wake) and has no persistent disk, so the fictional demo clinic
+# is re-seeded on every restart. Demo data only: never real patients on this link.
+services:
+  - type: web
+    name: bharat-doctor
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: ALLOW_DEMO_RESET
+        value: "1"
+      # Daily caps protect the keys on a public link; past a cap the app falls back to typing,
+      # browser voice and rules until midnight IST.
+      - key: DAILY_STT_LIMIT
+        value: "400"
+      - key: DAILY_TTS_LIMIT
+        value: "600"
+      - key: DAILY_LLM_LIMIT
+        value: "800"

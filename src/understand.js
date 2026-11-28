@@ -4,6 +4,7 @@
 //    so registration never dies because one provider is down.
 import { config, keys } from './config.js';
 import { LANG_EN } from './lang.js';
+import { allow } from './usage.js';
 
 const STEP_HELP = {
   consent: 'Did the person agree to continue? intent "yes" or "no".',
@@ -37,6 +38,7 @@ Return ONLY a JSON object with these keys:
 - red_flag: short English label if intent is "red_flag", else null`;
 
 export async function llmJSON(system, user, timeoutMs = 6000) {
+  if (!allow('llm')) throw new Error('LLM daily demo cap reached'); // callers fall back to rules
   const res = await fetch(`${config.llmBaseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.llmKey}` },
