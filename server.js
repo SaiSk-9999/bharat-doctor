@@ -12,6 +12,7 @@ import intake from './src/routes/intake.js';
 import patient from './src/routes/patient.js';
 import print from './src/routes/print.js';
 import leads from './src/routes/leads.js';
+import { restoreLeadsFromBackup } from './src/leads.js';
 import { clinicQrValid } from './src/visits.js';
 import { rateLimit } from './src/rateLimit.js';
 
@@ -19,6 +20,10 @@ if (isEmpty()) {
   seed();
   console.log('Seeded the fictional demo clinic (Rao Family Clinic).');
 }
+// On a host with no persistent disk, this restart just wiped the leads table along with the rest
+// of the fictional demo data. Pull real "Register your clinic" leads back from the backup database
+// (see src/leadsBackup.js) before anything else runs; a no-op with no LEADS_DATABASE_URL configured.
+await restoreLeadsFromBackup();
 
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));

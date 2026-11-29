@@ -3,6 +3,7 @@
 // Leads live outside the clinical tables, so the demo reset (wipe) never deletes them.
 import crypto from 'node:crypto';
 import { all, db, nowISO, one, run, tx } from './db.js';
+import { backupLead, restoreLeads } from './leadsBackup.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS leads (
@@ -88,7 +89,8 @@ const newRef = () => 'BD-' + crypto.randomBytes(4).toString('base64url').replace
 export function registerLead(body, { source = null } = {}) {
   const v = validateLead(body);
   const clinicKey = keyOf(v.clinic_name) || v.clinic_name.toLowerCase();
-  return tx(() => {
+  let newId = null;
+  const out = tx(() => {
     const existing = one('SELECT id, ref FROM leads WHERE mobile = ? AND clinic_key = ?', v.mobile, clinicKey);
     if (existing) {
       run('INSERT INTO lead_activity (lead_id, action, detail, at) VALUES (?,?,?,?)', existing.id, 'resubmitted', null, nowISO());
@@ -102,9 +104,13 @@ export function registerLead(body, { source = null } = {}) {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ref, v.clinic_name, clinicKey, v.contact_name, v.mobile, v.city, v.locality, v.doctors, v.daily_patients, v.contact_pref,
     v.email, v.specialty, JSON.stringify(v.languages), v.current_software, v.best_time, v.message, CONSENT_VERSION, now, source ? clean(source, 80) : null, now, now);
-    run('INSERT INTO lead_activity (lead_id, action, detail, at) VALUES (?,?,?,?)', Number(r.lastInsertRowid), 'registered', null, now);
+    newId = Number(r.lastInsertRowid);
+    run('INSERT INTO lead_activity (lead_id, action, detail, at) VALUES (?,?,?,?)', newId, 'registered', null, now);
     return { ref, duplicate: false };
   });
+  // Mirrored to the backup database after the local write commits; never blocks or fails the registration itself.
+  if (newId) backupLead(newId).catch(() => {});
+  return out;
 }
 
 const shape = (l) => ({ ...l, languages: JSON.parse(l.languages || '[]'), clinic_key: undefined });
@@ -126,12 +132,18 @@ export function updateLead(id, body = {}) {
     notes: body.notes === undefined ? lead.notes : clean(body.notes, 2000) || null,
   };
   if (!STAGES.includes(next.stage)) throw new LeadError('Unknown stage.', { stage: 'Unknown stage.' });
-  return tx(() => {
+  const out = tx(() => {
     run('UPDATE leads SET stage = ?, next_action = ?, next_date = ?, notes = ?, updated_at = ? WHERE id = ?', next.stage, next.next_action, next.next_date, next.notes, nowISO(), id);
     if (next.stage !== lead.stage) run('INSERT INTO lead_activity (lead_id, action, detail, at) VALUES (?,?,?,?)', id, 'stage', `${lead.stage} → ${next.stage}`, nowISO());
     return shape(one('SELECT * FROM leads WHERE id = ?', id));
   });
+  backupLead(id).catch(() => {});
+  return out;
 }
+
+// Called once at server boot (see server.js). Pulls leads back from the backup database if the
+// local file is a fresh, empty restart — see leadsBackup.js for why this is needed on a free host.
+export const restoreLeadsFromBackup = restoreLeads;
 
 // Founder access: a server secret (FOUNDER_KEY env). Unset means the founder API does not exist on this server.
 export function founderKeyOk(given) {
