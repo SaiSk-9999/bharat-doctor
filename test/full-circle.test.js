@@ -282,6 +282,9 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
   assert.equal((await desk(`/api/appointments/${idB}/checkin`, {})).status, 404);
   assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 200);
+  const detailB = await (await staffB(`/api/appointments/${idB}`)).json();
+  assert.equal(detailB.appointment.wait.ahead, 0);
+  assert.equal(one("SELECT 1 FROM notices WHERE patient_id = ? AND type = 'turn'", visitB.patientId), undefined);
   assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
   assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 409);
   const token = String(visitB.appointment.token_no);

@@ -354,7 +354,6 @@ export function checkIn(id, actor) {
   run('UPDATE appointments SET checked_in_at = ? WHERE id = ?', nowISO(), id);
   audit(actor, 'appointment.checkin', 'appointment', id, { checked_in: false }, { checked_in: true });
   emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
-  checkTurnNear(a.doctor_id);
   return getAppointment(id);
 }
 
@@ -377,7 +376,6 @@ export function setStatus(id, status, actor) {
   run(`UPDATE appointments SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
   audit(actor, 'appointment.status', 'appointment', id, { status: a.status }, { status });
   emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
-  checkTurnNear(a.doctor_id);
   return getAppointment(id);
 }
 
@@ -469,18 +467,6 @@ export function waitFor(appointmentId) {
   const q = queue(a.doctor_id, a.date);
   const row = q.active.find((r) => r.id === appointmentId);
   return row ? { position: row.position, ahead: row.ahead, wait_min: row.wait_min, status: q.status } : { status: q.status };
-}
-
-// US-4.3: one notice when 2 or fewer patients are ahead.
-export function checkTurnNear(doctorId) {
-  const today = todayISO();
-  const q = queue(doctorId, today);
-  for (const r of q.active) {
-    if (r.ahead != null && r.ahead <= 2 && !r.turn_near_sent && r.date === today) {
-      run('UPDATE appointments SET turn_near_sent = 1 WHERE id = ?', r.id);
-      notify(r.patient_id, 'turn', 'n_turnNear', { n: r.ahead }, { data: { appointmentId: r.id } });
-    }
-  }
 }
 
 // ---------- Calendar (US-2.6) ----------
