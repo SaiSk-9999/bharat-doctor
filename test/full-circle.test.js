@@ -233,6 +233,17 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   ]) {
     assert.equal((await staffB(path, body, method)).status, 404, path);
   }
+  const callB = Number(run('INSERT INTO call_list (patient_id, appointment_id, message, created_at) VALUES (?, ?, ?, ?)',
+    visitB.patientId, idB, 'Second clinic callback', new Date().toISOString()).lastInsertRowid);
+  assert.equal((await desk(`/api/calls/${callB}/done`, {})).status, 404);
+  const listCallsA = ok(await desk('/api/calls'), 'Clinic A call list');
+  assert.ok(listCallsA.calls.every((call) => call.id !== callB));
+  const listCallsB = await (await staffB('/api/calls')).json();
+  assert.deepEqual(listCallsB.calls.map((call) => call.id), [callB]);
+  const opdB = await (await staffB('/api/opd/tasks')).json();
+  assert.equal(opdB.calls, 1);
+  assert.equal((await staffB(`/api/calls/${callB}/done`, {})).status, 200);
+
   const { visitCodeFor } = await import('../src/visits.js');
   const qrB = visitCodeFor(idB, visitB.patientId).payload;
   assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);

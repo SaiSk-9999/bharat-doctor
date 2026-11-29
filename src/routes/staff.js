@@ -351,11 +351,14 @@ r.post('/uploads/:id/open', requireStaff('doctor', 'owner'), wrap((req, res) => 
 r.get('/calls', deskOrOwner, (req, res) => {
   res.json({
     calls: all(`SELECT c.*, p.name AS patient, p.phone, p.lang FROM call_list c JOIN patients p ON p.id = c.patient_id
-      WHERE c.called_at IS NULL ORDER BY c.created_at DESC`),
+      WHERE p.clinic_id = ? AND c.called_at IS NULL ORDER BY c.created_at DESC`, req.staff.clinic_id),
   });
 });
 r.post('/calls/:id/done', deskOrOwner, wrap((req, res) => {
-  run('UPDATE call_list SET called_at = ?, called_by = ? WHERE id = ?', nowISO(), req.staff.id, Number(req.params.id));
+  const result = run(`UPDATE call_list SET called_at = ?, called_by = ? WHERE id = ?
+    AND EXISTS (SELECT 1 FROM patients p WHERE p.id = call_list.patient_id AND p.clinic_id = ?)`,
+    nowISO(), req.staff.id, Number(req.params.id), req.staff.clinic_id);
+  if (!result.changes) throw new S.AppError('not_found', 'Call not found.', 404);
   audit(req.staff, 'call.done', 'call', Number(req.params.id));
   emit('calls');
   res.json({ ok: true });
@@ -576,12 +579,15 @@ r.post('/setup/clinic-qr/regenerate', ownerOnly, wrap((req, res) => { V.regenera
 // ---------- OPD Command Center: tasks that need a person ----------
 r.get('/opd/tasks', deskOrOwner, (req, res) => {
   const today = todayISO();
+  const clinicId = req.staff.clinic_id;
   res.json({
     needsConfirmation: all(`SELECT a.id, a.date, a.time, a.token_no, a.moved_from, p.name, d.name AS doctor FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id
-      WHERE a.needs_confirmation = 1 AND a.date >= ? AND a.status NOT IN ('cancelled','done') ORDER BY a.date, a.time`, today).map((x) => ({ ...x, label: label12(x.time), moved_from: json(x.moved_from) })),
-    calls: one('SELECT COUNT(*) AS n FROM call_list WHERE called_at IS NULL').n,
-    followUpsTomorrow: one("SELECT COUNT(*) AS n FROM prescriptions WHERE status = 'approved' AND follow_up_date = ?", addDaysISO(today, 1)).n,
-    updates: all(`SELECT u.id, u.kind, u.text, u.created_at, u.red_flag, p.name FROM patient_updates u JOIN patients p ON p.id = u.patient_id WHERE u.created_at >= ? ORDER BY u.created_at DESC LIMIT 5`, addDaysISO(today, -2)),
+      WHERE a.clinic_id = ? AND a.needs_confirmation = 1 AND a.date >= ? AND a.status NOT IN ('cancelled','done') ORDER BY a.date, a.time`, clinicId, today).map((x) => ({ ...x, label: label12(x.time), moved_from: json(x.moved_from) })),
+    calls: one(`SELECT COUNT(*) AS n FROM call_list c JOIN patients p ON p.id = c.patient_id
+      WHERE p.clinic_id = ? AND c.called_at IS NULL`, clinicId).n,
+    followUpsTomorrow: one(`SELECT COUNT(*) AS n FROM prescriptions r JOIN appointments a ON a.id = r.appointment_id
+      WHERE a.clinic_id = ? AND r.status = 'approved' AND r.follow_up_date = ?`, clinicId, addDaysISO(today, 1)).n,
+    updates: all(`SELECT u.id, u.kind, u.text, u.created_at, u.red_flag, p.name FROM patient_updates u JOIN patients p ON p.id = u.patient_id WHERE p.clinic_id = ? AND u.created_at >= ? ORDER BY u.created_at DESC LIMIT 5`, clinicId, addDaysISO(today, -2)),
   });
 });
 
