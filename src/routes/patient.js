@@ -31,7 +31,7 @@ const sel = A.requireSelectedPatient;
 
 r.post('/handoff', wrap((req, res) => {
   const out = A.redeemHandoff(res, String(req.body.token || ''));
-  emit('handoff', {}, { kiosk: true });
+  emit('handoff', {}, { kiosk: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', out.patientId)?.clinic_id });
   res.json(out);
 }));
 
@@ -150,7 +150,7 @@ r.post('/signup', wrap((req, res) => {
   });
   A.startPatientSession(res, phone, id, clinicId);
   OTP.logOtp('patient.signup', phone);
-  emit('patient', { id });
+  emit('patient', { id }, { staff: true, clinicId });
   res.json({ ok: true, patientId: id });
 }));
 
@@ -181,7 +181,7 @@ r.post('/people', A.requirePatient, wrap((req, res) => {
   if (all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
   const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO(), clinicId).lastInsertRowid);
   run('UPDATE patient_sessions SET patient_id = ? WHERE token = ?', id, req.patientSession.token);
-  emit('patient', { id });
+  emit('patient', { id }, { staff: true, clinicId });
   res.json({ ok: true, patientId: id });
 }));
 
@@ -371,7 +371,7 @@ r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'applica
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
   run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
     req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', decodeURIComponent(title), file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
-  emit('uploads', { patientId: req.patientId });
+  emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true });
 }));
 r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
@@ -389,7 +389,7 @@ r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wr
     const todays = S.flagTodayUrgent(req.patientId, flag, `${p.name} (app)`);
     staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null, req.patientSession.clinic_id);
   }
-  emit('uploads', { patientId: req.patientId });
+  emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true, transcript: text, redFlag: flag });
 }));
 r.get('/uploads/:id/file', sel, wrap((req, res) => {

@@ -24,7 +24,7 @@ export function needsCall(patientId) {
 
 export function addCall(patientId, appointmentId, message) {
   run('INSERT INTO call_list (patient_id, appointment_id, message, created_at) VALUES (?,?,?,?)', patientId, appointmentId, message, nowISO());
-  emit('calls');
+  emit('calls', {}, { staff: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', patientId)?.clinic_id });
 }
 
 export function staffAlert(type, level, message, data = {}, doctorId, clinicId) {

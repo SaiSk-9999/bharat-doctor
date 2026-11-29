@@ -47,7 +47,7 @@ export function saveClinic({ name, address, logo, languages, defaultLang }, acto
     clinicId, String(name).trim(), address || null, logo === undefined ? before.logo || null : logo || null,
     JSON.stringify(languages?.length ? languages : ['te-IN', 'hi-IN', 'kn-IN', 'en-IN']), defaultLang || 'te-IN');
   audit(actor, 'clinic.update', 'clinic', clinicId, { name: before.name, address: before.address }, { name, address });
-  emit('setup');
+  emit('setup', {}, { staff: true, clinicId });
   return clinicPublic(clinicId);
 }
 
@@ -102,7 +102,7 @@ export function saveDoctor(input, actor, clinicId = 1) {
     run('DELETE FROM sessions WHERE doctor_id = ?', id);
     for (const s of sessions) run('INSERT INTO sessions (doctor_id, weekday, start, end) VALUES (?,?,?,?)', id, s.weekday, s.start, s.end);
     audit(actor, before ? 'doctor.update' : 'doctor.create', 'doctor', id, before, { ...input, sessions });
-    emit('setup');
+    emit('setup', {}, { staff: true, clinicId });
     // Never cancel silently: list upcoming bookings that no longer fit the new timings, for the desk to handle.
     const affected = before ? affectedBookings(id) : [];
     if (affected.length) audit(actor, 'doctor.schedule_conflicts', 'doctor', id, null, { count: affected.length, ids: affected.map((a) => a.id) });

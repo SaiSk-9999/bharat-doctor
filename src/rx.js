@@ -258,7 +258,7 @@ export function approve(rxId, staff) {
     return { rx: shape(one('SELECT * FROM prescriptions WHERE id = ?', rxId)), appt, already: false };
   });
   if (!res.already) {
-    emitBoth('rx', { appointmentId: res.appt.id }, [res.appt.patient_id]);
+    emitBoth('rx', { appointmentId: res.appt.id }, [res.appt.patient_id], res.appt.clinic_id);
     prepareVoice(rxId);
   }
   return res.rx;
@@ -371,7 +371,7 @@ export async function makeVoiceNote(rxId) {
     run("UPDATE prescriptions SET voice_status = 'failed' WHERE id = ?", rxId);
     console.warn('[rx] voice note failed:', err.message);
   }
-  emitBoth('rx', { rxId }, [rx.patient_id]);
+  emitBoth('rx', { rxId }, [rx.patient_id], getAppointment(rx.appointment_id)?.clinic_id);
 }
 
 export function recordPlay(rxId, where) {

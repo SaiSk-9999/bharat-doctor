@@ -146,7 +146,7 @@ export function book({ doctorId, patientId, source, date, time, redFlag = null, 
     notify(patientId, 'booked', 'n_booked', {
       token, doctor: doc.name, when: whenSpoken(slot.date, slot.time, p?.lang || 'en-IN', today, addDaysISO(today, 1)),
     }, { data: { appointmentId: id } });
-    emitBoth('appointments', { doctorId: dId, date: slot.date }, [patientId]);
+    emitBoth('appointments', { doctorId: dId, date: slot.date }, [patientId], doc.clinic_id);
     return getAppointment(id);
   });
 }
@@ -248,7 +248,7 @@ export function blockRange({ doctorId, date, start, end, reason }, actor) {
       staffAlert('urgent_in_block', 'critical', `${urgentKept.length} urgent patient${urgentKept.length > 1 ? 's are' : ' is'} inside the blocked time and were NOT moved. Please arrange care.`,
         { blockId, ids: urgentKept.map((u) => u.id) }, doctorId, doc.clinic_id);
     }
-    emitBoth('appointments', { doctorId, date }, moved.map((m) => m.patientId));
+    emitBoth('appointments', { doctorId, date }, moved.map((m) => m.patientId), doc.clinic_id);
     return { blockId, moved, urgentKept: urgentKept.map((u) => ({ id: u.id, patient: u.patient, time: u.time })) };
   });
 }
@@ -258,7 +258,7 @@ export function unblock(blockId, actor) {
   if (!b) throw new AppError('not_found', 'Block not found.', 404);
   run('UPDATE blocks SET removed_at = ? WHERE id = ?', nowISO(), blockId);
   audit(actor, 'block.remove', 'block', blockId, b, null);
-  emit('appointments', { doctorId: b.doctor_id, date: b.date });
+  emit('appointments', { doctorId: b.doctor_id, date: b.date }, { staff: true, clinicId: doctorRow(b.doctor_id)?.clinic_id });
   return b;
 }
 
@@ -274,7 +274,7 @@ export function cancel(id, reason, actor) {
     }, { data: { appointmentId: id } });
     if (needsCall(a.patient_id)) addCall(a.patient_id, id, `Appointment cancelled: ${a.doctor}, ${label12(a.time)} on ${dayLabel(a.date)}. Reason: ${reason}.`);
     audit(actor, 'appointment.cancel', 'appointment', id, { status: a.status }, { status: 'cancelled', reason });
-    emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+    emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
     return getAppointment(id);
   });
 }
@@ -303,7 +303,7 @@ export function reschedule(id, { date, time, doctorId }, actor, { byPatient = fa
       }, { data: { appointmentId: id } });
     }
     audit(actor, 'appointment.reschedule', 'appointment', id, { doctorId: a.doctor_id, date: a.date, time: a.time }, { doctorId: dId, date, time });
-    emitBoth('appointments', { doctorId: dId, date }, [a.patient_id]);
+    emitBoth('appointments', { doctorId: dId, date }, [a.patient_id], a.clinic_id);
     return getAppointment(id);
   });
 }
@@ -316,7 +316,7 @@ export function markUrgent(id, flag, actor) {
   run('UPDATE appointments SET red_flag = ?, checked_in_at = COALESCE(checked_in_at, ?) WHERE id = ?', String(flag || 'urgent').slice(0, 60), nowISO(), id);
   audit(actor, 'appointment.urgent', 'appointment', id, { red_flag: null }, { red_flag: flag });
   staffAlert('urgent', 'critical', `URGENT: token ${a.token_no}, ${a.patient} (${flag}). Marked by ${actor?.name || 'staff'}.`, { appointmentId: id, flag }, a.doctor_id, a.clinic_id);
-  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
   return getAppointment(id);
 }
 
@@ -329,7 +329,7 @@ export function flagTodayUrgent(patientId, flag, actorName) {
   const appt = getAppointment(a.id);
   run('UPDATE appointments SET red_flag = ? WHERE id = ?', String(flag || 'urgent').slice(0, 60), a.id);
   audit({ name: actorName, role: 'patient' }, 'appointment.urgent', 'appointment', a.id, { red_flag: null }, { red_flag: flag, via: 'patient app' });
-  emitBoth('appointments', { doctorId: appt.doctor_id, date: appt.date }, [patientId]);
+  emitBoth('appointments', { doctorId: appt.doctor_id, date: appt.date }, [patientId], appt.clinic_id);
   return getAppointment(a.id);
 }
 
@@ -340,7 +340,7 @@ export function clearUrgent(id, actor) {
   if (!a.red_flag) return a;
   run('UPDATE appointments SET red_flag = NULL WHERE id = ?', id);
   audit(actor, 'appointment.urgent_cleared', 'appointment', id, { red_flag: a.red_flag }, { red_flag: null });
-  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
   return getAppointment(id);
 }
 
@@ -353,7 +353,7 @@ export function checkIn(id, actor) {
   if (a.checked_in_at) return { ...a, already: true };
   run('UPDATE appointments SET checked_in_at = ? WHERE id = ?', nowISO(), id);
   audit(actor, 'appointment.checkin', 'appointment', id, { checked_in: false }, { checked_in: true });
-  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
   checkTurnNear(a.doctor_id);
   return getAppointment(id);
 }
@@ -361,7 +361,7 @@ export function checkIn(id, actor) {
 export function confirmMove(id, patientId) {
   run('UPDATE appointments SET needs_confirmation = 0 WHERE id = ? AND patient_id = ?', id, patientId);
   run("UPDATE notices SET resolved_at = ? WHERE patient_id = ? AND type = 'moved' AND resolved_at IS NULL AND json_extract(data, '$.appointmentId') = ?", nowISO(), patientId, id);
-  emitBoth('appointments', {}, [patientId]);
+  emitBoth('appointments', {}, [patientId], one('SELECT clinic_id FROM patients WHERE id = ?', patientId)?.clinic_id);
 }
 
 export function setStatus(id, status, actor) {
@@ -376,7 +376,7 @@ export function setStatus(id, status, actor) {
   if (['vitals', 'waiting'].includes(status) && !a.checked_in_at) sets.push(`checked_in_at = '${nowISO()}'`);
   run(`UPDATE appointments SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
   audit(actor, 'appointment.status', 'appointment', id, { status: a.status }, { status });
-  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
+  emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id], a.clinic_id);
   checkTurnNear(a.doctor_id);
   return getAppointment(id);
 }
@@ -406,7 +406,7 @@ export function setDoctorStatus(doctorId, status, delayMin, actor) {
       notify(w.patient_id, 'delay', 'n_delay', { doctor: doc.name, min: delayOf(after) }, { data: { appointmentId: w.id }, dedupe: `delay:${w.id}:${after.updated_at}` });
     }
   }
-  emitBoth('doctorStatus', { doctorId }, waiting.map((w) => w.patient_id));
+  emitBoth('doctorStatus', { doctorId }, waiting.map((w) => w.patient_id), doctorRow(doctorId)?.clinic_id);
   return { ...after, waitingCount: status === 'done_for_today' ? waiting.length : 0 };
 }
 

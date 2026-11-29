@@ -84,7 +84,7 @@ export function addVitals(patientId, appointmentId, v, source, actor) {
   const r = run('INSERT INTO vitals (patient_id, appointment_id, bp_sys, bp_dia, sugar, weight, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
     patientId, appointmentId, vals.bp_sys, vals.bp_dia, vals.sugar, vals.weight, source, actor?.name || source, nowISO());
   audit(actor, 'vitals.add', 'vitals', Number(r.lastInsertRowid), null, vals);
-  emit('appointments', {});
+  emit('appointments', {}, { staff: true, clinicId });
   return { ...vals, warnings: vitalWarnings(vals) };
 }
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));

@@ -360,7 +360,7 @@ r.post('/calls/:id/done', deskOrOwner, wrap((req, res) => {
     nowISO(), req.staff.id, Number(req.params.id), req.staff.clinic_id);
   if (!result.changes) throw new S.AppError('not_found', 'Call not found.', 404);
   audit(req.staff, 'call.done', 'call', Number(req.params.id));
-  emit('calls');
+  emit('calls', {}, { staff: true, clinicId: req.staff.clinic_id });
   res.json({ ok: true });
 }));
 r.get('/alerts', staffAny, (req, res) => {
@@ -520,7 +520,7 @@ r.post('/demo/reset', ownerOnly, wrap((req, res) => {
   if (req.staff.clinic_id !== 1 || one('SELECT COUNT(*) AS n FROM clinic').n !== 1) throw new S.AppError('disabled', 'Demo reset is not available on a multi-clinic server.', 403);
   if (otpStatus(req.staff.clinic_id).realData) throw new S.AppError('real_data', 'This clinic holds real patient data, so demo reset is not allowed.', 403);
   seed();
-  emit('reset');
+  emit('reset', {}, { staff: true, clinicId: req.staff.clinic_id });
   res.json({ ok: true });
 }));
 

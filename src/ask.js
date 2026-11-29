@@ -143,9 +143,9 @@ export async function ask(patientId, text) {
 
 // A patient-reported update: original words, source and time, for the doctor at the next visit.
 function record(patientId, kind, text, lang, flag = null) {
-  const p = one('SELECT name FROM patients WHERE id = ?', patientId);
+  const p = one('SELECT name, clinic_id FROM patients WHERE id = ?', patientId);
   run('INSERT INTO patient_updates (patient_id, kind, text, lang, red_flag, created_by, created_at) VALUES (?,?,?,?,?,?,?)', patientId, kind, text, lang, flag, `${p.name} (patient app)`, nowISO());
-  emit('updates', { patientId });
+  emit('updates', { patientId }, { staff: true, clinicId: p.clinic_id });
 }
 
 export const patientUpdates = (patientId, since = null) =>
