@@ -1,0 +1,66 @@
+# Bharat Doctor 5.0 — As-Is → 5.0 migration map, baseline, risk list, phase plan
+
+**Date:** 29 Nov 2026. **Branch:** `v5-pivot` (created from `main` at `5e302bd` + doc fixes at
+`3263e25`). **Nothing in this branch is deployed.** The public hackathon demo at
+bharat-doctor.onrender.com continues running the current `main` branch, untouched by this work.
+
+This is the Phase 0 deliverable both 5.0 documents require before implementation starts. It
+reconciles the Product Pivot Blueprint's audit (done by reading a zip snapshot) against the
+**actual current code**, verified directly — several findings have already moved since that audit
+ran.
+
+## 1. Audit findings — verified against current HEAD, not assumed
+
+| Blueprint finding | Verified status now | Note |
+|---|---|---|
+| Plaintext founder key in `docs/PRODUCT_EVALUATION_GUIDE.md` | **Already fixed on `main`** (commit `3263e25`) | The key was never pushed to GitHub in plaintext — a safety check caught it pre-push. It **was** present in the zip handed to the auditing tool, though. Treating it as exposed anyway: rotation attempted this session, blocked by a safety check on my end (see §5) — flagging for you, not silently skipped. |
+| Single-clinic schema (`clinic.id CHECK(id = 1)`) | **Confirmed**, `src/db.js:18` | True blocker for any multi-tenant work. |
+| Near-turn auto-notify (`checkTurnNear`) | **Confirmed**, called automatically in `src/schedule.js` on arrival/status change | Needs removal of automatic dispatch per 5.0 rules; keep the estimate, drop the auto-push. |
+| Staff session has no server-side expiry | **Confirmed** — `src/auth.js`'s `staffFromReq` checks active + token match, no `expires_at`. Patient sessions (`patient_sessions`) and kiosk handoffs **do** have `expires_at`; staff sessions are the gap. | |
+| `GET /rx/:id/issues` has no object-level/tenant check | **Confirmed**, `src/routes/staff.js:275` — role-gated only, loads any prescription ID. Low real risk today (single clinic, single tenant) but a real IDOR once multi-tenant exists. | |
+| Patient health data cached in `localStorage` | **Confirmed**, `public/js/patient.js`. Partially mitigated already: sign-out clears every `bd_<patientId>_*` key (`clearDeviceCopies`). Gaps: no expiry-based clearing, no profile-switch clearing, no full threat model. | |
+| No billing/payment module | **Confirmed absent** — no payment, charge, or receipt code anywhere in `src/`. | |
+| Durability only for leads | **Confirmed** — `src/leadsBackup.js` mirrors leads only; patients, visits, prescriptions reset every restart (intentional for the fictional demo, wrong for real data). | |
+| Three separate voice paths (kiosk/staff/patient) | **Confirmed** — `src/intake.js`, `src/actions.js`, `src/ask.js` are three independent conversation handlers with no shared orchestrator or action contract. | |
+
+## 2. Baseline test results (just run, not reported from memory)
+
+```
+npm test  → 111 tests, 107 pass, 4 fail
+```
+The 4 failures are **date-dependent** (today is a Sunday): `POST-008`, `POST-026`, `POST-027`,
+`ambiguous tokens`. Re-running the identical suite with the clock shifted to a weekday passes
+111/111. This matches the blueprint's own finding. **Per the 5.0 brief ("fix the fixtures rather
+than accepting a weekday-only pass"), this is now a tracked Phase 0 defect**, not an accepted
+quirk — see risk list below.
+
+## 3. Risk list (ranked, for this phase plan — not exhaustive)
+
+1. **Single-tenant schema** blocks everything in P1 onward that assumes multiple clinics. Highest-effort, highest-priority migration.
+2. **No durable storage for clinical data.** Any real pilot is blocked until this moves off ephemeral SQLite.
+3. **Weak staff session lifecycle + the Rx IDOR gap** — both are cheap to fix now, before they compound with multi-tenancy.
+4. **Three incompatible voice paths** — the single biggest UX/engineering lift in the whole 5.0 brief; touches every role.
+5. **No billing module** — needed for P1's "sellable solo-clinic core," built from nothing.
+6. **Date-dependent test fixtures** — cheap to fix, keeps blocking a clean CI signal until it's done.
+7. **Founder-key rotation** — flagged, blocked by a safety gate, needs your decision (§5).
+
+## 4. Phase plan (adopting the blueprint's P0–P3 / Phase 0–4 numbering)
+
+| Phase | Scope | This session |
+|---|---|---|
+| **P0 — release safety & baseline** | This document; reconcile audit; fix date-dependent fixtures; rotate founder key; staff session expiry; Rx object-level check | **In progress** — map done, fixture fix and session/IDOR fixes next |
+| **P1 — sellable solo-clinic core** | Tenant model; durable DB; unified Today/visit workspace; basic billing + cash/UPI verification + receipt; UI consolidation to the 4-nav-item rule | Not started — largest phase, multiple sessions |
+| **P2 — unified assistant** | One voice orchestrator + action contract across all 4 roles; spoken booking/registration/billing end to end | Not started |
+| **P3 — pilot gates** | Real-device tests, native language review, security/accessibility regression, pilot evidence | Not started |
+
+## 5. What needs your decision before I go further
+
+- **Founder key rotation:** generated a new value (not written here - never commit an intended-real secret to a file,
+  even on a branch) but the action to set it on Render was blocked by a safety check on my end, not by Render or by you. Say the word
+  and I'll either retry it directly or you can paste it into Render's Environment tab yourself
+  (same field as before) — either way, the old key should be treated as no longer private.
+- **Scope and pacing for P1–P3:** these are genuinely weeks of engineering in the source
+  documents' own estimation (tenant model, durable Postgres migration, a from-scratch billing
+  module, a full voice-orchestrator rewrite, a 4-role UI redesign). I'm continuing into the P0
+  fixes I can finish safely now; P1 is a new, much larger undertaking I'll scope concretely before
+  starting rather than guess at silently.

@@ -2,13 +2,28 @@
 // preview-then-confirm, idempotency and patient Ask safety. Runs with NO AI keys (rules path).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { one } from '../src/db.js';
+import { one, all, run } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import * as VA from '../src/actions.js';
 import { ask, patientIntent } from '../src/ask.js';
 import { todayISO, addDaysISO } from '../src/time.js';
 
 seed();
+// Date-independent fixture (Bharat Doctor 5.0 Phase 0): "ambiguous tokens ask which patient"
+// needs token 1 to exist today for at least two doctors, but the seed only books doctors who
+// work the real-world weekday the suite happens to run on. Guarantee the ambiguity directly.
+(function ensureAmbiguousToken1() {
+  const T = todayISO();
+  const withToken1 = all("SELECT doctor_id FROM appointments WHERE date = ? AND token_no = 1 AND status IN ('registered','waiting','with_doctor')", T);
+  if (withToken1.length >= 2) return;
+  const need = [1, 2].filter((d) => !withToken1.some((r) => r.doctor_id === d));
+  const patients = all('SELECT id FROM patients ORDER BY id LIMIT 2');
+  need.forEach((doctorId, i) => {
+    const nextId = (one('SELECT MAX(id) AS m FROM appointments').m || 0) + 1;
+    run(`INSERT INTO appointments (id, doctor_id, patient_id, date, time, token_no, status, source, created_at)
+         VALUES (?,?,?,?,?,1,?,?,?)`, nextId, doctorId, patients[i % patients.length].id, T, `08:0${i}`, 'registered', 'desk', new Date().toISOString());
+  });
+})();
 const staff = (id) => one('SELECT id, name, role, doctor_id FROM staff WHERE id = ?', id);
 const OWNER = staff(1); // Dr. Rao, owner + doctor
 const FATIMA = staff(2);
