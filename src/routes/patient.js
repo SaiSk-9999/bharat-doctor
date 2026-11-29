@@ -30,6 +30,13 @@ import { tx } from '../db.js';
 const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const sel = A.requireSelectedPatient;
+// The evaluator can use the real patient app, but never uploads private reports into a disposable demo.
+r.use((req,res,next) => {
+  const s = A.patientSession(req);
+  if (s && A.isExperienceGuest(s.phone) && req.method === 'POST' && req.path.startsWith('/uploads'))
+    return res.status(403).json({error:'This is a fictional experience. Do not upload real medical information.'});
+  next();
+});
 
 // Create a new temporary fictional identity, never impersonate existing patients.
 r.get('/demo/status', (req,res) => res.json({ enabled: A.demoGuestAllowed(A.clinicIdFromReq(req)) }));
@@ -55,7 +62,12 @@ r.post('/demo', wrap((req,res) => {
 }));
 
 r.post('/handoff', wrap((req, res) => {
-  const out = A.redeemHandoff(res, String(req.body.token || ''));
+  const token=String(req.body.token||'');
+  const h=one('SELECT p.phone FROM handoffs h JOIN patients p ON p.id=h.patient_id WHERE h.token=?',token);
+  const current=A.patientSession(req);
+  if (A.isExperienceGuest(h?.phone) && current && !A.isDemoGuest(current.phone))
+    throw new S.AppError('signed_in','Sign out of your real patient account before opening a fictional experience.',409);
+  const out = A.redeemHandoff(res, token);
   emit('handoff', {}, { kiosk: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', out.patientId)?.clinic_id });
   res.json(out);
 }));
@@ -81,6 +93,7 @@ r.get('/me', A.requirePatient, (req, res) => {
     clinic: clinicPublic(s.clinic_id),
     phoneLast4: A.isDemoGuest(s.phone) ? null : s.phone.slice(-4),
     demoGuest: A.isDemoGuest(s.phone),
+    experienceGuest: A.isExperienceGuest(s.phone),
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
     needsPin: !!phone?.pin_plain_once,

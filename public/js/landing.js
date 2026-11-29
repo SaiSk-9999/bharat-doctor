@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const startedAt = Date.now();
 
 
-let patientDemo = false;
+let patientDemo = false, guideDemo = false;
 const previews = [
   {role:'patient', label:'Patient', title:'One conversation. One appointment.', command:'Book my next visit.', ico:'calendar', result:'Token A-07', caption:'Today · 5:30 PM', badge:'Confirmed', note:'The patient receives an appointment and queue status.', link:'/app', action:'Open patient app'},
   {role:'desk', label:'Front desk', title:'A calmer front desk.', command:'Show me the next patient.', ico:'users', result:'Token A-07 · Demo visitor', caption:'Registered → waiting', badge:'Queue updated', note:'The desk sees the same visit and can coordinate it.', link:'/staff', action:'Open staff workspace'},
@@ -24,9 +24,9 @@ function displayPreview(i) {
     <div class="explorer-result"><span class="explorer-result-icon">${icon(p.ico)}</span><div><small>Example workspace</small><strong>${p.result}</strong><span>${p.caption}</span></div><span class="explorer-badge">${p.badge}</span></div><p class="explorer-note">${p.note}</p>`;
   document.querySelectorAll('.explorer-progress i').forEach((bar,n)=>bar.classList.toggle('on',n<=i));
   const link=$('explorer-open');
-  link.href=p.role==='patient'&&patientDemo?'/app#/demo':p.link;
-  link.target='_blank';link.rel='noopener';
-  link.innerHTML=(p.role==='patient'&&patientDemo?'Try as patient':p.action)+' '+icon('arrowR');
+  link.href=guideDemo?'/experience':'/staff';
+  link.removeAttribute('target');
+  link.innerHTML=(guideDemo?'Experience this visit':'Open clinic workspace')+' '+icon('arrowR');
 }
 function stopJourney() {
   clearInterval(timer);timer=null;playing=false;
@@ -48,7 +48,10 @@ Promise.all([fetch('/api/status').then(r=>r.json()),fetch('/api/patient/demo/sta
   } else {
     $('demo-section').hidden = false;
   }
-  patientDemo=!!d.enabled;
+  patientDemo=!!d.enabled;guideDemo=!!s.demo;
+  if(s.demo){$('journey-invite').hidden=false;}
+  else {document.querySelectorAll('[data-experience-link]').forEach(a=>a.hidden=true); $('explorer-open').href='/staff';}
+
   if(patientDemo) $('patient-demo-link').href='/app#/demo';
   else { $('patient-demo-link').textContent='Open patient sign-in'; document.querySelector('.demo-patient-role .demo-role-label').hidden=true; }
   displayPreview(selected);
@@ -103,3 +106,21 @@ form.addEventListener('submit', async (e) => {
     $('reg-err').textContent = 'You seem to be offline. Please check your connection and try again.'; $('reg-err').hidden = false;
   } finally { btn.disabled = false; btn.classList.remove('loading'); }
 });
+
+// Illustrative transformations: no pretend writes, timings or savings.
+const transformations={
+ patient:['▤','A paper register and an uncertain queue','Repeat your details, collect a token and wait for your name.','One conversation. One digital token.','Your appointment appears in the clinic and on your phone.','Registration is connected'],
+ delay:['◷','Doctor late. Everyone needs an update.','Review the calendar, find new times and work through every affected patient.','One command. A proposed new schedule.','Review real available slots, confirm the changes and see the patient’s updated appointment.','Calendar and patient stay in sync'],
+ doctor:['✎','Notes, paper prescriptions and re-entry','Listen, examine, then spend attention documenting the visit.','Speak the instruction. Review the draft.','The assigned clinician edits and approves before anything reaches the patient.','The clinician stays in control'],
+ owner:['▥','Registers and payment totals in separate places','Manually compare clinic visits and collections when the day ends.','Ask for the clinic’s actual report.','See completed consultations, pending bills and verified collections together.','Operations and billing connect']
+};
+document.querySelectorAll('[data-transform]').forEach(b=>b.addEventListener('click',()=>{
+ const x=transformations[b.dataset.transform];if(!x)return;
+ document.querySelectorAll('[data-transform]').forEach(t=>t.setAttribute('aria-pressed',String(t===b)));
+ ['before-icon','before-title','before-desc','after-title','after-desc','after-value'].forEach((id,i)=>$(id).textContent=x[i]);
+}));
+const card=$('invite-card'), toggle=$('invite-toggle');
+function invite(open){card.hidden=!open;toggle.setAttribute('aria-expanded',String(open));}
+toggle.addEventListener('click',()=>invite(card.hidden));
+for(const id of ['invite-close','invite-later','invite-explore']) $(id).addEventListener('click',()=>invite(false));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!card.hidden){invite(false);toggle.focus();}});

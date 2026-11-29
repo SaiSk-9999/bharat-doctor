@@ -337,6 +337,10 @@ export function voiceState(rxId) {
 export function prepareVoice(rxId, { force = false } = {}) {
   const st = voiceState(rxId);
   if (!st || st.status === 'ready' || !keys.sarvam) return st;
+  if (process.env.EXPERIENCE_LIVE_VOICE !== '1' && one('SELECT 1 FROM prescriptions r JOIN patients p ON p.id=r.patient_id JOIN experience_sessions e ON e.clinic_id=p.clinic_id WHERE r.id=?',rxId)) {
+    run("UPDATE prescriptions SET voice_status='unavailable' WHERE id=?",rxId);
+    return {...st,status:'unavailable',providerConfigured:false};
+  }
   if (inFlight.has(rxId)) return { ...st, status: 'preparing' };
   if (!force && st.status === 'failed' && Date.now() - (lastTry.get(rxId) || 0) < 15000) return st;
   lastTry.set(rxId, Date.now());

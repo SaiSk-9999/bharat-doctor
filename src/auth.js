@@ -11,7 +11,11 @@ const PATIENT_LOCK_MS = 15 * 60 * 1000;
 const MAX_TRIES = 5;
 const STAFF_SESSION_MS = 12 * 3600 * 1000;
 const PATIENT_SESSION_MS = 90 * 24 * 3600 * 1000;
-export const isDemoGuest = (phone) => String(phone || '').startsWith('demo-guest:');
+export const isExperienceGuest = (phone) => String(phone || '').startsWith('experience-guest:');
+export const isDemoGuest = (phone) => String(phone || '').startsWith('demo-guest:') || isExperienceGuest(phone);
+export const isExperienceClinic = (clinicId) => !!one('SELECT 1 FROM experience_sessions WHERE clinic_id = ?', clinicId);
+export const experienceClinicActive = (clinicId) => config.demoMode && !!one('SELECT 1 FROM experience_sessions e JOIN clinic c ON c.id=e.clinic_id WHERE e.clinic_id=? AND e.expires_at>? AND c.real_data=0', clinicId, Date.now());
+const guestAllowed = (phone, clinicId) => isExperienceGuest(phone) ? experienceClinicActive(clinicId) : demoGuestAllowed(clinicId);
 export const demoGuestAllowed = (clinicId) => config.demoMode && Number(clinicId) === 1 && !!one("SELECT 1 FROM clinic WHERE id = ? AND name = 'Rao Family Clinic' AND real_data = 0", clinicId);
 const HANDOFF_MS = 10 * 60 * 1000;
 
@@ -49,7 +53,10 @@ export const clearCookie = (res, name) => setCookie(res, name, '', 0);
 // set (see server.js). Routing/discovery only - which clinic's names and sign-in list to show -
 // never an authorization decision; every real permission check below uses a signed-in session's
 // own clinic_id instead, never this.
-export const clinicIdFromReq = (req) => Number(readCookie(req, 'bd_clinic')) || 1;
+export const clinicIdFromReq = (req) => {
+  const id = Number(readCookie(req, 'bd_clinic')) || 1;
+  return isExperienceClinic(id) ? 1 : id; // no anonymous discovery or PIN/OTP login to private demo tenants
+};
 
 // ---------- staff ----------
 export const staffList = (clinicId = 1) => all('SELECT id, name, role, doctor_id FROM staff WHERE active = 1 AND clinic_id = ? ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'doctor\' THEN 1 ELSE 2 END, id', clinicId);
@@ -207,8 +214,8 @@ export function resetPhonePin(phone, actor) {
 
 export function startPatientSession(res, phone, patientId = null, clinicId = 1) {
   if (!one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ? AND (? IS NULL OR id = ?)', phone, clinicId, patientId, patientId)) throw new AppError('not_found', 'Patient not found.', 404);
-  if (isDemoGuest(phone) && !demoGuestAllowed(clinicId)) throw new AppError('not_found', 'Demo unavailable.', 404);
-  const ttl = isDemoGuest(phone) ? 8 * 3600_000 : PATIENT_SESSION_MS;
+  if (isDemoGuest(phone) && !guestAllowed(phone, clinicId)) throw new AppError('not_found', 'Demo unavailable.', 404);
+  const ttl = isExperienceGuest(phone) ? Math.max(0, one('SELECT expires_at FROM experience_sessions WHERE clinic_id=?',clinicId).expires_at-Date.now()) : isDemoGuest(phone) ? 8 * 3600_000 : PATIENT_SESSION_MS;
   const t = token();
   run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at, clinic_id) VALUES (?,?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + ttl, clinicId);
   run('UPDATE phones SET first_login_at = COALESCE(first_login_at, ?) WHERE phone = ? AND clinic_id = ?', nowISO(), phone, clinicId);
@@ -242,7 +249,7 @@ export function patientSession(req) {
   const t = readCookie(req, 'bd_patient');
   if (!t) return null;
   const s = one('SELECT * FROM patient_sessions WHERE token = ? AND expires_at > ?', t, Date.now());
-  if (!s || (isDemoGuest(s.phone) && !demoGuestAllowed(s.clinic_id))) return null;
+  if (!s || (isDemoGuest(s.phone) && !guestAllowed(s.phone,s.clinic_id))) return null;
   return { ...s, patientIds: all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id).map((p) => p.id) };
 }
 
@@ -289,7 +296,7 @@ export function redeemHandoff(res, t) {
   run('UPDATE handoffs SET used_at = ? WHERE token = ?', Date.now(), t);
   const p = one('SELECT phone, clinic_id FROM patients WHERE id = ?', h.patient_id);
   const phone = one('SELECT * FROM phones WHERE phone = ? AND clinic_id = ?', p.phone, p.clinic_id);
-  const needsPin = !phone.first_login_at || !!phone.pin_plain_once;
+  const needsPin = !isDemoGuest(p.phone) && (!phone.first_login_at || !!phone.pin_plain_once);
   startPatientSession(res, p.phone, h.patient_id, p.clinic_id);
   return { patientId: h.patient_id, appointmentId: h.appointment_id, needsPin };
 }

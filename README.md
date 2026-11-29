@@ -66,3 +66,6 @@ No values are needed for the default startup. See [.env.example](.env.example) f
 ## Limitations
 
 This is a hackathon candidate for fictional data. The clinical runtime is SQLite. PostgreSQL rehearsal and protected report storage do not switch the application’s clinical runtime. Production caregiver delegation, real OTP operations, device installation and clinical and language review remain open. The no-key release checks exercise typed input and readable instructions. This candidate’s external speech service was not verified with real provider credentials.
+
+### Guided evaluator experience (5.0)
+Open `/experience` to follow one isolated fictional OPD visit across patient, front desk, clinician, owner and continued care. The homepage “Experience Bharat Doctor” and floating assistant open the journey. Real domain records, explicit confirmations and verified outcomes are used throughout. The guided intent set supports English example commands and text without API keys; browser voice is optional. See [guided review instructions, limitations and security boundaries](docs/EXPERIENCE_MODE.md).

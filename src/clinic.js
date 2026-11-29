@@ -22,7 +22,7 @@ function makeSlug(name) {
   while (one('SELECT 1 FROM clinic WHERE slug = ?', slug)) slug = `${base}-${++n}`;
   return slug;
 }
-export const clinicBySlug = (slug) => (slug ? one('SELECT id FROM clinic WHERE slug = ?', String(slug).toLowerCase()) ?? null : null);
+export const clinicBySlug = (slug) => (slug ? one('SELECT id FROM clinic WHERE slug = ? AND id NOT IN (SELECT clinic_id FROM experience_sessions)', String(slug).toLowerCase()) ?? null : null);
 
 // Founder-only: creates a new clinic tenant. Nothing else in this file can call this - saveClinic
 // below only ever updates an existing clinic, it never creates one out of thin air.

@@ -252,6 +252,16 @@ db.exec('CREATE INDEX IF NOT EXISTS patients_clinic_phone ON patients(clinic_id,
 // constraint directly, so the column and its uniqueness are added as two separate statements.
 if (!hasCol('clinic', 'slug')) db.exec('ALTER TABLE clinic ADD COLUMN slug TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS clinic_slug ON clinic(slug)');
+// Disposable evaluator workspaces, separate from the shared demo and all real clinics.
+db.exec(`CREATE TABLE IF NOT EXISTS experience_sessions (
+  token_hash TEXT PRIMARY KEY, clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinic(id),
+  doctor_id INTEGER NOT NULL, desk_id INTEGER NOT NULL, clinician_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
+  patient_id INTEGER, appointment_id INTEGER, revisit_id INTEGER, scenario_date TEXT NOT NULL,
+  slot_time TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'patient', pending TEXT,
+  delay_result TEXT, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, ip_hash TEXT NOT NULL,
+  turns INTEGER NOT NULL DEFAULT 0
+)`);
+
 // Backfill: any clinic without a slug yet (created before the column existed, or just seeded -
 // seed() runs after this module loads) gets one derived from its name, so every clinic has a
 // working /clinic/:slug link, not just newly created ones. Called again after seed() in server.js.
@@ -325,7 +335,7 @@ export function wipe() {
   }
   for (const t of ['consult_sessions', 'events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
     'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
-    'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
+    'kiosk_devices', 'staff_sessions', 'experience_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
     run(`DELETE FROM ${t}`);
   }
   for (const dir of ['uploads', 'audio']) {

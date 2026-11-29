@@ -179,7 +179,42 @@ export function getAppointment(id, clinicId = null) {
 }
 
 // ---------- Blocking + automatic rescheduling (US-2.2, US-2.3) ----------
-export function blockRange({ doctorId, date, start, end, reason }, actor) {
+export function previewBlock({ doctorId, date, start, end }, actor) {
+  const doc = doctorRow(doctorId);
+  if (!doc || doc.clinic_id !== (actor?.clinic_id ?? 1)) throw new AppError('no_doctor', 'Doctor not found.', 404);
+  if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start >= end) throw new AppError('bad_range', 'The end time must be after the start time.');
+  const affected = all(
+    `SELECT a.*, p.name AS patient, p.lang FROM appointments a JOIN patients p ON p.id = a.patient_id
+     WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND a.doctor_id = ? AND a.date = ? AND a.time >= ? AND a.time < ? AND a.status IN (${MOVABLE.map(() => '?').join(',')})
+     ORDER BY a.time, a.token_no`, doc.clinic_id, doctorId, date, start, end, ...MOVABLE);
+  const urgentKept = affected.filter((a) => a.red_flag);
+  const toMove = affected.filter((a) => !a.red_flag);
+
+  // Free slots after the block on the same day (not in the past), in order.
+  const today = todayISO();
+  const now = nowMinutes();
+  const sameDay = daySlots(doctorId, date).slots
+    .filter((s) => s.state === 'free' && s.time >= end && (date !== today || toMinutes(s.time) >= now))
+    .map((s) => ({ date, time: s.time }));
+  const nextDays = [];
+  const needed = Math.max(0, toMove.length - sameDay.length);
+  const lastDay = addDaysISO(today, HORIZON_DAYS);
+  for (let i = 1; i <= HORIZON_DAYS && nextDays.length < needed; i++) {
+    const d = addDaysISO(date, i);
+    if (d > lastDay) break;
+    for (const s of daySlots(doctorId, d).slots) {
+      if (s.state === 'free') nextDays.push({ date: d, time: s.time });
+      if (nextDays.length >= needed) break;
+    }
+  }
+  const targets = [...sameDay, ...nextDays];
+  if (targets.length < toMove.length) {
+    throw new AppError('no_room', `Not enough free slots in the next ${HORIZON_DAYS} days to move ${toMove.length} patients. Nothing was changed.`, 409);
+  }
+
+  return { reviewed: affected.length, moves: toMove.map((a,i)=>({ id:a.id, patient:a.patient, from:{date:a.date,time:a.time}, to:targets[i], nextDay:targets[i].date!==a.date, call:needsCall(a.patient_id) })), urgentKept:urgentKept.map(a=>({id:a.id,patient:a.patient,time:a.time})) };
+}
+export function blockRange({ doctorId, date, start, end, reason, expected }, actor) {
   if (!REASONS.includes(reason)) throw new AppError('bad_reason', 'Pick a reason.');
   if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start >= end) throw new AppError('bad_range', 'The end time must be after the start time.');
   const doc = doctorRow(doctorId);
@@ -188,35 +223,12 @@ export function blockRange({ doctorId, date, start, end, reason }, actor) {
     const r = run('INSERT INTO blocks (doctor_id, date, start, end, reason, created_by, created_at) VALUES (?,?,?,?,?,?,?)',
       doctorId, date, start, end, reason, actor?.id ?? null, nowISO());
     const blockId = Number(r.lastInsertRowid);
-    const affected = all(
-      `SELECT a.*, p.name AS patient, p.lang FROM appointments a JOIN patients p ON p.id = a.patient_id
-       WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND a.doctor_id = ? AND a.date = ? AND a.time >= ? AND a.time < ? AND a.status IN (${MOVABLE.map(() => '?').join(',')})
-       ORDER BY a.time, a.token_no`, doc.clinic_id, doctorId, date, start, end, ...MOVABLE);
-    const urgentKept = affected.filter((a) => a.red_flag);
-    const toMove = affected.filter((a) => !a.red_flag);
-
-    // Free slots after the block on the same day (not in the past), in order.
+    const plan = previewBlock({doctorId,date,start,end},actor);
+    if (expected && JSON.stringify(plan) !== JSON.stringify(expected)) throw new AppError('schedule_changed','The schedule changed. Preview it again before confirming.',409);
+    const toMove = plan.moves.map(m=>one('SELECT a.*,p.name AS patient,p.lang FROM appointments a JOIN patients p ON p.id=a.patient_id WHERE a.id=? AND a.clinic_id=?',m.id,doc.clinic_id));
+    const targets = plan.moves.map(m=>m.to);
+    const urgentKept = plan.urgentKept;
     const today = todayISO();
-    const now = nowMinutes();
-    const sameDay = daySlots(doctorId, date).slots
-      .filter((s) => s.state === 'free' && s.time >= end && (date !== today || toMinutes(s.time) >= now))
-      .map((s) => ({ date, time: s.time }));
-    const nextDays = [];
-    const needed = Math.max(0, toMove.length - sameDay.length);
-    const lastDay = addDaysISO(today, HORIZON_DAYS);
-    for (let i = 1; i <= HORIZON_DAYS && nextDays.length < needed; i++) {
-      const d = addDaysISO(date, i);
-      if (d > lastDay) break;
-      for (const s of daySlots(doctorId, d).slots) {
-        if (s.state === 'free') nextDays.push({ date: d, time: s.time });
-        if (nextDays.length >= needed) break;
-      }
-    }
-    const targets = [...sameDay, ...nextDays];
-    if (targets.length < toMove.length) {
-      throw new AppError('no_room', `Not enough free slots in the next ${HORIZON_DAYS} days to move ${toMove.length} patients. Nothing was changed.`, 409);
-    }
-
     const moved = toMove.map((a, i) => {
       const to = targets[i];
       const nextDay = to.date !== a.date;
@@ -390,9 +402,8 @@ export function doctorStatus(doctorId, date = todayISO()) {
 }
 export const delayOf = (s) => (s.status === 'running_late' ? s.delay_min : STATUS_DELAY[s.status] || 0);
 
-export function setDoctorStatus(doctorId, status, delayMin, actor) {
+export function setDoctorStatus(doctorId, status, delayMin, actor, date = todayISO()) {
   if (!DOCTOR_STATUSES.includes(status)) throw new AppError('bad_status', 'Unknown doctor status.');
-  const date = todayISO();
   const before = doctorStatus(doctorId, date);
   const delay = status === 'running_late' ? [15, 30, 60].includes(Number(delayMin)) ? Number(delayMin) : 15 : 0;
   run(`INSERT INTO doctor_status (doctor_id, date, status, delay_min, updated_at) VALUES (?,?,?,?,?)

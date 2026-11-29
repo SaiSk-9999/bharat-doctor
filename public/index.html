@@ -109,7 +109,7 @@
       <nav aria-label="Sections">
         <a class="opt" href="#product">Product</a>
         <a class="opt" href="#how">How it works</a>
-        <a href="#demo-section" id="nav-demo">Demo</a>
+        <a href="/experience" id="nav-demo">Experience</a>
         <a class="opt" href="#faq">FAQ</a>
         <a class="opt" href="/app">Patient app</a>
         <a href="/staff">Sign in</a>
@@ -126,8 +126,8 @@
         <p>A voice-first workspace for small clinics. Patients speak in their own language, staff coordinate the visit, doctors approve care, and prescriptions go home with the patient.</p>
         <span class="te">మీ సమస్య ఒక్కసారి చెప్పండి · अपनी बात एक बार बताइए · ನಿಮ್ಮ ಕಥೆ ಒಮ್ಮೆ ಹೇಳಿ</span>
         <div class="actions">
-          <a class="btn primary lg" href="#register">Register your clinic</a>
-          <a class="btn lg" href="#demo-section" id="hero-demo">Explore the live demo</a>
+          <a class="btn primary lg" href="/experience" id="hero-demo">Experience Bharat Doctor <span data-i="arrowR"></span></a>
+          <a class="btn lg" href="#register">Register your clinic</a>
           <a class="btn ghost lg" href="#film" id="hero-film"><span data-i="play"></span>Watch the demo</a>
         </div>
       </div>
@@ -143,7 +143,7 @@
           <div class="explorer-result"><span class="explorer-result-icon" data-i="calendar"></span><div><small>Example booking</small><strong>Token A-07</strong><span>Today · 5:30 PM</span></div><span class="explorer-badge">Confirmed</span></div>
         </div>
         <div class="explorer-progress" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
-        <div class="explorer-controls"><button class="explorer-play" type="button" id="explorer-play"><span data-i="play"></span> Play the journey</button><a id="explorer-open" class="explorer-open" href="/app">Open patient app <span data-i="arrowR"></span></a></div>
+        <div class="explorer-controls"><button class="explorer-play" type="button" id="explorer-play"><span data-i="play"></span> Play the journey</button><a id="explorer-open" class="explorer-open" href="/experience">Start the guided experience <span data-i="arrowR"></span></a></div>
         <div class="hero-language">Illustrative preview · తెలుగు · हिन्दी · ಕನ್ನಡ · English</div>
       </div>
       </section>
@@ -164,6 +164,10 @@
         </div>
       </section>
 
+      <section class="transformation" aria-labelledby="transformation-title">
+        <div class="transform-copy"><span class="kicker">Experience the difference</span><h2 class="h" id="transformation-title">One small clinic.<br>A different kind of day.</h2><p class="lead">Try the before-and-after for each role. Then become the user yourself and see real records change.</p><div class="transform-tabs" role="group" aria-label="Choose the clinic pain point"><button data-transform="patient" aria-pressed="true">Registration</button><button data-transform="delay" aria-pressed="false">Doctor delay</button><button data-transform="doctor" aria-pressed="false">Consultation</button><button data-transform="owner" aria-pressed="false">Day-end</button></div><a class="btn primary lg" href="/experience" data-experience-link>Try it yourself →</a></div>
+        <div class="transform-scenes" aria-live="polite"><div class="transform-before"><span class="scene-label">WITHOUT BHARAT DOCTOR</span><div class="scene-icon" id="before-icon">▤</div><h3 id="before-title">A paper register and an uncertain queue</h3><p id="before-desc">Repeat your details, collect a token and wait for your name.</p><div class="scene-lines"><i></i><i></i><i></i></div></div><div class="transform-bridge"><span>→</span></div><div class="transform-after"><span class="scene-label">WITH BHARAT DOCTOR</span><div class="scene-icon"><img src="/icons/bharat-doctor-symbol.png" alt="" width="44"></div><h3 id="after-title">One conversation. One digital token.</h3><p id="after-desc">Your appointment appears in the clinic and on your phone.</p><div class="scene-status"><span>✓</span> <b id="after-value">Registration is connected</b></div></div></div>
+      </section>
       <section id="how" aria-labelledby="how-h">
         <span class="kicker">How it works</span>
         <h2 class="h" id="how-h">Five steps, no new hardware</h2>
@@ -189,7 +193,7 @@
       <section id="demo-section" aria-labelledby="demo-h" hidden>
         <span class="kicker">Try the demo</span>
         <h2 class="h" id="demo-h">Explore every side of the clinic</h2>
-        <p class="lead">"Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Start as a fictional patient in one tap, or sign in to a staff role using its demo PIN. Open two roles in two tabs to follow the same visit.</p>
+        <a class="btn primary lg" href="/experience" data-experience-link>Start the guided experience →</a><p class="lead">Or explore independently. "Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Start as a fictional patient in one tap, or sign in to a staff role using its demo PIN. Open two roles in two tabs to follow the same visit.</p>
         <div class="demo-banner" role="note"><span data-i="alert"></span>Demo clinic: fictional data. Do not enter real patient information.</div>
         <div class="roles">
           <article class="role"><h3><span data-i="mic"></span>Bharat Doctor check-in</h3>
@@ -301,6 +305,11 @@
     </div>
   </footer>
 
+  <div class="journey-invite" id="journey-invite" hidden>
+    <div class="invite-card" id="invite-card" hidden><button type="button" class="invite-close" id="invite-close" aria-label="Dismiss invitation">×</button><small>MEET BHARAT DOCTOR</small><h3>What if one conversation could simplify an entire clinic visit?</h3><p>Try it yourself in a private fictional clinic.</p><a class="btn primary block" href="/experience">Start the experience →</a><a class="invite-secondary" href="#demo-section" id="invite-explore">Explore independently</a><button class="invite-secondary" id="invite-later" type="button">Not now</button></div>
+    <button class="invite-orb" type="button" id="invite-toggle" aria-label="Experience Bharat Doctor" aria-expanded="false" aria-controls="invite-card"><img src="/icons/bharat-doctor-symbol.png" alt=""><span>Experience<br>Bharat Doctor</span></button>
+  </div>
+  <link rel="stylesheet" href="/css/landing-journey.css">
   <script type="module" src="/js/landing.js"></script>
 </body>
 </html>

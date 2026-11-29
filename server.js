@@ -8,6 +8,8 @@ import { isEmpty, seed } from './src/seed.js';
 import { audit, ensureClinicSlugs } from './src/db.js';
 import { startTicker } from './src/meds.js';
 import staff from './src/routes/staff.js';
+import experience from './src/routes/experience.js';
+import { cleanupExpired } from './src/experience.js';
 import intake from './src/routes/intake.js';
 import patient from './src/routes/patient.js';
 import print from './src/routes/print.js';
@@ -51,6 +53,7 @@ app.use(['/api', '/print', '/media'], (req, res, next) => {
   next();
 });
 app.use('/api', rateLimit);
+app.use('/api', experience);
 app.use('/api', leads);
 app.use('/api', staff);
 app.use('/api', intake);
@@ -124,4 +127,6 @@ app.use((err, req, res, next) => {
 app.listen(config.port, () => {
   console.log(`Bharat Doctor on http://localhost:${config.port}  (voice: ${keys.sarvam ? 'Sarvam live' : 'key not set → typed + browser speech'}, understanding: ${keys.llm ? config.llmModel : 'rules'})`);
   startTicker();
+  const cleanup=()=>{try{cleanupExpired();}catch{console.warn('[experience] Expired demo cleanup could not complete; will retry.');}};
+  cleanup();setInterval(cleanup,15*60_000).unref();
 });
