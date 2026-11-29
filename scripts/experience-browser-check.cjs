@@ -1,0 +1,91 @@
+// Fictional-data release rehearsal. Run only against a local demo server started with no API keys.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const url = process.env.BD_TEST_URL || 'http://127.0.0.1:3000';
+assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname), 'Only a local synthetic server may be tested');
+const evidence = process.env.BD_QA_DIR || 'experience-qa';
+fs.mkdirSync(evidence, {recursive:true});
+const visible = async (locator) => locator.waitFor({state:'visible',timeout:15000});
+async function verify(browser, mobile) {
+  const size = mobile ? {width:390,height:844} : {width:1440,height:900};
+  const ctx=await browser.newContext({viewport:size,isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,reducedMotion:'reduce'});
+  const p=await ctx.newPage();
+  const name=mobile?'mobile':'desktop';
+  const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  const shot=async step=>{
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2),name+' has horizontal overflow at '+step);
+    await p.screenshot({path:path.join(evidence,name+'-'+step+'.png'),fullPage:true,animations:'disabled'});
+  };
+  const action=async id=>p.locator('button[data-action="'+id+'"]').first().click();
+  const example=()=>p.locator('.prompt-box button[data-command]').click();
+  const state=async ()=>{const r=await ctx.request.get(url+'/api/experience');assert.equal(r.status(),200);return r.json();};
+  try {
+    await p.goto(url,{waitUntil:'domcontentloaded'});
+    await visible(p.locator('#invite-toggle'));
+    await shot('01-landing');
+    await p.locator('#invite-toggle').click();
+    await visible(p.locator('#invite-card'));
+    await p.locator('#invite-card a[href="/experience"]').click();
+    await visible(p.locator('[data-action=start]'));
+    await action('start');
+    await visible(p.locator('.voice-panel'));
+    assert.equal((await state()).appointment,null);
+    await example();
+    await visible(p.locator('[data-action=confirm]'));
+    assert.equal((await state()).appointment,null);
+    await action('confirm');
+    await visible(p.locator('.value-card'));
+    let s=await state();assert.ok(s.appointment.token);const appt=s.appointment.id,oldTime=s.appointment.time;
+    await shot('02-patient');
+    // Exercise the actual patient app independently of guide-role permissions.
+    await action('qr');
+    await visible(p.locator('.qr-card img'));
+    const link=await p.locator('.qr-card a').getAttribute('href');
+    assert.ok(link.includes('/app#/h/'));
+    // Do not publish the QR/session bearer token in the screenshot artifacts.
+    await action('patient-app');
+    await visible(p.locator('a[href="/experience"]').filter({hasText:'Return to the guided experience'}));
+    await shot('03-patient-app');
+    await p.locator('a[href="/experience"]').filter({hasText:'Return to the guided experience'}).click();
+    await visible(p.locator('[data-action=next]'));
+    await action('next');await visible(p.locator('.role-heading').getByText('A calmer front desk.',{exact:true}));
+    await example();await visible(p.locator('[data-action=confirm]'));await action('confirm');
+    await visible(p.getByText('Vitals saved:',{exact:false}));
+    await example();await visible(p.getByText('Review proposed changes',{exact:true}));
+    s=await state();assert.equal(s.appointment.time,oldTime);assert.ok(s.proposed.plan.moves.length>0);
+    await shot('04-desk-preview');
+    await action('confirm');await visible(p.locator('.value-card'));
+    s=await state();assert.equal(s.appointment.id,appt);assert.notEqual(s.appointment.time,oldTime);
+    await shot('05-desk-value');
+    await action('next');await visible(p.locator('.role-heading').getByText('More attention to the patient.',{exact:true}));
+    await example();await visible(p.locator('#rx-form'));
+    assert.equal((await state()).rx.status,'draft');
+    await shot('06-doctor-draft');
+    await p.locator('#rx-form input[name=reviewed]').check();
+    await p.locator('#rx-form button[type=submit]').click();
+    await visible(p.locator('.value-card'));
+    assert.equal((await state()).rx.status,'approved');
+    await shot('07-doctor-value');
+    await action('next');await visible(p.locator('[data-action=issue]'));
+    await action('issue');await visible(p.locator('[data-action=record-payment]'));
+    await action('record-payment');await visible(p.locator('[data-action=verify-payment]'));
+    assert.equal((await state()).metrics.collectedPaise,0);
+    await action('verify-payment');await visible(p.getByText('Verified fictional payment',{exact:false}));
+    assert.equal((await state()).metrics.collectedPaise,20000);
+    await shot('08-owner');
+    await action('next');await visible(p.locator('[data-action=read-rx]'));
+    await p.locator('[data-command="Book my next appointment."]').click();
+    await visible(p.locator('[data-action=confirm]'));await action('confirm');
+    await visible(p.locator('.value-card'));
+    await shot('09-aftercare');
+    await action('next');await visible(p.locator('.complete-hero'));
+    s=await state();assert.equal(s.stage,'complete');assert.ok(Object.values(s.achievement).every(Boolean));
+    assert.equal(errors.length,0,errors.join('\n'));
+    await shot('10-complete');
+    console.log(name+': actual guided browser journey verified');
+  } finally {await ctx.close();}
+}
+(async()=>{const b=await chromium.launch({headless:true});try{await verify(b,false);await verify(b,true);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
