@@ -88,3 +88,20 @@ kiosk/leads/print/exports/SSE are not yet clinic-scoped; the database is still S
 migration is a separate, large, mechanical rewrite, deliberately not attempted alongside this).
 
 Next, per your priority order: the simplicity-first UI/UX consolidation.
+
+## 8. Update - clinic URL slugs + extended isolation delivered
+
+Since the last update: /clinic/:slug routing (exactly the /clinic/rao-family pattern requested) is
+built and verified live with two real clinics on one running server - each resolving to its own
+staff list via the routing cookie, with zero cross-clinic leakage. The URL/cookie is routing only;
+every real authorization check still comes from the signed-in session's own clinic_id, independent
+of it. Also closed along the way: new appointments were silently defaulting to clinic 1 regardless
+of the doctor's real clinic (a real bug, now fixed); kiosk unlock now scopes its staff PIN search to
+the unlocking clinic; patient records (registerVisit/savePatient/peopleOnPhone/patientCard) are now
+clinic-scoped, so an identical phone+name at two clinics creates two separate records, not one
+merged one. Commit `68cde41` on `v5-pivot`. 8 tenant-isolation tests now, full suite 131/131.
+
+**Still not covered** (unchanged from §7's list, now more precisely scoped): consult/rx/vitals/
+notes/uploads/notices/the visit-QR mechanism itself/leads/print/exports/SSE/the kiosk's own doctor
+list and booking engine; the `phones` table is still a single global registry (patient login
+itself doesn't yet disambiguate by clinic); the database is still SQLite.
