@@ -68,3 +68,23 @@ quirk — see risk list below.
 ## 6. Update - billing vertical slice delivered
 
 Since this map was first written: the lightweight visit-based billing module (priority 4 of the 5 you asked me to prioritize) is built, tested (11/11), and verified end to end in the browser on a throwaway local instance - draft, issue, verified cash payment, owner's Collections glance. Commit `a5e187c` on `v5-pivot`. Still not started: the tenant/multi-clinic model (priority 1), the UI redesign (priority 2), and the unified voice assistant (priority 3) - each is its own large slice, sequenced next.
+
+## 7. Update - multi-clinic foundation delivered
+
+Since the last update: real tenant isolation (priority 1's first slice) is built, tested (5 new
+tests + an adversarial test added to billing's suite), and verified live - provisioned a second
+clinic through the actual founder route, created its staff, logged in as it, and confirmed zero
+cross-clinic data leaked in either direction on a running server. Commit `7a92fb5` on `v5-pivot`.
+Full suite: 128/128.
+
+**Covered:** clinic registry (multi-row), doctors, staff, appointments, billing - all clinic_id
+scoped with real enforcement, not just a column that exists.
+
+**Explicitly not yet covered** (see the commit message for the full list): the unauthenticated
+sign-in picker still serves a single clinic (a real product/architecture decision is needed on how
+an anonymous visitor picks their clinic - subdomain, URL slug, or one deployment per clinic);
+patients/phones are still a single global registry; consult/rx/vitals/notes/notices/meds/visit-QR/
+kiosk/leads/print/exports/SSE are not yet clinic-scoped; the database is still SQLite (the Postgres
+migration is a separate, large, mechanical rewrite, deliberately not attempted alongside this).
+
+Next, per your priority order: the simplicity-first UI/UX consolidation.
