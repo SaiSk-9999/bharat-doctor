@@ -13,12 +13,12 @@ const hm = (ms) => new Date(ms).toLocaleTimeString(LOCALE[S.lang], { hour: 'nume
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (S.view === 'today') draw(); });
-window.addEventListener('online', () => { S.offline = false; refresh(); });
-window.addEventListener('offline', () => { S.offline = true; draw(); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (S.me?.current && S.view === 'today') draw(); });
+window.addEventListener('online', () => { if (S.me?.current) refresh(); });
+window.addEventListener('offline', () => { if (S.me?.current) { S.offline = true; draw(); } });
 
-boot();
 async function boot() {
+  resetPatientView();
   S.redraw = null;
   const hash = location.hash.replace(/^#\/?/, '');
   if (hash.startsWith('h/')) return handoff(hash.slice(2));
@@ -177,32 +177,28 @@ const onLive = debounce((e) => {
 }, 300);
 
 async function refresh() {
+  const current = S.me;
+  if (!current?.current) return;
   try {
     const v = S.view;
     const [main, today] = await Promise.all([
       v === 'today' ? null : api(`/api/patient/${v === 'meds' ? 'meds' : v === 'visits' ? 'visits' : 'notices'}`),
       api('/api/patient/today'),
     ]);
+    if (S.me !== current) return;
     S.data.today = today;
     S.unread = today.unread;
     if (main) S.data[v] = main;
     S.data.updatedAt = Date.now();
     S.offline = false;
-    cache(v, main || today);
   } catch (err) {
-    if (err.status === 401) { clearDeviceCopies(); return login(); }
-    if (err.status === 409) { S.me = await api('/api/patient/me'); return pickPerson(); }
+    if (S.me !== current) return;
+    if (err.status === 401) { resetPatientView(); return login(); }
+    if (err.status === 409) { resetPatientView(); return boot(); }
     S.offline = true;
-    const c = readCache(S.view);
-    if (c) { if (S.view === 'today') S.data.today = c.data; else S.data[S.view] = c.data; S.data.updatedAt = c.at; }
   }
   draw();
 }
-// Offline: last good data, kept per person on this device.
-const ckey = (v) => `bd_${S.me?.current?.id}_${v}`;
-function cache(v, d) { try { localStorage.setItem(ckey(v), JSON.stringify({ at: Date.now(), data: d })); } catch { /* storage unavailable */ } }
-function readCache(v) { try { return JSON.parse(localStorage.getItem(ckey(v)) || 'null'); } catch { return null; } }
-
 function draw() {
   const c = S.me.clinic;
   const p = S.me.current;
@@ -623,15 +619,19 @@ async function askDo() {
 function clearDeviceCopies() {
   try { Object.keys(localStorage).filter((k) => /^bd_\d+_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* storage unavailable */ }
 }
+function resetPatientView() {
+  stopAudio();
+  stopLive?.();
+  stopLive = null;
+  clearDeviceCopies();
+  Object.assign(S, { me: null, data: {}, pl: null, qr: null, sheet: null, unread: 0 });
+}
 delegate(root, {
   signOut: async () => {
     if (!confirm(t('signOut') + '?')) return;
     stopAudio();
     await api('/api/patient/logout', { method: 'POST' }).catch(() => {});
-    clearDeviceCopies();
-    S.pl = null; S.qr = null;
-    stopLive?.();
-    S.me = null; S.data = {};
+    resetPatientView();
     history.replaceState(null, '', '/app#/login');
     login();
   },
@@ -802,7 +802,15 @@ root.addEventListener('submit', async (e) => {
     try { await api('/api/patient/pin', { method: 'POST', body: { pin: v } }); S.me.needsPin = false; start(); } catch (err) { setPin(1, '', err.message); }
   }
 });
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) return;
+  resetPatientView();
+  root.replaceChildren();
+});
+window.addEventListener('pageshow', (event) => { if (event.persisted) boot(); });
 window.addEventListener('hashchange', () => {
   const v = location.hash.replace(/^#\/?/, '').split('/')[0];
   if (S.me?.current && ['today', 'meds', 'visits', 'notices'].includes(v) && v !== S.view) { S.view = v; draw(); refresh(); }
 });
+
+boot();

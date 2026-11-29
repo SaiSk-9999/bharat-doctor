@@ -46,6 +46,10 @@ app.get('/api/status', (req, res) => {
   res.json({ ok: true, live: keys.sarvam, demo: config.demoMode, keys: { sarvam: keys.sarvam, llm: keys.llm }, providers: providerState(), missing, models: { stt: config.sarvamSttModel, tts: config.sarvamTtsModel, llm: keys.llm ? config.llmModel : null } });
 });
 
+app.use(['/api', '/print', '/media'], (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
 app.use('/api', rateLimit);
 app.use('/api', leads);
 app.use('/api', staff);

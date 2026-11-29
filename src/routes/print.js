@@ -118,7 +118,7 @@ r.get('/media/rx/:id.wav', (req, res) => {
   const staff = staffFromReq(req);
   const rx = one('SELECT * FROM prescriptions WHERE id = ?', Number(req.params.id));
   if (!staff || !rx || !['approved', 'superseded'].includes(rx.status) || !canSeePatient(staff, rx.patient_id) || !rx.voice_file || !fs.existsSync(rx.voice_file)) return res.status(404).end();
-  res.sendFile(rx.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-cache' }, acceptRanges: true });
+  res.sendFile(rx.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-store' }, acceptRanges: true });
 });
 r.get('/media/upload/:id', (req, res) => {
   const staff = staffFromReq(req);

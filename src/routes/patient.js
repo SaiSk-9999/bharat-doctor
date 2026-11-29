@@ -190,7 +190,14 @@ r.post('/language', sel, wrap((req, res) => {
   run('UPDATE patients SET lang = ? WHERE id = ?', req.body.lang, req.patientId);
   res.json({ ok: true });
 }));
-r.get('/events', A.requirePatient, (req, res) => subscribe(req, res, { kind: 'patient', patientIds: req.patientSession.patientIds }));
+r.get('/events', A.requirePatient, (req, res) => subscribe(req, res, {
+  kind: 'patient', patientIds: req.patientSession.patientIds,
+  authorized: () => {
+    const current = A.patientSession(req);
+    return current?.clinic_id === req.patientSession.clinic_id
+      && req.patientSession.patientIds.every((id) => current.patientIds.includes(id));
+  },
+}));
 
 // ---------- Today ----------
 r.get('/today', sel, (req, res) => {
@@ -316,7 +323,7 @@ r.get('/rx/:id/audio', sel, wrap((req, res) => {
   const st = RX.voiceState(rx.id);
   if (st.status !== 'ready') throw new S.AppError('not_ready', 'The voice note is not ready yet.', 404);
   const cur = one('SELECT voice_file FROM prescriptions WHERE id = ?', rx.id);
-  res.sendFile(cur.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-cache' }, acceptRanges: true, lastModified: true });
+  res.sendFile(cur.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-store' }, acceptRanges: true, lastModified: true });
 }));
 r.post('/rx/:id/played', sel, wrap((req, res) => {
   ownRx(req);
@@ -365,12 +372,22 @@ r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'applica
   const b = req.body;
   const real = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.subarray(0, 4).toString('hex') === '89504e47' ? 'image/png' : b.subarray(0, 4).toString('ascii') === '%PDF' ? 'application/pdf' : null;
   if (real !== mime) throw new S.AppError('bad_file', 'This file looks damaged or isn’t really a photo or PDF. Please try another.', 415);
-  const title = String(req.headers['x-title'] || 'Report').slice(0, 80);
+  let title;
+  try {
+    title = decodeURIComponent(String(req.headers['x-title'] || 'Report')).slice(0, 80);
+  } catch {
+    throw new S.AppError('bad_title', 'Enter a valid title for the report.');
+  }
   const file = path.join(DATA_DIR, 'uploads', `${crypto.randomUUID()}.${MIME[mime]}`);
-  fs.writeFileSync(file, req.body);
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
-  run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-    req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', decodeURIComponent(title), file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
+  fs.writeFileSync(file, req.body, { flag: 'wx', mode: 0o600 });
+  try {
+    run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+      req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', title, file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
+  } catch (error) {
+    fs.rmSync(file, { force: true });
+    throw error;
+  }
   emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true });
 }));
@@ -402,7 +419,7 @@ export function sendSafe(res, u) {
   res.setHeader('Content-Type', u.mime || 'application/octet-stream');
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('Cache-Control', 'private, no-store');
   fs.createReadStream(u.file).pipe(res);
 }
 

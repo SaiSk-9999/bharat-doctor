@@ -64,7 +64,13 @@ r.post('/kiosk/help', requireOwner, (req, res) => {
   staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient tapped “Need help”. Please go to them.', {}, null, req.clinicId);
   res.json({ ok: true });
 });
-r.get('/kiosk/events', requireOwner, (req, res) => subscribe(req, res, { kind: 'kiosk', clinicId: req.clinicId }));
+r.get('/kiosk/events', requireOwner, (req, res) => subscribe(req, res, {
+  kind: 'kiosk', clinicId: req.clinicId,
+  authorized: () => {
+    const current = owner(req);
+    return current?.label === req.owner && current.clinicId === req.clinicId;
+  },
+}));
 
 // ---------- intake conversation ----------
 async function withVoice(out, wantAudio) {

@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { one, all, run, json, audit, nowISO, track } from '../db.js';
 import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
-import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq } from '../auth.js';
+import { requireStaff, staffFromReq, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
 import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
@@ -70,7 +70,13 @@ r.post('/staff/logout', (req, res) => {
   res.json({ ok: true });
 });
 r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() }));
-r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, { kind: 'staff', staffId: req.staff.id, clinicId: req.staff.clinic_id }));
+r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, {
+  kind: 'staff', clinicId: req.staff.clinic_id,
+  authorized: () => {
+    const current = staffFromReq(req);
+    return current?.clinic_id === req.staff.clinic_id && !current.must_change_pin;
+  },
+}));
 
 // ---------- doctors, calendar, slots ----------
 r.get('/doctors', staffAny, (req, res) => {

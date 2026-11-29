@@ -32,3 +32,25 @@ test('live events stay within the issuing clinic and targeted patient sessions',
   assert.equal(patientB.length, 2);
   assert.match(patientB[1], /"type":"appointments"/);
 });
+
+test('revoked live sessions close before a subsequent event is delivered', () => {
+  const req = new EventEmitter();
+  const messages = [];
+  let authorized = true;
+  let ended = false;
+  subscribe(req, {
+    writeHead() {},
+    write: (message) => messages.push(message),
+    end: () => { ended = true; },
+  }, { kind: 'staff', clinicId: 1, authorized: () => authorized });
+  try {
+    emit('appointments', {}, { staff: true, clinicId: 1 });
+    assert.equal(messages.length, 2);
+    authorized = false;
+    emit('appointments', {}, { staff: true, clinicId: 1 });
+    assert.equal(messages.length, 2);
+    assert.equal(ended, true);
+  } finally {
+    req.emit('close');
+  }
+});
