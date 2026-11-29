@@ -200,7 +200,7 @@ export const billForAppointment = (appointmentId, clinicId) => {
 // Owner's "Today" glance: verified collections by method, and outstanding across issued bills -
 // real ledger facts for this clinic only, never invented numbers and never another clinic's.
 export function dailyTotals(dateISO, clinicId) {
-  const bills = all("SELECT id, total_paise FROM bills WHERE status = 'issued' AND clinic_id = ? AND date(issued_at) = date(?)", clinicId, dateISO);
+  const bills = all("SELECT id, total_paise FROM bills WHERE status = 'issued' AND clinic_id = ? AND date(issued_at, '+05:30') = date(?)", clinicId, dateISO);
   const byMethod = { cash: 0, upi: 0, card: 0, other: 0 };
   let collectedTotal = 0;
   let outstandingTotal = 0;
@@ -209,7 +209,7 @@ export function dailyTotals(dateISO, clinicId) {
     collectedTotal += paid;
     outstandingTotal += Math.max(0, b.total_paise - paid);
   }
-  for (const p of all("SELECT method, amount_paise FROM payments p JOIN bills b ON b.id = p.bill_id WHERE p.status = 'verified' AND b.clinic_id = ? AND date(p.verified_at) = date(?)", clinicId, dateISO)) {
+  for (const p of all("SELECT method, amount_paise FROM payments p JOIN bills b ON b.id = p.bill_id WHERE p.status = 'verified' AND b.clinic_id = ? AND date(p.verified_at, '+05:30') = date(?)", clinicId, dateISO)) {
     byMethod[p.method] = (byMethod[p.method] || 0) + p.amount_paise;
   }
   return { date: dateISO, bills: bills.length, collectedPaise: collectedTotal, outstandingPaise: outstandingTotal, byMethodPaise: byMethod };

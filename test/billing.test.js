@@ -140,6 +140,22 @@ test('daily totals reflect only verified, issued money - real ledger facts, not 
   assert.equal(totals.bills, 1);
 });
 
+test('daily totals use the clinic day across midnight in India', () => {
+  fresh();
+  const draft = B.ensureDraft(apptId, CLINIC, DESK);
+  B.setItems(draft.id, CLINIC, [{ name: 'Consultation', unitPricePaise: 10000 }], DESK);
+  const bill = B.issueBill(draft.id, CLINIC, DESK);
+  const payment = B.recordPayment(bill.id, CLINIC, { amountPaise: 10000, method: 'cash' }, DESK).payments[0];
+  B.verifyPayment(payment.id, CLINIC, DESK);
+  const timestamp = '2026-11-29T18:31:00.000Z';
+  run('UPDATE bills SET issued_at = ? WHERE id = ?', timestamp, bill.id);
+  run('UPDATE payments SET verified_at = ? WHERE id = ?', timestamp, payment.id);
+  assert.equal(B.dailyTotals('2026-11-29', CLINIC).collectedPaise, 0);
+  const next = B.dailyTotals('2026-11-30', CLINIC);
+  assert.equal(next.collectedPaise, 10000);
+  assert.equal(next.bills, 1);
+});
+
 test('receipt text shows only the breakdown and payments, nothing clinical', () => {
   fresh();
   const draft = B.ensureDraft(apptId, CLINIC, DESK);
