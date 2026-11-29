@@ -13,6 +13,7 @@ import patient from './src/routes/patient.js';
 import print from './src/routes/print.js';
 import leads from './src/routes/leads.js';
 import { clinicQrValid } from './src/visits.js';
+import { rateLimit } from './src/rateLimit.js';
 
 if (isEmpty()) {
   seed();
@@ -37,6 +38,7 @@ app.get('/api/status', (req, res) => {
   res.json({ ok: true, live: keys.sarvam, demo: config.demoMode, keys: { sarvam: keys.sarvam, llm: keys.llm }, providers: providerState(), missing, models: { stt: config.sarvamSttModel, tts: config.sarvamTtsModel, llm: keys.llm ? config.llmModel : null } });
 });
 
+app.use('/api', rateLimit);
 app.use('/api', leads);
 app.use('/api', staff);
 app.use('/api', intake);
