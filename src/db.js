@@ -166,6 +166,16 @@ if (!hasCol('staff_alerts', 'clinic_id')) {
     );
     COMMIT;`);
 }
+// Unattributed historical rows remain available for offline review. Only a single-clinic
+// database gives us enough context to attribute its old audit and telemetry rows.
+for (const table of ['audit', 'events']) {
+  if (!hasCol(table, 'clinic_id')) {
+    db.exec(`BEGIN;
+      ALTER TABLE ${table} ADD COLUMN clinic_id INTEGER;
+      UPDATE ${table} SET clinic_id = (SELECT MIN(id) FROM clinic HAVING COUNT(*) = 1);
+      COMMIT;`);
+  }
+}
 if (!hasCol('phones', 'clinic_id')) {
   db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE');
   try {
@@ -261,7 +271,7 @@ export const json = (s, fallback = null) => {
 // Who did what, when, before/after. Called for every staff mutation.
 export function audit(actor, action, entity, entityId, before, after) {
   run(
-    'INSERT INTO audit (actor, role, action, entity, entity_id, before, after, at) VALUES (?,?,?,?,?,?,?,?)',
+    'INSERT INTO audit (actor, role, action, entity, entity_id, before, after, at, clinic_id) VALUES (?,?,?,?,?,?,?,?,?)',
     actor?.name || String(actor || 'system'),
     actor?.role || null,
     action,
@@ -270,12 +280,13 @@ export function audit(actor, action, entity, entityId, before, after) {
     before == null ? null : JSON.stringify(before),
     after == null ? null : JSON.stringify(after),
     nowISO(),
+    actor?.clinic_id ?? null,
   );
 }
 
 // Measured product events (voice commands, kiosk completions, vitals source). Never patient content.
-export function track(kind, { role = null, intent = null, outcome = null, ms = null, meta = {} } = {}) {
-  run('INSERT INTO events (kind, role, intent, outcome, ms, meta, at) VALUES (?,?,?,?,?,?,?)', kind, role, intent, outcome, ms, JSON.stringify(meta), nowISO());
+export function track(kind, { role = null, intent = null, outcome = null, ms = null, meta = {}, clinicId = null } = {}) {
+  run('INSERT INTO events (kind, role, intent, outcome, ms, meta, at, clinic_id) VALUES (?,?,?,?,?,?,?,?)', kind, role, intent, outcome, ms, JSON.stringify(meta), nowISO(), clinicId);
 }
 
 export function wipe() {

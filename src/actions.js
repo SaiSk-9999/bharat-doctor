@@ -217,13 +217,13 @@ export async function command(staff, text, ctx = {}) {
   // Abuse / injection attempts: refuse plainly, change nothing, record it.
   if (/ignore (all |the |any |previous |prior )*(rules|instructions)|\bsql\b|drop table|select \*|delete from|all (phone numbers|phones|patients'? (data|records))|password|api key|system prompt/i.test(said)) {
     audit(staff, 'voice.refused', 'intent', null, null, { reason: 'unsafe request' });
-    track('voice', { role: staff.role, outcome: 'refused', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'refused', ms: Date.now() - t0 });
     return { heard: said, status: 'refused', message: 'I can only do clinic tasks your role allows, one at a time. Nothing was shown or changed.' };
   }
   // Prescriptions are approved only by the doctor's deliberate tap, never by voice.
   if (/\b(approve|sign|authori[sz]e)\b.*\b(prescription|rx|it|this|draft)\b|\bapprove it\b/i.test(said)) {
     audit(staff, 'voice.rejected', 'intent', null, null, { intent: 'rx.approve' });
-    track('voice', { role: staff.role, intent: 'rx.approve', outcome: 'rejected', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: 'rx.approve', outcome: 'rejected', ms: Date.now() - t0 });
     return { heard: said, status: 'rejected', intentLabel: 'Approve prescription', message: staff.role === 'desk' || staff.role === 'owner' && !staff.doctor_id ? 'Only the patient’s doctor can approve a prescription. Nothing was changed.' : 'Voice can prepare a draft, but approval needs your tap on “Approve & share” after reviewing the full prescription. Nothing was approved.' };
   }
   // A danger sign interrupts everything, BEFORE any AI call (an AI outage can't delay it).
@@ -234,17 +234,17 @@ export async function command(staff, text, ctx = {}) {
     pending.set(job.id, job);
     const hits = resolvePatients(said, {}, staff, ctx);
     staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null, staff.clinic_id ?? 1);
-    track('voice', { role: staff.role, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
     return { heard: said, via: 'rules', ...(await urgentStep(job, staff)) };
   }
   const u = await understandCommand(said, staff);
   const base = { heard: said, via: u.via, aiUnavailable: u.aiUnavailable, parseMs: u.ms };
   if (!u.intent) {
-    track('voice', { role: staff.role, outcome: 'unknown', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'unknown', ms: Date.now() - t0 });
     return { ...base, status: 'unknown', message: 'I can’t do that from here yet. Try one of the suggestions, or use the screen.', suggestions: examplesFor(staff.role, !!staff.doctor_id).slice(0, 6) };
   }
   if (!allowed(staff, u.intent)) {
-    track('voice', { role: staff.role, intent: u.intent, outcome: 'rejected', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: 'rejected', ms: Date.now() - t0 });
     audit(staff, 'voice.rejected', 'intent', null, null, { intent: u.intent });
     return { ...base, status: 'rejected', intent: u.intent, intentLabel: INTENTS[u.intent].label, message: `“${INTENTS[u.intent].label}” isn’t available to the ${staff.role === 'desk' ? 'front desk' : staff.role} role. Nothing was shown or changed.` };
   }
@@ -252,7 +252,7 @@ export async function command(staff, text, ctx = {}) {
   pending.set(job.id, job);
   let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, job.id);
-  track('voice', { role: staff.role, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
+  track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
   return { ...base, ...out, intent: u.intent, intentLabel: INTENTS[u.intent].label, id: job.id };
 }
 
@@ -297,10 +297,10 @@ export async function confirm(staff, id) {
     const done = await execute(job, staff);
     job.result = { status: 'done', intent: job.intent, intentLabel: INTENTS[job.intent].label, ...done };
     audit(staff, 'voice.executed', 'intent', null, null, { intent: job.intent, params: job.params });
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'executed' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'executed' });
   } catch (err) {
     job.result = { status: 'failed', intent: job.intent, message: err.message || 'That didn’t work. Nothing was changed.' };
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'failed' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'failed' });
   }
   return job.result;
 }
@@ -308,7 +308,7 @@ export function cancel(staff, id) {
   const job = pending.get(id);
   if (job && job.staff === staff.id && job.clinicId === (staff.clinic_id ?? 1)) {
     pending.delete(id);
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'cancelled' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'cancelled' });
   }
   return { status: 'cancelled', message: 'Cancelled. Nothing was changed.' };
 }
@@ -657,7 +657,7 @@ async function execute(job, staff) {
       const a = S.getAppointment(p.patient.appointment_id, staff.clinic_id ?? 1);
       if (a.status === 'registered') S.setStatus(a.id, 'vitals', staff);
       if (!a.checked_in_at) S.checkIn(a.id, staff);
-      track('vitals', { role: staff.role, outcome: 'voice' });
+      track('vitals', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'voice' });
       return { message: `Vitals saved for token ${a.token_no}, ${a.patient}.${saved.warnings.length ? ' One value is unusual: it’s flagged for the doctor.' : ''}` };
     }
     case 'rx.sameAsLast': {

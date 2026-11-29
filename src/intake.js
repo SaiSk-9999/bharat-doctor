@@ -448,7 +448,7 @@ function finalize(s) {
     return view(s, null, { form: visitInput(s) });
   }
   const { appointment } = registerVisit(visitInput(s), { name: 'Sahayak (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
-  track('intake', { role: 'kiosk', outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
+  track('intake', { role: 'kiosk', clinicId: s.clinicId, outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
   const handoff = createHandoff(appointment.patient_id, appointment.id);
   s.done = true;
   s.outcome = 'booked';

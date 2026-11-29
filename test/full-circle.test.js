@@ -238,6 +238,16 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.equal((await staffB(`/api/appointments/${idB}/reschedule`, { doctorId: 1, date: TUE, time: '10:15' })).status, 404);
   assert.equal(one('SELECT doctor_id FROM appointments WHERE id = ?', idB).doctor_id, docB.id);
 
+  const overviewB = await (await staffB(`/api/owner/overview?date=${TUE}`)).json();
+  assert.equal(overviewB.summary.total, 1);
+  assert.deepEqual(overviewB.perDoctor.map((entry) => entry.doctor.id), [docB.id]);
+  const { audit } = await import('../src/db.js');
+  audit(actor, 'fixture.clinic_b', 'appointment', idB);
+  const auditB = await (await staffB('/api/audit?q=fixture.clinic_b')).json();
+  const auditA = ok(await doctor('/api/audit?q=fixture.clinic_b'), 'Clinic A audit');
+  assert.match(JSON.stringify(auditB), /fixture\.clinic_b/);
+  assert.doesNotMatch(JSON.stringify(auditA), /fixture\.clinic_b/);
+
   const voiceB = await (await staffB('/api/voice/command', { text: `Token ${visitB.appointment.token_no}. BP 130 by 80, sugar 120, weight 64` })).json();
   assert.equal(voiceB.status, 'preview');
   assert.match(JSON.stringify(voiceB), /Second Clinic Patient/);

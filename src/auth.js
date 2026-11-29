@@ -68,7 +68,7 @@ export function staffLogin(staffId, pin, clinicId = 1) {
   run('UPDATE staff SET failed = 0, locked_until = 0 WHERE id = ?', s.id);
   const t = token();
   run('INSERT INTO staff_sessions (token, staff_id, created_at) VALUES (?,?,?)', t, s.id, now);
-  audit({ name: s.name, role: s.role }, 'staff.login', 'staff', s.id);
+  audit({ name: s.name, role: s.role, clinic_id: s.clinic_id }, 'staff.login', 'staff', s.id);
   return t;
 }
 
@@ -108,7 +108,7 @@ export function changeStaffPin(staffId, current, next) {
   if (next === current) throw new AppError('same_pin', 'Choose a PIN different from the one you were given.');
   if (/^(\d)\1{3}$/.test(next) || ['1234', '4321', '0123', '9876'].includes(next)) throw new AppError('weak_pin', 'That PIN is too easy to guess. Choose another.');
   run('UPDATE staff SET pin_hash = ?, must_change_pin = 0, failed = 0, locked_until = 0 WHERE id = ?', hashPin(next), staffId);
-  audit({ name: s.name, role: s.role }, 'staff.pin_changed', 'staff', staffId);
+  audit({ name: s.name, role: s.role, clinic_id: s.clinic_id }, 'staff.pin_changed', 'staff', staffId);
   return true;
 }
 
@@ -137,7 +137,7 @@ export function kioskUnlock(pin, clinicId = 1) {
   if (!s) throw new AppError('wrong_pin', 'That PIN didn’t match a staff member.', 401);
   const t = token();
   run('INSERT INTO kiosk_devices (token, created_by, created_at) VALUES (?,?,?)', t, s.id, Date.now());
-  audit({ name: s.name, role: s.role }, 'kiosk.unlock', 'kiosk', null);
+  audit({ name: s.name, role: s.role, clinic_id: s.clinic_id }, 'kiosk.unlock', 'kiosk', null);
   return t;
 }
 // Joined to the unlocking staff member's own clinic, so a kiosk device always acts within the
@@ -160,7 +160,7 @@ export function kioskLock(req, pin) {
   if (!s) throw new AppError('wrong_pin', 'That PIN didn’t match a staff member.', 401);
   const t = readCookie(req, 'bd_kiosk');
   if (t) run('DELETE FROM kiosk_devices WHERE token = ?', t);
-  audit({ name: s.name, role: s.role }, 'kiosk.lock', 'kiosk', null);
+  audit({ name: s.name, role: s.role, clinic_id: s.clinic_id }, 'kiosk.lock', 'kiosk', null);
 }
 
 // ---------- patients (phone + PIN; one PIN per phone, family shares it) ----------

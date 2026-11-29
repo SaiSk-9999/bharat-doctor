@@ -194,7 +194,7 @@ r.post('/appointments/:id/vitals', staffAny, wrap((req, res) => {
   const v = req.body.text ? { ...parseVitals(req.body.text), ...clean(req.body) } : clean(req.body);
   const saved = addVitals(a.patient_id, a.id, v, 'desk', req.staff);
   if (!saved) throw new S.AppError('empty', 'No vitals found. Try “BP 130 by 80, sugar 140, weight 65”.');
-  track('vitals', { role: req.staff.role, outcome: req.body.via === 'voice' ? 'voice' : 'manual' });
+  track('vitals', { role: req.staff.role, clinicId: req.staff.clinic_id, outcome: req.body.via === 'voice' ? 'voice' : 'manual' });
   if (!a.checked_in_at) S.checkIn(a.id, req.staff);
   if (a.status === 'registered') S.setStatus(a.id, 'vitals', req.staff);
   res.json({ vitals: saved });
@@ -400,27 +400,26 @@ r.get('/owner/overview', requireStaff('owner', 'desk'), (req, res) => {
       queue: S.queue(d.id, date).active.slice(0, 4).map((q) => ({ id: q.id, token: q.token_no, patient: q.patient, status: q.status, red_flag: q.red_flag, wait_min: q.wait_min })),
     };
   });
-  res.json({ date, updatedAt: nowISO(), perDoctor, summary: daySummary(date) });
+  res.json({ date, updatedAt: nowISO(), perDoctor, summary: daySummary(date, req.staff.clinic_id) });
 });
 
-function daySummary(date) {
-  const appts = all("SELECT * FROM appointments WHERE date = ? AND status != 'cancelled'", date);
+function daySummary(date, clinicId) {
+  const appts = all("SELECT * FROM appointments WHERE clinic_id = ? AND date = ? AND status != 'cancelled'", clinicId, date);
   const seen = appts.filter((a) => a.status === 'done');
-  const isNew = (a) => !one("SELECT 1 FROM appointments WHERE patient_id = ? AND status = 'done' AND (date < ? OR (date = ? AND time < ?)) LIMIT 1", a.patient_id, date, date, a.time);
+  const isNew = (a) => !one("SELECT 1 FROM appointments WHERE clinic_id = ? AND patient_id = ? AND status = 'done' AND (date < ? OR (date = ? AND time < ?)) LIMIT 1", clinicId, a.patient_id, date, date, a.time);
   const consults = appts.filter((a) => a.started_at);
   const glanced = consults.filter((a) => a.glance_opened_at && a.glance_opened_at <= a.started_at).length;
-  const rxToday = all("SELECT id, approved_at FROM prescriptions WHERE status IN ('approved','superseded') AND approved_at IS NOT NULL").filter((x) => new Date(x.approved_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === date);
-  const plays = all('SELECT DISTINCT rx_id FROM voice_plays').map((p) => p.rx_id);
-  const recent = all("SELECT DISTINCT patient_id FROM appointments WHERE status = 'done' AND date >= ?", addDaysISO(date, -30)).map((x) => adherence(x.patient_id)).filter(Boolean);
+  const rxToday = all(`SELECT r.id, r.created_at, r.approved_at FROM prescriptions r JOIN appointments a ON a.id = r.appointment_id
+    WHERE a.clinic_id = ? AND r.status IN ('approved','superseded') AND r.approved_at IS NOT NULL`, clinicId).filter((x) => new Date(x.approved_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === date);
+  const played = (rxId) => !!one('SELECT 1 FROM voice_plays WHERE rx_id = ? LIMIT 1', rxId);
+  const recent = all("SELECT DISTINCT patient_id FROM appointments WHERE clinic_id = ? AND status = 'done' AND date >= ?", clinicId, addDaysISO(date, -30)).map((x) => adherence(x.patient_id)).filter(Boolean);
   const tomorrow = addDaysISO(date, 1);
-  const ev = (kind, extra = '') => all(`SELECT * FROM events WHERE kind = ? AND substr(at,1,10) >= ? ${extra}`, kind, addDaysISO(date, -1))
+  const ev = (kind) => all(`SELECT * FROM events WHERE clinic_id = ? AND kind = ? AND substr(at,1,10) >= ?`, clinicId, kind, addDaysISO(date, -1))
     .filter((e) => new Date(e.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === date);
   const median = (xs) => { const a = xs.filter((x) => x != null).sort((p, q) => p - q); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
   const voice = ev('voice');
   const intake = ev('intake').map((e) => ({ ...e, meta: json(e.meta, {}) }));
-  const rxTimes = all("SELECT created_at, approved_at FROM prescriptions WHERE status IN ('approved','superseded') AND approved_at IS NOT NULL")
-    .filter((x) => new Date(x.approved_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === date)
-    .map((x) => (new Date(x.approved_at) - new Date(x.created_at)) / 1000);
+  const rxTimes = rxToday.map((x) => (new Date(x.approved_at) - new Date(x.created_at)) / 1000);
   const roi = {
     kioskCompleted: intake.filter((e) => e.outcome === 'booked').length,
     kioskMedianSecReturning: median(intake.filter((e) => e.outcome === 'booked' && e.meta.returning).map((e) => Math.round(e.ms / 1000))),
@@ -445,9 +444,11 @@ function daySummary(date) {
     urgent: appts.filter((a) => a.red_flag).length,
     viaKiosk: appts.filter((a) => a.source === 'kiosk').length,
     followUpsTomorrow: all(`SELECT r.id, p.name, d.name AS doctor FROM prescriptions r JOIN patients p ON p.id = r.patient_id JOIN doctors d ON d.id = r.doctor_id
-      WHERE r.status = 'approved' AND r.follow_up_date = ?`, tomorrow),
+      JOIN appointments a ON a.id = r.appointment_id
+      WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND d.clinic_id = a.clinic_id
+        AND r.status = 'approved' AND r.follow_up_date = ?`, clinicId, tomorrow),
     rxApproved: rxToday.length,
-    voiceNotesPlayed: rxToday.filter((x) => plays.includes(x.id)).length,
+    voiceNotesPlayed: rxToday.filter((x) => played(x.id)).length,
     glanceBeforeConsult: consults.length ? { percent: Math.round((glanced / consults.length) * 100), of: consults.length } : null,
     adherenceAvg: recent.length ? { percent: Math.round(recent.reduce((s, x) => s + x.percent, 0) / recent.length), patients: recent.length } : null,
   };
@@ -494,7 +495,7 @@ export function exportRows(from, to, clinicId) {
 // ---------- audit ----------
 r.get('/audit', ownerOnly, (req, res) => {
   const q = String(req.query.q || '').toLowerCase();
-  const rows = all('SELECT * FROM audit ORDER BY id DESC LIMIT 400')
+  const rows = all('SELECT * FROM audit WHERE clinic_id = ? ORDER BY id DESC LIMIT 400', req.staff.clinic_id)
     .filter((a) => !q || `${a.actor} ${a.action} ${a.entity}`.toLowerCase().includes(q))
     .slice(0, 200)
     .map((a) => ({ ...a, before: json(a.before), after: json(a.after) }));

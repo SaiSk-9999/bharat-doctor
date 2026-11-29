@@ -128,3 +128,23 @@ passed 137 tests after consolidation. This slice requires no database migration 
 the code change.
 
 Remaining patient and staff access paths, exports, QR, SSE, and durable persistence remain open. The production demo was outside the test environment.
+
+## 10. Tenant boundary continuation
+
+The consolidated branch preserves the clinic-specific credential, OTP, session, and booking
+upgrade from a020b8a. The next slices enforce clinic ownership in all three OPD export formats,
+visit QR redemption and token lookup, direct check-in, cancellation and rescheduling, the callback
+list and OPD tasks, staff alerts, staff and kiosk live events, staff voice lookup and pending
+confirmations, and the owner overview and audit endpoints.
+
+The staff-alert, audit, and telemetry changes add nullable clinic IDs to SQLite tables. Existing
+single-clinic records can be attributed to that clinic. In multi-clinic databases, alerts with
+linked records can recover ownership. Unattributed historical rows stay stored and are omitted
+from clinic-facing responses. New staff audit entries record the authenticated actor's clinic
+when available. SQLite rollback uses a pre-migration snapshot if schema reversal is required.
+
+Verification uses synthetic two-clinic HTTP fixtures, an SSE delivery test, the existing
+credential and SQLite upgrade tests, and the full application regression suite. The remaining
+release scope includes a complete endpoint and service audit, durable database and protected
+file storage with restore testing, real OTP and caregiver workflow validation, simplified role
+workspaces, the unified voice experience, and PWA/device and clinical acceptance testing.
