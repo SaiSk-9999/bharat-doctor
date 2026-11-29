@@ -1,0 +1,22 @@
+// The scroll story is an illustrative rehearsal until the visitor explicitly enters a private demo.
+// All illustrative values belong to ONE fictional day; they are never presented as actual measurements.
+export const chapters = [
+  {id:'patient',number:'01',role:'Patient',name:'Asha',moment:'09:00 · THE WAITING ROOM',problem:'“When will it be my turn?”',pain:'A crowded clinic. No clear time. Another form to fill.',help:'Help Asha get her token.',prompt:'Book a routine check-up for fictional patient Asha Demo.',ask:'I found Dr. Meera at 9:00 AM. Shall I book it?',result:'Appointment confirmed',detail:'Token 01 · Dr. Meera · 9:00 AM',value:'A clear time. A little peace of mind.',benefit:'One conversation creates the appointment and digital token. Asha can open her patient app.',handoff:'Her visit is already on the front desk’s calendar.'},
+  {id:'desk',number:'02',role:'Front desk',name:'Swathi',moment:'09:10 · THE FRONT DESK',problem:'“How do I manage all of this?”',pain:'A queue of patients, ringing phones, a doctor running late.',help:'Give Swathi a calmer morning.',prompt:'Doctor will be 30 minutes late. Please rearrange the affected appointments.',ask:'3 fictional visits can be moved. Review the new times before confirming.',result:'Calendar reorganized',detail:'3 visits moved · Asha: 9:00 → 9:30 AM',value:'One command. A calmer clinic.',benefit:'The same patient record, vitals and revised appointments are available to staff. Affected patients can be contacted.',handoff:'The doctor receives Asha’s intake and recorded vitals.'},
+  {id:'doctor',number:'03',role:'Doctor',name:'Dr. Meera',moment:'09:30 · THE CONSULTATION',problem:'“I want to focus on my patient.”',pain:'History, notes, prescriptions and a full clinic schedule.',help:'Let the doctor concentrate on care.',prompt:'Add Paracetamol 500 mg, 1-0-1, 3 days after food. Rest. Review in 7 days.',ask:'Fictional prescription draft ready. The assigned clinician reviews every field before approval.',result:'Prescription approved',detail:'Clinician reviewed · Fictional instructions shared',value:'More attention to the patient.',benefit:'The doctor controls what is shared. Dictated instructions become a reviewed digital record.',handoff:'The completed encounter is reflected in the clinic’s activity report.'},
+  {id:'owner',number:'04',role:'Clinic owner',name:'Clinic owner',moment:'END OF THE CLINIC DAY',problem:'“How did my clinic do today?”',pain:'Paper registers and separate collection records.',help:'Give the owner a clear picture.',prompt:'How many OPD visits did we complete today?',ask:'Reading the fictional clinic’s activity and verified collection records.',result:'Clinic report ready',detail:'1 completed · 3 booked · 0 waiting · ₹0 verified',value:'Know your clinic, without spreadsheets.',benefit:'Visit activity and independently verified collections can be retrieved from the same system.',handoff:'Asha carries the approved care record home.'},
+  {id:'aftercare',number:'05',role:'Back to patient',name:'Asha',moment:'AT HOME · CARE CONTINUES',problem:'“What do I do after my visit?”',pain:'A paper prescription and uncertainty about coming back.',help:'Help Asha stay connected to care.',prompt:'Read my doctor-approved prescription. Book my next appointment.',ask:'Your approved instructions are available. Shall I book a fictional review visit in 7 days?',result:'Return visit booked',detail:'Same patient record · Review in 7 days',value:'The next visit starts with her story.',benefit:'Asha can listen to approved instructions and book again, without starting from zero.',handoff:'One conversation connects the next visit.'}
+];
+export const phaseAt = p => p >= .72 ? 3 : p >= .47 ? 2 : p >= .20 ? 1 : 0;
+export const clamp = x => Math.max(0, Math.min(1,x));
+export function achieved(stage, state, ownerViewed=false, readViewed=false) {
+  if (!state) return false;
+  if (stage==='patient') return !!state.achievement?.booked;
+  if (stage==='desk') return !!(state.achievement?.coordinated && state.achievement?.delay);
+  if (stage==='doctor') return !!state.achievement?.approved;
+  if (stage==='owner') return !!(ownerViewed || state.achievement?.owner);
+  if (stage==='aftercare') return !!(state.achievement?.aftercare && (readViewed || state.stage==='complete'));
+  return false;
+}
+export const canAdvance = ({done, shownAt, now, progress, busy, visible}) =>
+  !!done && !busy && visible && shownAt!=null && now-shownAt>=750 && progress>=.88;

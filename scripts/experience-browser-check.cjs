@@ -1,101 +1,75 @@
-// Fictional-data release rehearsal. Run only against a local demo server started with no API keys.
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const url = process.env.BD_TEST_URL || 'http://127.0.0.1:3000';
-assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname), 'Only a local synthetic server may be tested');
-const evidence = process.env.BD_QA_DIR || 'experience-qa';
-fs.mkdirSync(evidence, {recursive:true});
-const visible = async (locator) => locator.waitFor({state:'visible',timeout:15000});
-async function verify(browser, mobile) {
-  const size = mobile ? {width:390,height:844} : {width:1440,height:900};
-  const ctx=await browser.newContext({viewport:size,isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,reducedMotion:'reduce'});
-  const p=await ctx.newPage();
-  const name=mobile?'mobile':'desktop';
-  const errors=[];
-  p.on('pageerror',e=>errors.push(e.message));
-  const shot=async step=>{
-    await p.evaluate(()=>window.scrollTo(0,0));
-    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2),name+' has horizontal overflow at '+step);
-    await p.screenshot({path:path.join(evidence,name+'-'+step+'.png'),fullPage:true,animations:'disabled'});
-  };
-  const action=async id=>p.locator('button[data-action="'+id+'"]').first().click();
-  const example=()=>p.locator('.prompt-box button[data-command]').click();
-  const state=async ()=>{const r=await ctx.request.get(url+'/api/experience');assert.equal(r.status(),200);return r.json();};
-  try {
-    await p.goto(url,{waitUntil:'domcontentloaded'});
-    await visible(p.locator('#invite-toggle'));
-    await shot('01-landing');
-    await p.locator('#invite-toggle').click();
-    await visible(p.locator('#invite-card'));
-    await p.locator('#invite-card a[href="#story-patient"]').click();
-    await p.locator('[data-story-example=patient]').click();
-    await visible(p.locator('#story-patient .voice-panel'));
-    assert.equal(new URL(p.url()).pathname,'/');
-    await visible(p.locator('[data-action=confirm]'));
-    assert.equal((await state()).appointment,null);
-    await action('confirm');
-    await visible(p.locator('.value-card'));
-    await visible(p.locator('#story-patient.is-achieved'));
-    let s=await state();assert.ok(s.appointment.token);const appt=s.appointment.id,oldTime=s.appointment.time;
-    await shot('02-patient');
-    // Exercise the actual patient app independently of guide-role permissions.
-    await action('qr');
-    await visible(p.locator('.qr-card img'));
-    const link=await p.locator('.qr-card a').getAttribute('href');
-    assert.ok(link.includes('/app#/h/'));
-    // Do not publish the QR/session bearer token in the screenshot artifacts.
-    await action('patient-app');
-    await visible(p.locator('a[href="/#resume-story"]').filter({hasText:'Return to the guided experience'}));
-    await shot('03-patient-app');
-    await p.locator('a[href="/#resume-story"]').filter({hasText:'Return to the guided experience'}).click();
-    await visible(p.locator('[data-action=next]'));
-    await action('next');await visible(p.locator('.role-heading').getByText('A calmer front desk.',{exact:true}));
-    await example();await visible(p.locator('[data-action=confirm]'));await action('confirm');
-    await visible(p.getByText('Vitals saved:',{exact:false}));
-    await example();await visible(p.getByText('Review proposed changes',{exact:true}));
-    s=await state();assert.equal(s.appointment.time,oldTime);assert.ok(s.proposed.plan.moves.length>0);
-    await shot('04-desk-preview');
-    await action('confirm');await visible(p.locator('.value-card'));
-    await visible(p.locator('#story-desk.is-achieved'));
-    s=await state();assert.equal(s.appointment.id,appt);assert.notEqual(s.appointment.time,oldTime);
-    await shot('05-desk-value');
-    await action('next');await visible(p.locator('.role-heading').getByText('More attention to the patient.',{exact:true}));
-    await p.locator('[data-command="Block my calendar tomorrow from 2 PM to 3 PM."]').click();
-    await visible(p.getByText('Review calendar change',{exact:true}));
-    assert.equal((await state()).schedule.blocks.some(b=>b.start==='14:00'),false);
-    await action('confirm');await visible(p.getByText('Blocked:',{exact:false}));
-    assert.ok((await state()).schedule.blocks.some(b=>b.start==='14:00'&&b.end==='15:00'));
-    await example();await visible(p.locator('#rx-form'));
-    assert.equal((await state()).rx.status,'draft');
-    await shot('06-doctor-draft');
-    await p.locator('#rx-form input[name=reviewed]').check();
-    await p.locator('#rx-form button[type=submit]').click();
-    await visible(p.locator('.value-card'));
-    await visible(p.locator('#story-doctor.is-achieved'));
-    assert.equal((await state()).rx.status,'approved');
-    await shot('07-doctor-value');
-    await action('next');await visible(p.locator('[data-action=issue]'));
-    assert.equal(await p.locator('#story-owner.is-achieved').count(),0);
-    await example();await visible(p.locator('#story-owner.is-achieved'));
-    await action('issue');await visible(p.locator('[data-action=record-payment]'));
-    await action('record-payment');await visible(p.locator('[data-action=verify-payment]'));
-    assert.equal((await state()).metrics.collectedPaise,0);
-    await action('verify-payment');await visible(p.getByText('Verified fictional payment',{exact:false}));
-    assert.equal((await state()).metrics.collectedPaise,20000);
-    await shot('08-owner');
-    await action('next');await visible(p.locator('[data-action=read-rx]'));
-    await p.locator('[data-command="Book my next appointment."]').click();
-    await visible(p.locator('[data-action=confirm]'));await action('confirm');
-    await visible(p.locator('.value-card'));
-    await visible(p.locator('#story-aftercare.is-achieved'));
-    await shot('09-aftercare');
-    await action('next');await visible(p.locator('.complete-hero'));
-    s=await state();assert.equal(s.stage,'complete');assert.ok(Object.values(s.achievement).every(Boolean));
-    assert.equal(errors.length,0,errors.join('\n'));
-    await shot('10-complete');
-    console.log(name+': actual guided browser journey verified');
-  } finally {await ctx.close();}
+// Test the scroll-only and live opt-in journeys in disposable local fictional clinics.
+const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const url=process.env.BD_TEST_URL||'http://127.0.0.1:3000';
+assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname));
+const dir=process.env.BD_QA_DIR||'experience-qa';
+fs.mkdirSync(dir,{recursive:true});
+const roles=['patient','desk','doctor','owner','aftercare'];
+async function verify(browser,mobile){
+ const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,reducedMotion:'reduce'});
+ const page=await ctx.newPage(),errors=[],name=mobile?'mobile':'desktop';
+ page.on('pageerror',e=>errors.push(e.message));
+ const visible=sel=>page.locator(sel).waitFor({state:'visible',timeout:15000});
+ const state=async()=>{const r=await ctx.request.get(url+'/api/experience');assert.equal(r.status(),200);return r.json();};
+ const action=(role,a)=>page.locator('#story-'+role+' [data-relay-action="'+a+'"]').first().click();
+ const scroll=async(role,p)=>page.evaluate(([role,p])=>{const el=document.querySelector('#story-'+role),stick=el.querySelector('.relay-sticky'),top=parseFloat(getComputedStyle(stick).top)||0;const y=scrollY+el.getBoundingClientRect().top-top+(el.offsetHeight-stick.offsetHeight)*p;window.scrollTo({top:y,behavior:'instant'});},[role,p]);
+ const shot=async(step)=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),name+' horizontal overflow '+step);await page.screenshot({path:path.join(dir,name+'-'+step+'.png'),animations:'disabled'});};
+ const next=async(role,n)=>{await visible('#story-'+role+'.is-achieved');await scroll(role,.94);await visible(n==='complete'?'#story-complete':'#story-'+n);};
+ try{
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await visible('#story-patient');
+  assert.equal(await page.locator('#story-desk').isVisible(),false);
+  await shot('01-hero');
+  // The default scroll experience cannot create a fictional tenant.
+  for(let i=0;i<roles.length;i++){
+   const r=roles[i],n=roles[i+1]||'complete';
+   await scroll(r,.25);await visible('#story-'+r+' .relay-bubble.user');
+   assert.equal(await page.locator(n==='complete'?'#story-complete':'#story-'+n).isVisible(),false);
+   await scroll(r,.54);await visible('#story-'+r+' .relay-bubble.agent');
+   await scroll(r,.77);await visible('#story-'+r+'.is-achieved');
+   await shot('watch-'+r);
+   await scroll(r,.94);await visible(n==='complete'?'#story-complete':'#story-'+n);
+  }
+  assert.equal((await ctx.request.get(url+'/api/experience')).status(),401);
+  assert.equal((await (await ctx.request.get(url+'/api/experience/status')).json()).resumable,false);
+  await page.locator('#relay-live').click();
+  await visible('#story-patient.is-live .relay-micro');
+  assert.equal((await state()).appointment,null);
+  assert.equal(await page.locator('#story-desk').isVisible(),false);
+  await action('patient','example');await visible('#story-patient [data-relay-action=confirm]');
+  assert.equal((await state()).appointment,null);
+  assert.equal(await page.locator('#story-desk').isVisible(),false);
+  await action('patient','confirm');await visible('#story-patient.is-achieved');
+  let s=await state();const appt=s.appointment.id,oldTime=s.appointment.time;
+  assert.ok(s.appointment.token);
+  await action('patient','qr');await visible('#story-patient img[alt*="Single-use"]');
+  // No screenshots containing bearer QR tokens.
+  await action('patient','patient-app');
+  const back=page.locator('a[href="/#resume-story"]').filter({hasText:'Return to the guided experience'});
+  await back.waitFor({state:'visible',timeout:15000});await back.click();
+  await visible('#story-patient.is-live.is-achieved');assert.equal((await state()).appointment.id,appt);
+  await next('patient','desk');
+  await action('desk','example');await visible('#story-desk [data-relay-action=confirm]');await action('desk','confirm');
+  await page.waitForFunction(()=>document.querySelector('#story-desk .relay-screen').textContent.includes('Arrival and vitals recorded'));
+  await action('desk','example');await visible('#story-desk [data-relay-action=confirm]');s=await state();assert.equal(s.appointment.time,oldTime);assert.ok(s.proposed.plan.moves.length>0);
+  await action('desk','confirm');await visible('#story-desk.is-achieved');s=await state();assert.equal(s.appointment.id,appt);assert.notEqual(s.appointment.time,oldTime);await shot('live-desk');
+  await next('desk','doctor');
+  await action('doctor','doctor-block');await visible('#story-doctor [data-relay-action=confirm]');assert.equal((await state()).schedule.blocks.some(b=>b.start==='14:00'),false);await action('doctor','confirm');
+  await page.waitForFunction(()=>document.querySelector('#story-doctor .relay-screen').textContent.includes('calendar is blocked'));
+  assert.ok((await state()).schedule.blocks.some(b=>b.start==='14:00'));
+  await action('doctor','example');await visible('#story-doctor form[data-relay-form=rx]');assert.equal((await state()).rx.status,'draft');
+  assert.equal(await page.locator('#story-owner').isVisible(),false);
+  await page.locator('#story-doctor input[name=reviewed]').check();
+  await page.locator('#story-doctor form[data-relay-form=rx] button[type=submit]').click();
+  await visible('#story-doctor.is-achieved');assert.equal((await state()).rx.status,'approved');
+  await next('doctor','owner');assert.equal(await page.locator('#story-aftercare').isVisible(),false);
+  await action('owner','example');await visible('#story-owner.is-achieved');await shot('live-owner');
+  await next('owner','aftercare');await action('aftercare','read-approved');
+  await page.waitForFunction(()=>document.querySelector('#story-aftercare .relay-screen').textContent.includes('Approved instructions retrieved'));
+  await action('aftercare','example');await visible('#story-aftercare [data-relay-action=confirm]');await action('aftercare','confirm');await visible('#story-aftercare.is-achieved');await next('aftercare','complete');
+  s=await state();assert.equal(s.stage,'complete');assert.equal(s.appointment.id,appt);assert.ok(s.achievement.aftercare);assert.equal(errors.length,0,errors.join('\n'));
+  await shot('live-complete');console.log(name+': scroll-only and real fictional journeys passed');
+ }finally{await ctx.close();}
 }
 (async()=>{const b=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']}:{})});try{await verify(b,false);await verify(b,true);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -101,6 +101,7 @@
     @media (max-width: 560px) { .two, .steps { grid-template-columns: 1fr; } .top nav { display: none; } }
   </style>
   <link rel="stylesheet" href="/css/experience.css">
+  <link rel="stylesheet" href="/css/relay.css">
 </head>
 <body class="landing">
   <header class="top">
@@ -120,49 +121,33 @@
 
   <main>
     <div class="wrap">
-      <section class="cinema-hero" aria-labelledby="hero-h">
-        <div class="hero-light" aria-hidden="true"></div>
-        <div class="hero-content">
-          <div class="cinema-eyebrow"><span class="live-dot"></span> VOICE-FIRST HEALTHCARE · BUILT FOR INDIA</div>
-          <h1 id="hero-h">One conversation.<br><em>Care continues.</em></h1>
-          <p>Meet the voice assistant for the everyday work of small Indian clinics. From booking to the next visit, experience how one conversation connects care.</p>
-          <div class="cinema-actions"><a id="hero-demo" class="story-primary" href="#story">Experience Bharat Doctor <span aria-hidden="true">↘</span></a><a class="story-secondary" href="#register">Register your clinic</a></div>
-          <div class="language-line">తెలుగు <span>·</span> हिन्दी <span>·</span> ಕನ್ನಡ <span>·</span> English</div>
+      <section class="relay-hero" aria-labelledby="hero-h">
+        <div class="relay-hero-copy">
+          <div class="relay-eyebrow"><span></span> THE HUMAN RELAY · BUILT FOR INDIA</div>
+          <h1 id="hero-h">Healthcare.<br><em>In your voice.</em></h1>
+          <p>Patients speak. Clinics remember.<br>Doctors decide. Care continues.</p>
+          <div class="relay-hero-actions"><a class="relay-primary" id="hero-demo" href="#story">Experience one clinic visit <span aria-hidden="true">↓</span></a><a class="relay-outline" href="#register">Register your clinic</a></div>
+          <div class="relay-languages">తెలుగు <span>·</span> हिन्दी <span>·</span> ಕನ್ನಡ <span>·</span> English</div>
         </div>
-        <div class="hero-emblem" aria-hidden="true"><div class="emblem-orbit"></div><div class="emblem-orbit orbit-two"></div><img src="/icons/bharat-doctor-symbol.png" alt=""><div class="emblem-label">PATIENTS SPEAK.<br>CLINICS REMEMBER.</div></div>
-        <a class="scroll-cue" href="#story">FOLLOW ONE CLINIC VISIT <span>↓</span></a>
+        <div class="relay-hero-art" aria-label="Illustration of the Bharat Doctor assistant on a mobile phone">
+          <div class="hero-orbit orbit-a"></div><div class="hero-orbit orbit-b"></div>
+          <div class="relay-hero-phone"><div class="phone-island"></div><div class="hero-phone-head"><img src="/icons/bharat-doctor-symbol.png" alt=""> Bharat Doctor</div><p>Good morning.</p><h2>How can I<br>help you today?</h2><div class="relay-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="hero-phone-mic" aria-hidden="true"><span data-i="mic"></span></div><small>Speak in your language.</small></div>
+          <div class="hero-tag hero-tag-one"><span>✓</span><div>Appointment<br><b>Confirmed</b></div></div><div class="hero-tag hero-tag-two"><span>✓</span><div>Prescription<br><b>Doctor reviewed</b></div></div>
+        </div>
+        <a class="relay-scroll" href="#story">SCROLL TO HELP THE PEOPLE OF ONE CLINIC <span>↓</span></a>
       </section>
-      <section id="story" class="story-intro" aria-labelledby="story-title">
-        <span class="kicker">THE CONNECTED CLINIC · INTERACTIVE EXPERIENCE</span><h2 id="story-title">A day in a Bharat Doctor clinic.</h2><p>Become the patient, front desk, doctor and owner. Try the assistant in each chapter and watch the <strong>same fictional visit</strong> move through the clinic.</p><div class="story-disclaimer"><span>●</span> Fictional rehearsal · AI-generated scenes · No signup · Voice optional · No real patient details</div>
-        <nav class="story-index" aria-label="Experience chapters"><a href="#story-patient"><span>01</span> Patient</a><a href="#story-desk"><span>02</span> Front desk</a><a href="#story-doctor"><span>03</span> Doctor</a><a href="#story-owner"><span>04</span> Owner</a><a href="#story-aftercare"><span>05</span> At home</a></nav>
+      <section class="relay-intro" id="story" aria-labelledby="story-title">
+        <div class="relay-eyebrow"><span></span> A DAY IN A CLINIC</div>
+        <h2 id="story-title">One visit.<br>Five human moments.</h2>
+        <p>Meet Asha. Follow her story through the clinic, from her first token to her next visit.</p>
+        <div class="relay-modebar"><span class="relay-mode"><i></i><b id="relay-mode-label">Scroll to watch</b></span><button class="relay-outline relay-live-toggle" id="relay-live" type="button" hidden>Try it live with your voice</button><small id="relay-mode-note">Illustrative journey · fictional people and records · AI-generated scenes</small></div>
       </section>
-      <section id="story-patient" class="story-chapter" data-story-stage="patient" aria-labelledby="chapter-patient-title">
-        <div class="chapter-scene"><div class="chapter-photo photo-patient" role="img" aria-label="Illustrative fictional clinic character: Asha Demo · patient"><div class="photo-before"></div><div class="photo-after"></div><span class="photo-state">BEFORE · THE EVERYDAY REALITY</span><span class="photo-caption">Asha Demo · patient</span></div>
-          <div class="chapter-copy"><span class="chapter-number">CHAPTER 01 <span></span> The patient</span><h2 id="chapter-patient-title">“When will it be my turn?”</h2><p class="pain">Uncertain queues. Repeated details. A paper token.</p><div class="story-solution"><img src="/icons/bharat-doctor-symbol.png" alt=""><div><small>HERE'S HOW BHARAT DOCTOR HELPS</small><strong>A confirmed visit and a digital token.</strong></div></div><blockquote>“Book a routine check-up for fictional patient Asha Demo.”</blockquote><button class="chapter-activate" type="button" data-story-open="patient" disabled><span class="chapter-activate-mark"><img src="/icons/bharat-doctor-symbol.png" alt=""></span><span><b>Speak to Bharat Doctor</b><small>Try this chapter</small></span><span aria-hidden="true">↗</span></button><button type="button" class="chapter-example" data-story-example="patient" disabled>Try an example command instead</button><p class="chapter-status" data-story-status>Preparing the interactive experience…</p></div></div>
-        <div class="chapter-workspace" data-story-mount="patient"></div>
+      <div id="relay-story" aria-label="The connected clinic experience">
+        <noscript><p>Enable JavaScript for the interactive journey, or open <a href="/experience">the guided demo</a>.</p></noscript>
+      </div>
+      <section class="relay-finale" id="story-complete" aria-labelledby="finale-title" hidden>
+        <div class="relay-eyebrow"><span></span> THE HUMAN RELAY · COMPLETE</div><h2 id="finale-title">One story.<br><em>Care continues.</em></h2><p id="relay-finale-summary">You have seen how a single fictional visit connects the entire clinic.</p><div id="relay-receipt"></div><div class="relay-finale-actions"><a class="relay-primary" href="#register">Register your clinic <span aria-hidden="true">→</span></a><button class="relay-outline" id="relay-replay" type="button">Watch again</button></div>
       </section>
-      <section id="story-desk" class="story-chapter" data-story-stage="desk" aria-labelledby="chapter-desk-title">
-        <div class="chapter-scene"><div class="chapter-photo photo-desk" role="img" aria-label="Illustrative fictional clinic character: Swathi · front desk"><div class="photo-before"></div><div class="photo-after"></div><span class="photo-state">BEFORE · THE EVERYDAY REALITY</span><span class="photo-caption">Swathi · front desk</span></div>
-          <div class="chapter-copy"><span class="chapter-number">CHAPTER 02 <span></span> The front desk</span><h2 id="chapter-desk-title">“How do I manage all of this?”</h2><p class="pain">Calls, registration, vitals and a doctor who is running late.</p><div class="story-solution"><img src="/icons/bharat-doctor-symbol.png" alt=""><div><small>HERE'S HOW BHARAT DOCTOR HELPS</small><strong>A patient record and a coordinated queue.</strong></div></div><blockquote>“Doctor will be 30 minutes late. Please rearrange the affected appointments.”</blockquote><button class="chapter-activate" type="button" data-story-open="desk" disabled><span class="chapter-activate-mark"><img src="/icons/bharat-doctor-symbol.png" alt=""></span><span><b>Speak to Bharat Doctor</b><small>Try this chapter</small></span><span aria-hidden="true">↗</span></button><button type="button" class="chapter-example" data-story-example="desk" disabled>Try an example command instead</button><p class="chapter-status" data-story-status>Preparing the interactive experience…</p></div></div>
-        <div class="chapter-workspace" data-story-mount="desk"></div>
-      </section>
-      <section id="story-doctor" class="story-chapter" data-story-stage="doctor" aria-labelledby="chapter-doctor-title">
-        <div class="chapter-scene"><div class="chapter-photo photo-doctor" role="img" aria-label="AI-generated illustrative clinician"><div class="photo-before"></div><div class="photo-after"></div><span class="photo-state">BEFORE · THE EVERYDAY REALITY</span><span class="photo-caption">Clinician · illustrative scene</span></div>
-          <div class="chapter-copy"><span class="chapter-number">CHAPTER 03 <span></span> The doctor</span><h2 id="chapter-doctor-title">“I want to focus on my patient.”</h2><p class="pain">Patient history, notes and prescriptions all demand attention.</p><div class="story-solution"><img src="/icons/bharat-doctor-symbol.png" alt=""><div><small>HERE'S HOW BHARAT DOCTOR HELPS</small><strong>A reviewed prescription, ready to share.</strong></div></div><blockquote>“Show the intake and vitals.”</blockquote><button class="chapter-activate" type="button" data-story-open="doctor" disabled><span class="chapter-activate-mark"><img src="/icons/bharat-doctor-symbol.png" alt=""></span><span><b>Speak to Bharat Doctor</b><small>Try this chapter</small></span><span aria-hidden="true">↗</span></button><button type="button" class="chapter-example" data-story-example="doctor" disabled>Try an example command instead</button><p class="chapter-status" data-story-status>Preparing the interactive experience…</p></div></div>
-        <div class="chapter-workspace" data-story-mount="doctor"></div>
-      </section>
-      <section id="story-owner" class="story-chapter" data-story-stage="owner" aria-labelledby="chapter-owner-title">
-        <div class="chapter-scene"><div class="chapter-photo photo-owner" role="img" aria-label="Illustrative fictional clinic character: Clinic owner"><div class="photo-before"></div><div class="photo-after"></div><span class="photo-state">BEFORE · THE EVERYDAY REALITY</span><span class="photo-caption">Clinic owner</span></div>
-          <div class="chapter-copy"><span class="chapter-number">CHAPTER 04 <span></span> The clinic owner</span><h2 id="chapter-owner-title">“How did my clinic do today?”</h2><p class="pain">Separate registers, appointment counts and collections.</p><div class="story-solution"><img src="/icons/bharat-doctor-symbol.png" alt=""><div><small>HERE'S HOW BHARAT DOCTOR HELPS</small><strong>One view of actual clinic activity.</strong></div></div><blockquote>“How many OPD visits did we complete today?”</blockquote><button class="chapter-activate" type="button" data-story-open="owner" disabled><span class="chapter-activate-mark"><img src="/icons/bharat-doctor-symbol.png" alt=""></span><span><b>Speak to Bharat Doctor</b><small>Try this chapter</small></span><span aria-hidden="true">↗</span></button><button type="button" class="chapter-example" data-story-example="owner" disabled>Try an example command instead</button><p class="chapter-status" data-story-status>Preparing the interactive experience…</p></div></div>
-        <div class="chapter-workspace" data-story-mount="owner"></div>
-      </section>
-      <section id="story-aftercare" class="story-chapter" data-story-stage="aftercare" aria-labelledby="chapter-aftercare-title">
-        <div class="chapter-scene"><div class="chapter-photo photo-aftercare" role="img" aria-label="Illustrative fictional clinic character: Asha Demo · at home"><div class="photo-before"></div><div class="photo-after"></div><span class="photo-state">BEFORE · THE EVERYDAY REALITY</span><span class="photo-caption">Asha Demo · at home</span></div>
-          <div class="chapter-copy"><span class="chapter-number">CHAPTER 05 <span></span> Back to the patient</span><h2 id="chapter-aftercare-title">“What happens after I go home?”</h2><p class="pain">Paper prescriptions and uncertain follow-up instructions.</p><div class="story-solution"><img src="/icons/bharat-doctor-symbol.png" alt=""><div><small>HERE'S HOW BHARAT DOCTOR HELPS</small><strong>The same care record, ready for the next visit.</strong></div></div><blockquote>“Read my doctor-approved prescription.”</blockquote><button class="chapter-activate" type="button" data-story-open="aftercare" disabled><span class="chapter-activate-mark"><img src="/icons/bharat-doctor-symbol.png" alt=""></span><span><b>Speak to Bharat Doctor</b><small>Try this chapter</small></span><span aria-hidden="true">↗</span></button><button type="button" class="chapter-example" data-story-example="aftercare" disabled>Try an example command instead</button><p class="chapter-status" data-story-status>Preparing the interactive experience…</p></div></div>
-        <div class="chapter-workspace" data-story-mount="aftercare"></div>
-      </section>
-      <section class="story-finale" id="story-complete" data-story-stage="complete" aria-labelledby="finale-title"><div class="finale-copy"><span class="cinema-eyebrow">ONE VISIT · EVERY PERSPECTIVE</span><h2 id="finale-title">Care, connected.</h2><p>Imagine your clinic working this way. Every day.</p><a class="story-primary" href="#register">Register your clinic →</a><a class="story-secondary" href="#story">Explore the experience</a></div><div data-story-mount="complete"></div></section>
-      <div id="experience" class="guide-main embedded-guide" data-embedded="true" aria-live="polite" hidden></div>
       <section id="film" aria-labelledby="film-h">
         <h2 class="h" id="film-h">See a clinic visit from booking to follow-up</h2>
         <p class="lead">A walkthrough of the Bharat Doctor 5.0 hackathon candidate, recorded with fictional patients.</p>
@@ -289,13 +274,11 @@
   </footer>
 
   <div class="journey-invite" id="journey-invite" hidden>
-    <div class="invite-card" id="invite-card" hidden><button type="button" class="invite-close" id="invite-close" aria-label="Dismiss invitation">×</button><small>MEET BHARAT DOCTOR</small><h3>What if one conversation could simplify an entire clinic visit?</h3><p>Try it yourself in a private fictional clinic.</p><a class="btn primary block" href="#story-patient" id="invite-start">Start the experience →</a><a class="invite-secondary" href="#demo-section" id="invite-explore">Explore independently</a><button class="invite-secondary" id="invite-later" type="button">Not now</button></div>
+    <div class="invite-card" id="invite-card" hidden><button type="button" class="invite-close" id="invite-close" aria-label="Dismiss invitation">×</button><small>MEET BHARAT DOCTOR</small><h3>What if one conversation could simplify an entire clinic visit?</h3><p>Try it yourself in a private fictional clinic.</p><a class="btn primary block" href="#story" id="invite-start">Start the experience →</a><a class="invite-secondary" href="#demo-section" id="invite-explore">Explore independently</a><button class="invite-secondary" id="invite-later" type="button">Not now</button></div>
     <button class="invite-orb" type="button" id="invite-toggle" aria-label="Experience Bharat Doctor" aria-expanded="false" aria-controls="invite-card"><img src="/icons/bharat-doctor-symbol.png" alt=""><span>Experience<br>Bharat Doctor</span></button>
   </div>
   <link rel="stylesheet" href="/css/landing-journey.css">
-  <link rel="stylesheet" href="/css/guided.css">
-  <link rel="stylesheet" href="/css/cinematic-landing.css">
   <script type="module" src="/js/landing.js"></script>
-  <script type="module" src="/js/guided.js"></script>
+  <script type="module" src="/js/relay.js"></script>
 </body>
 </html>
