@@ -36,3 +36,17 @@ test('portraits are separate from the story copy and load lazily', () => {
   assert.equal([...relay.matchAll(/loading="lazy" decoding="async"/g)].length,2);
   assert.match(read('css/relay.css'), /\.landing-home main > \.wrap \{ max-width:none; padding:0; \}/);
 });
+
+test('hero and story use shared realistic handset hardware without replacing the functional screen', () => {
+  const home=read('index.html'), relay=read('js/relay.js'), css=read('css/phone-hardware.css');
+  assert.match(home,/href="\/css\/phone-hardware\.css"/);
+  assert.match(home,/relay-hero-phone bd-handset/);
+  assert.match(home,/id="bd-handset-hardware"/);
+  assert.match(home,/id="bd-handset-status"/);
+  assert.match(relay,/relay-phone bd-handset/);
+  assert.match(relay,/bd-handset-hardware/);
+  assert.match(relay,/bd-handset-status/);
+  assert.match(css,/aspect-ratio: 9 \/ 19\.5/);
+  assert.match(css,/\.bd-display\s*\{/);
+  assert.match(css,/\.relay-chapter:not\(\.is-live\) \.relay-screen\[data-watch-phase="0"\]/);
+});

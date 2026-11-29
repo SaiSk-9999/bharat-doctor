@@ -22,11 +22,19 @@ async function verify(browser,mobile){
   assert.equal(await page.locator('#story-desk').isVisible(),false);
   assert.equal(await page.locator('video, #reg-form').count(),0);
   assert.ok(await page.evaluate(()=>document.querySelector('.relay-hero').getBoundingClientRect().width>=innerWidth-2));
+  const handset=async sel=>{
+   await visible(sel+' .bd-display');
+   const box=await page.locator(sel).evaluate(el=>({w:el.offsetWidth,h:el.offsetHeight,display:el.querySelector('.bd-display').getBoundingClientRect().height,status:!!el.querySelector('.bd-status'),footer:!!el.querySelector('.relay-phone-footer')}));
+   assert.ok(Math.abs(box.h/box.w-19.5/9)<.12,name+' incorrect handset proportions '+JSON.stringify(box));
+   assert.ok(box.status&&box.footer&&box.display>0,name+' incomplete handset');
+  };
+  await handset('.relay-hero-phone');
   await shot('01-hero');
   // The default scroll experience cannot create a fictional tenant.
   for(let i=0;i<roles.length;i++){
    const r=roles[i],n=roles[i+1]||'complete';
    await scroll(r,.25);await visible('#story-'+r+' .relay-bubble.user');
+   await handset('#story-'+r+' .relay-phone');
    assert.equal(await page.locator(n==='complete'?'#story-complete':'#story-'+n).isVisible(),false);
    await scroll(r,.54);await visible('#story-'+r+' .relay-bubble.agent');
    await scroll(r,.77);await visible('#story-'+r+'.is-achieved');

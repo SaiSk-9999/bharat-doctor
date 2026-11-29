@@ -1,0 +1,241 @@
+/* Original, realistic edge-to-edge handset housing — not a screenshot.
+   Live and illustrated content share the same accessible DOM inside the glass. */
+.bd-handset {
+  --frame: 7px;
+  --rim-radius: 43px;
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 9 / 19.5;
+  border: 0;
+  border-radius: var(--rim-radius);
+  padding: var(--frame);
+  overflow: visible;
+  background:
+    linear-gradient(112deg, #a9b8c8 0%, #eef2f4 11%, #8897a7 27%, #354253 48%, #9aa9b7 71%, #c5cbd1 88%, #596777 100%);
+  box-shadow:
+    0 1px 1px #edf3fb8c inset,
+    0 0 0 1px #c5ced940,
+    0 3px 8px #0007,
+    0 28px 66px #0008,
+    0 0 44px #6ca5ff16;
+}
+.bd-handset::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  border-radius: calc(var(--rim-radius) - 2px);
+  background: #090b10;
+  box-shadow: inset 0 0 0 1px #c7d0da3d, inset 0 0 0 3px #0a0a0d;
+}
+.bd-handset::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  border: 1px solid #f2f5ff29;
+  pointer-events: none;
+  z-index: 3;
+}
+.bd-device-switch, .bd-volume-up, .bd-volume-down, .bd-power {
+  position: absolute;
+  z-index: -2;
+  display: block;
+  width: 4px;
+  border-radius: 3px 1px 1px 3px;
+  background: linear-gradient(90deg, #405061, #b9c6d0 50%, #69788a);
+  box-shadow: -1px 0 2px #0007, inset 0 1px #eef5ff8c;
+  pointer-events: none;
+}
+.bd-device-switch { left: -3px; top: 16%; height: 4%; }
+.bd-volume-up { left: -3px; top: 24%; height: 8%; }
+.bd-volume-down { left: -3px; top: 34%; height: 8%; }
+.bd-power { right: -3px; top: 26%; height: 12%; border-radius: 1px 3px 3px 1px; }
+.bd-display {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: calc(var(--rim-radius) - var(--frame));
+  border: 1px solid #04070c;
+  background: #f6f8fd;
+  color: #122440;
+  box-shadow: 0 0 0 1px #0008;
+}
+.bd-display::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: inset 1px 1px 0 #ffffff2b, inset -1px -1px 0 #ffffff14;
+}
+.bd-status {
+  min-height: 31px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 35% minmax(0,1fr);
+  position: relative;
+  align-items: center;
+  flex: none;
+  padding: 4px 13px 0;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.035em;
+}
+.bd-time { font-size: 10px; font-weight: 750; white-space: nowrap; justify-self: start; }
+.bd-status .phone-island {
+  position: relative;
+  inset: auto;
+  transform: none;
+  width: 100%;
+  max-width: 80px;
+  height: 19px;
+  align-self: center;
+  justify-self: center;
+  background: #05060a;
+  border: 1px solid #10141b;
+  border-radius: 20px;
+  box-shadow: inset 0 -1px 1px #252a34;
+}
+.bd-status .phone-island i {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 43% 40%, #344a74 0%, #152034 25%, #0b1423 50%, #06080d 72%);
+  box-shadow: 0 0 0 1px #202735;
+}
+.bd-indicators { display: flex; align-items: center; justify-self: end; gap: 3px; min-width: 0; }
+.bd-indicators svg { flex: none; fill: currentColor; }
+.bd-handset .relay-phone-footer {
+  width: 28%;
+  height: 4px;
+  margin: 5px auto 7px;
+  background: currentColor;
+  opacity: .88;
+  border-radius: 10px;
+  flex: none;
+}
+
+/* Hero: a full-height glass display rather than a large hollow blue illustration. */
+.relay-hero-phone.bd-handset {
+  width: min(284px, calc(min(65svh, 552px) * 9 / 19.5));
+  height: auto;
+  max-height: none;
+  align-items: stretch;
+  padding: var(--frame);
+  transform: rotate(-7deg);
+}
+.relay-hero-phone .bd-display {
+  color: #f1f6ff;
+  background: radial-gradient(ellipse at 50% 50%,#1a3764 0%,#101c35 39%,#0a1325 80%);
+}
+.bd-hero-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: safe center;
+  align-items: center;
+  padding: 9px 14px;
+  text-align: center;
+}
+.bd-hero-content > p { color: #a9b9d3; font-size: 12px; }
+.bd-hero-content > small { color: #b1c2de; font-size: 10px; }
+.bd-hero-content .hero-phone-head { margin: 8px 0 23px; }
+.bd-hero-content h2 { font-size: clamp(20px, 1.9vw, 26px); }
+.bd-hero-content .hero-phone-mic { box-shadow: 0 0 0 6px #619aff17, 0 0 0 12px #2b70fd0f, 0 9px 26px #184ba96b; }
+
+/* Five scenes: real handset proportions plus working, independently scrollable live UI. */
+.relay-phone.bd-handset {
+  --rim-radius: 40px;
+  width: min(100%, 304px, calc((var(--scene-height) - 140px) * 9 / 19.5));
+  height: auto;
+  max-height: none;
+  display: block;
+  flex: none;
+  padding: var(--frame);
+  color: #122440;
+}
+.relay-phone .relay-phone-head {
+  margin: 4px 12px 0;
+  padding: 12px 0 10px;
+  border-bottom: 1px solid #e0e7f2;
+  font-size: 11px;
+  flex: none;
+}
+.relay-phone-head img { width: 23px; }
+.relay-phone-head small { font-size: 8px; padding: 4px 6px; }
+.relay-phone .relay-screen {
+  padding: 13px 12px 8px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.relay-phone .relay-phone-title { font-size: 19px; }
+.relay-phone .relay-bubble { font-size: 12px; }
+.relay-chapter:not(.is-live) .relay-screen {
+  justify-content: safe center;
+  overflow: hidden;
+  overscroll-behavior: auto;
+}
+.relay-chapter:not(.is-live) .relay-screen[data-watch-phase="0"] {
+  text-align: center;
+  align-items: center;
+}
+.bd-assistant-emblem { width: 48px; height: 48px; border-radius: 17px; background: #e3edff; display: grid; place-items: center; margin: 0 auto 8px; }
+.bd-assistant-emblem img { width: 30px; height: auto; }
+.relay-chapter:not(.is-live) .relay-screen[data-watch-phase="0"] .relay-wave { margin: 13px 0; }
+.relay-chapter:not(.is-live) .relay-screen[data-watch-phase="0"] .relay-phone-title { font-size: 22px; }
+
+/* Keep the frame believable on small screens without clipping the live controls. */
+@media(max-width:1050px) {
+  .relay-hero-phone.bd-handset { width: min(248px, calc(52svh * 9 / 19.5)); }
+}
+@media(max-width:700px) {
+  .bd-handset { --frame: 5px; --rim-radius: 31px; }
+  .relay-hero-phone.bd-handset { width: 151px; height:auto; max-height:none; }
+  .relay-hero-phone .bd-status { min-height: 26px; padding:3px 8px 0; }
+  .bd-hero-content { padding: 5px 9px; }
+  .bd-hero-content .hero-phone-head { margin: 4px 0 12px; font-size: 9px; }
+  .bd-hero-content h2 { font-size: 18px; }
+  .relay-hero-phone .bd-hero-content .hero-phone-mic { width:38px; height:38px; margin:5px 0; }
+  .bd-hero-content > p,.bd-hero-content > small { font-size:9px; }
+  .relay-phone.bd-handset {
+    --frame: 5px; --rim-radius: 30px;
+    width: min(100%, 246px, max(166px, calc((var(--scene-height) - 315px) * 9 / 19.5)));
+  }
+  .bd-status { min-height: 25px; padding: 3px 10px 0; }
+  .bd-time { font-size:9px; }
+  .bd-status .phone-island { height: 15px; max-width: 64px; }
+  .bd-status .phone-island i { width:5px; height:5px; }
+  .bd-indicators { gap: 2px; }
+  .bd-indicators svg:nth-child(1) { width: 10px; height: 8px; }
+  .bd-indicators svg:nth-child(2) { width: 10px; height: 9px; }
+  .bd-indicators svg:nth-child(3) { width: 14px; height: 8px; }
+  .relay-phone .relay-phone-head { margin: 1px 8px 0; padding: 8px 0 7px; font-size:10px; gap:5px; }
+  .relay-phone .relay-phone-head img { width:18px; }
+  .relay-phone .relay-phone-head small { font-size:7px; padding:3px 5px; }
+  .relay-phone .relay-screen { padding: 7px 8px 4px; }
+  .relay-phone .relay-phone-title,.relay-chapter:not(.is-live) .relay-screen[data-watch-phase="0"] .relay-phone-title { font-size: 17px; }
+  .relay-phone .relay-bubble { font-size:11px; }
+  .bd-assistant-emblem { width:36px; height:36px; border-radius:12px; }
+  .bd-assistant-emblem img { width:22px; }
+  .bd-handset .relay-phone-footer { height:3px; margin:4px auto 5px; }
+}
+@media(max-height:700px) and (min-width:701px) {
+  .relay-hero-phone.bd-handset { width: min(210px, calc(51svh * 9 / 19.5)); }
+  .bd-handset { --frame: 6px; --rim-radius: 32px; }
+  .relay-phone.bd-handset { --frame: 6px; --rim-radius: 33px; width:min(100%,246px,calc((var(--scene-height) - 110px) * 9 / 19.5)); }
+  .bd-status { min-height:26px; }
+  .bd-status .phone-island { height:16px; }
+  .relay-phone .relay-phone-head { padding:8px 0; }
+  .relay-phone .relay-screen { padding:8px 10px 5px; }
+}
