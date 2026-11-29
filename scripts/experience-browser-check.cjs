@@ -20,6 +20,8 @@ async function verify(browser,mobile){
   await page.goto(url,{waitUntil:'domcontentloaded'});
   await visible('#story-patient');
   assert.equal(await page.locator('#story-desk').isVisible(),false);
+  assert.equal(await page.locator('video, #reg-form').count(),0);
+  assert.ok(await page.evaluate(()=>document.querySelector('.relay-hero').getBoundingClientRect().width>=innerWidth-2));
   await shot('01-hero');
   // The default scroll experience cannot create a fictional tenant.
   for(let i=0;i<roles.length;i++){
@@ -28,6 +30,8 @@ async function verify(browser,mobile){
    assert.equal(await page.locator(n==='complete'?'#story-complete':'#story-'+n).isVisible(),false);
    await scroll(r,.54);await visible('#story-'+r+' .relay-bubble.agent');
    await scroll(r,.77);await visible('#story-'+r+'.is-achieved');
+   const portrait=await page.locator('#story-'+r+' .relay-portrait-frame').boundingBox();
+   assert.ok(portrait && portrait.width<=(mobile?160:370)+2,name+' oversized portrait');
    await shot('watch-'+r);
    await scroll(r,.94);await visible(n==='complete'?'#story-complete':'#story-'+n);
   }
@@ -69,7 +73,31 @@ async function verify(browser,mobile){
   await page.waitForFunction(()=>document.querySelector('#story-aftercare .relay-screen').textContent.includes('Approved instructions retrieved'));
   await action('aftercare','example');await visible('#story-aftercare [data-relay-action=confirm]');await action('aftercare','confirm');await visible('#story-aftercare.is-achieved');await next('aftercare','complete');
   s=await state();assert.equal(s.stage,'complete');assert.equal(s.appointment.id,appt);assert.ok(s.achievement.aftercare);assert.equal(errors.length,0,errors.join('\n'));
-  await shot('live-complete');console.log(name+': scroll-only and real fictional journeys passed');
+  await shot('live-complete');
+  await page.locator('#story-complete a[href="/register"]').click();
+  await page.waitForURL('**/register');
+  await visible('#reg-form');
+  assert.equal(await page.locator('video,#relay-story').count(),0);
+  await shot('registration');
+  // Form validation and submission are checked against the disposable server only.
+  await page.waitForTimeout(3100);
+  await page.locator('#reg-submit').click();
+  await page.waitForFunction(()=>document.getElementById('e-clinic_name').textContent.length>0);
+  await page.locator('#clinic_name').fill('Fictional Browser QA '+name);
+  await page.locator('#contact_name').fill('Test Owner');
+  await page.locator('#mobile').fill(mobile?'9000000124':'9000000123');
+  await page.locator('#city').fill('Test City');
+  await page.locator('#locality').fill('Test Colony');
+  await page.locator('label:has(input[name=doctors][value="1"])').click();
+  await page.locator('label:has(input[name=daily_patients][value="30-60"])').click();
+  await page.locator('label:has(input[name=contact_pref][value="call"])').click();
+  await page.locator('#consent').check();
+  await page.waitForTimeout(3100);
+  await page.locator('#reg-submit').click();
+  await visible('#reg-box .done .ref');
+  assert.match(await page.locator('#reg-box .ref').textContent(),/^BD-[A-Z0-9]{6}$/);
+  assert.equal(errors.length,0,errors.join('\n'));
+  console.log(name+': scroll-only and real fictional journeys passed');
  }finally{await ctx.close();}
 }
 (async()=>{const b=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']}:{})});try{await verify(b,false);await verify(b,true);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

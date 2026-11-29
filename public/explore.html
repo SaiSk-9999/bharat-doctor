@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Explore Bharat Doctor · Safety and FAQ</title>
+  <meta name="description" content="Bharat Doctor connects the waiting room, front desk, doctor and patient by voice, in Telugu, Hindi, Kannada and English. Register your clinic or try the demo.">
+  <meta name="theme-color" content="#090f1d">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/marketing.css">
+  <link rel="stylesheet" href="/css/relay.css">
+</head>
+<body class="landing landing-explore">
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Bharat Doctor home"><img src="/icons/bharat-doctor-symbol.png" alt="" width="40" height="26"><b>Bharat Doctor</b></a>
+      <nav aria-label="Sections">
+        <a class="opt" href="/#story" id="nav-demo">Experience</a>
+        <a class="opt" href="/explore#faq">FAQ</a>
+        <a class="opt" href="/app">Patient app</a>
+        <a href="/staff">Sign in</a>
+      </nav>
+      <a class="btn primary sm cta" href="/register">Register your clinic <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="explore-intro"><span class="relay-eyebrow"><span></span> EXPLORE THE WORKSPACE</span><h1>Every side of the clinic.</h1><p class="lead">Explore independently, or return to the connected experience.</p><a class="relay-primary" href="/#story">Experience one clinic visit →</a><p id="demo-unavailable" class="muted" hidden>The independent demo is unavailable on this deployment. You can still watch the illustrative journey.</p></section>
+      <section id="demo-section" aria-labelledby="demo-h" hidden>
+        <span class="kicker">Try the demo</span>
+        <h2 class="h" id="demo-h">Explore every side of the clinic</h2>
+        <a class="btn primary lg" href="/experience" data-experience-link>Start the guided experience →</a><p class="lead">Or explore independently. "Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Start as a fictional patient in one tap, or sign in to a staff role using its demo PIN. Open two roles in two tabs to follow the same visit.</p>
+        <div class="demo-banner" role="note"><span data-i="alert"></span>Demo clinic: fictional data. Do not enter real patient information.</div>
+        <div class="roles">
+          <article class="role"><h3><span data-i="mic"></span>Bharat Doctor check-in</h3>
+            <dl class="cred"><dt>Unlock PIN</dt><dd>4444</dd><dt>Say you are</dt><dd>Lakshmi</dd></dl>
+            <ol><li>Unlock the device with the PIN.</li><li>Tap <i>Tap and speak</i> and describe a problem in any of the four languages.</li><li>Get a token and a QR code for the phone.</li></ol>
+            <a class="btn soft block" href="/kiosk" target="_blank" rel="noopener">Open check-in</a></article>
+          <article class="role demo-patient-role"><div class="demo-role-label">START HERE</div><h3><span data-i="smartphone"></span>Patient</h3>
+            <p>Experience your own fictional patient profile. Book a visit, follow the queue, then see the clinician’s approved prescription.</p>
+            <p class="small muted">No phone number or PIN required for the temporary demo. Never enter real medical information.</p>
+            <a class="btn primary block" id="patient-demo-link" href="/app" target="_blank" rel="noopener">Explore as demo patient</a>
+            <a href="/app">Existing patient sign in</a></article>
+          <article class="role"><h3><span data-i="users"></span>Front desk</h3>
+            <dl class="cred"><dt>Sign in as</dt><dd>Swathi</dd><dt>PIN</dt><dd>4444</dd></dl>
+            <ol><li>Check in the waiting patients and watch the queue.</li><li>Say "Dr. Rao is 30 minutes late" and confirm the preview.</li><li>Block a doctor's hour and see patients move in order.</li></ol>
+            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the front desk</a></article>
+          <article class="role"><h3><span data-i="stethoscope"></span>Doctor</h3>
+            <dl class="cred"><dt>Sign in as</dt><dd>Dr. Fatima</dd><dt>PIN</dt><dd>2222</dd></dl>
+            <ol><li>Open a waiting patient and read the summary.</li><li>Record with consent, or dictate "Paracetamol 650, 1-0-1, 3 days".</li><li>Fill any flagged gap and approve the prescription.</li></ol>
+            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the doctor workspace</a></article>
+          <article class="role"><h3><span data-i="gauge"></span>Clinic owner</h3>
+            <dl class="cred"><dt>Sign in as</dt><dd>Dr. Rao</dd><dt>PIN</dt><dd>1111</dd></dl>
+            <ol><li>See the day at a glance: visits, waits, follow-ups.</li><li>Open Setup to see doctors, timings and staff.</li><li>Dr. Rao also works as a doctor.</li></ol>
+            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the owner view</a></article>
+        </div>
+        <p class="small muted" style="margin-top:12px">The demo resets to its starting data regularly. Live voice has a daily limit; when it is reached, the demo switches to typing.</p>
+      </section>
+      <section aria-labelledby="trust-h">
+        <span class="kicker">Safety and trust</span>
+        <h2 class="h" id="trust-h">The doctor decides. Always.</h2>
+        <div class="trust">
+          <div><span data-i="checkCircle"></span><p><b>AI drafts, the doctor approves.</b> Bharat Doctor never diagnoses or prescribes. Only the doctor's tap approves a prescription.</p></div>
+          <div><span data-i="checkCircle"></span><p><b>Consent before recording.</b> The patient is asked before a consultation is recorded. Audio is turned into notes and not stored.</p></div>
+          <div><span data-i="checkCircle"></span><p><b>A person confirms every change.</b> Voice commands at the desk show a preview first; nothing happens until someone confirms.</p></div>
+          <div><span data-i="checkCircle"></span><p><b>Your phones, your computers.</b> No tablets or special hardware to buy. Patients use their own phones; no app store needed.</p></div>
+        </div>
+      </section>
+      <section id="faq" class="faq" aria-labelledby="faq-h">
+        <span class="kicker">Questions</span>
+        <h2 class="h" id="faq-h">Frequently asked</h2>
+        <details><summary>What happens after I register?</summary><p>You get a reference number. Our team contacts you on the channel you chose, shows you the product, and if it fits your clinic, sets it up with you in person.</p></details>
+        <details><summary>Do we need to buy tablets or other hardware?</summary><p>No. Bharat Doctor runs in the browser on the phones and computers your clinic already uses. Patients use their own phones.</p></details>
+        <details><summary>Which languages does it support?</summary><p>Telugu, Hindi, Kannada and English, for speaking, reading and listening.</p></details>
+        <details><summary>Does the AI make medical decisions?</summary><p>No. It turns speech into text and drafts notes and prescriptions. The doctor reviews and approves everything; nothing reaches the patient without the doctor's approval.</p></details>
+        <details><summary>Is the demo using real patients?</summary><p>No. The demo clinic and all its patients are fictional. Please don't enter real patient information in the demo.</p></details>
+      </section>
+  </main>
+  <footer><div class="wrap"><span>© Bharat Doctor · Working prototype</span><a href="/">Return home</a><a href="/register">Register your clinic</a></div></footer>
+  <script type="module" src="/js/landing.js"></script>
+</body>
+</html>

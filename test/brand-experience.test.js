@@ -4,11 +4,13 @@ import { readFileSync, existsSync } from 'node:fs';
 const read = (file) => readFileSync(new URL('../public/' + file, import.meta.url), 'utf8');
 
 test('Every entry page and install manifest uses the shared Bharat Doctor identity', () => {
-  for (const page of ['index.html', 'staff.html', 'app.html', 'kiosk.html', 'founder.html']) {
+  for (const page of ['index.html', 'register.html', 'explore.html', 'staff.html', 'app.html', 'kiosk.html', 'founder.html']) {
     assert.match(read(page), /href="\/icons\/icon-192\.png"/);
     assert.doesNotMatch(read(page), /href="\/icons\/icon\.svg"/);
   }
-  assert.match(read('index.html'), /src="\/icons\/bharat-doctor-logo\.png"/);
+  for (const page of ['index.html', 'register.html', 'explore.html']) {
+    assert.match(read(page), /class="brand"[^>]*><img src="\/icons\/bharat-doctor-symbol\.png"[^>]*><b>Bharat Doctor<\/b>/);
+  }
   for (const manifest of ['app.webmanifest', 'kiosk.webmanifest']) {
     const m = JSON.parse(read(manifest));
     assert.match(m.name, /Bharat Doctor/);
