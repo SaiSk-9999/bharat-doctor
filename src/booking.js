@@ -73,7 +73,7 @@ export function cancelFromApp(patientId, appointmentId) {
   const a = S.getAppointment(Number(appointmentId));
   if (!a || a.patient_id !== patientId) throw new S.AppError('not_found', 'Not found.', 404);
   if (a.checked_in_at || !['registered', 'vitals', 'waiting'].includes(a.status)) throw new S.AppError('cannot_cancel', 'This visit can’t be cancelled from the app now. Please tell the front desk.', 409);
-  return S.cancel(a.id, 'Cancelled by the patient in the app', { name: `${a.patient} (patient app)`, role: 'patient' });
+  return S.cancel(a.id, 'Cancelled by the patient in the app', { name: `${a.patient} (patient app)`, role: 'patient', clinic_id: a.clinic_id });
 }
 
 // ---------- Sahayak voice booking: understand doctor / day / part of day, then propose real free slots ----------

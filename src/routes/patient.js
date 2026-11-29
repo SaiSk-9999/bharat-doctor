@@ -249,7 +249,7 @@ function freeDays(doctorId, workingDays) {
 r.post('/appointments/:id/reschedule', sel, wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id));
   if (!a || a.patient_id !== req.patientId) throw new S.AppError('not_found', 'Not found.', 404);
-  const out = S.reschedule(a.id, { date: req.body.date, time: req.body.time }, { name: `${a.patient} (patient app)`, role: 'patient' }, { byPatient: true });
+  const out = S.reschedule(a.id, { date: req.body.date, time: req.body.time }, { name: `${a.patient} (patient app)`, role: 'patient', clinic_id: a.clinic_id }, { byPatient: true });
   res.json({ appointment: out });
 }));
 

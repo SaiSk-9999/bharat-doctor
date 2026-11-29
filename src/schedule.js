@@ -264,7 +264,7 @@ export function unblock(blockId, actor) {
 
 export function cancel(id, reason, actor) {
   return tx(() => {
-    const a = getAppointment(id);
+    const a = getAppointment(id, actor?.clinic_id ?? 1);
     if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
     if (a.status === 'cancelled') throw new AppError('already', 'Already cancelled.', 409);
     run("UPDATE appointments SET status = 'cancelled', cancel_reason = ? WHERE id = ?", reason, id);
@@ -282,10 +282,13 @@ export function cancel(id, reason, actor) {
 // Desk reschedule or patient "Pick another time".
 export function reschedule(id, { date, time, doctorId }, actor, { byPatient = false } = {}) {
   return tx(() => {
-    const a = getAppointment(id);
+    const a = getAppointment(id, actor?.clinic_id ?? 1);
     if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
     if (!MOVABLE.includes(a.status)) throw new AppError('not_movable', 'This appointment can no longer be moved.', 409);
     const dId = Number(doctorId || a.doctor_id);
+    if (!one('SELECT 1 FROM doctors WHERE id = ? AND clinic_id = ?', dId, a.clinic_id)) {
+      throw new AppError('no_doctor', 'Doctor not found.', 404);
+    }
     checkBookable(dId, date, time);
     const token = date === a.date && dId === a.doctor_id ? a.token_no : nextToken(dId, date);
     run('UPDATE appointments SET doctor_id = ?, date = ?, time = ?, token_no = ?, needs_confirmation = 0, moved_from = ?, move_reason = ? WHERE id = ?',

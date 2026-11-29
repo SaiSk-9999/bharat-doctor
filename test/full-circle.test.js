@@ -233,6 +233,11 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   ]) {
     assert.equal((await staffB(path, body, method)).status, 404, path);
   }
+  assert.equal((await desk(`/api/appointments/${idB}/cancel`, { reason: 'Fixture' })).status, 404);
+  assert.equal((await desk(`/api/appointments/${idB}/reschedule`, { date: TUE, time: '10:15' })).status, 404);
+  assert.equal((await staffB(`/api/appointments/${idB}/reschedule`, { doctorId: 1, date: TUE, time: '10:15' })).status, 404);
+  assert.equal(one('SELECT doctor_id FROM appointments WHERE id = ?', idB).doctor_id, docB.id);
+
   const { staffAlert } = await import('../src/notices.js');
   const alertB = staffAlert('kiosk_help', 'warning', 'Second clinic needs help', {}, null, clinicB.id);
   const alertsA = ok(await desk('/api/alerts'), 'Clinic A alerts');
