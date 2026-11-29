@@ -102,10 +102,12 @@ export async function understand(step, utterance, ctx = {}) {
 // ---------- Rules-based fallback ----------
 const BASE = { intent: 'answer', value: null, age: null, options: [], updates: {}, redFlag: null };
 const YES = ['yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure', 'correct', 'right', 'exactly', 'confirm', 'confirmed', 'haa', 'haan', 'ha', 'ji', 'theek', 'thik', 'sahi', 'bilkul', 'start',
-  'avunu', 'sare', 'saree', 'correcte', 'అవును', 'సరే', 'ఓకే', 'హా', 'కరెక్ట్', 'కరెక్టే', 'కరెక్ట్‌', 'हाँ', 'हां', 'हा', 'जी', 'ठीक', 'सही', 'बिल्कुल', 'ಹೌದು', 'ಸರಿ', 'ಓಕೆ', 'ಕರೆಕ್ಟ್', 'houdu', 'sari'];
+  'avunu', 'sare', 'saree', 'correcte', 'అవును', 'సరే', 'ఓకే', 'హా', 'కరెక్ట్', 'కరెక్టే', 'కరెక్ట్‌', 'సరైనదే', 'సరైనది', 'हाँ', 'हां', 'हा', 'जी', 'ठीक', 'सही', 'बिल्कुल', 'ಹೌದು', 'ಸರಿ', 'ಓಕೆ', 'ಕರೆಕ್ಟ್', 'houdu', 'sari'];
 const NO = ['no', 'nope', 'wrong', 'not', 'nahi', 'nahin', 'kaadu', 'ledu', 'vaddu', 'కాదు', 'లేదు', 'వద్దు', 'नहीं', 'ना', 'गलत', 'ಇಲ್ಲ', 'ಬೇಡ', 'ತಪ್ಪು'];
 // Uncertainty is never a yes or a no: the question is asked again.
 const UNSURE = ['not sure', 'dont know', "don't know", 'do not know', 'maybe', 'i think', 'pata nahi', 'पता नहीं', 'मालूम नहीं', 'शायद', 'తెలియదు', 'ఏమో', 'ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಿಲ್ಲಾ'];
+// A reply that is only "yes"/"no" (any language) is never a complaint or a duration: ask again.
+export const isBareYesNo = (t) => { const w = words(String(t || '')); return w.length > 0 && w.length <= 3 && w.every((x) => YES.includes(x) || NO.includes(x)); };
 export const confirmIntent = (t) => (has(t, UNSURE) ? 'unclear' : has(t, NO) ? 'no' : has(t, YES) ? 'yes' : 'unclear');
 const NONE = ['none', 'nothing', 'no', 'emi levu', 'emi ledu', 'ఏమీ లేవు', 'ఏమీ లేదు', 'లేవు', 'कोई नहीं', 'कुछ नहीं', 'नहीं', 'ಯಾವುದೂ ಇಲ್ಲ', 'ಇಲ್ಲ'];
 const ANY = ['any', 'anyone', 'anybody', 'whoever', 'koi bhi', 'कोई भी', 'ఎవరైనా', 'ಯಾರಾದರೂ'];

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { one, all, track } from './db.js';
 import { t, en, whenSpoken, detectLang, LANGS } from './lang.js';
 import { detectRedFlag, wantsHuman, asksAdvice } from './safety.js';
-import { understand, digitsFrom } from './understand.js';
+import { understand, digitsFrom, isBareYesNo } from './understand.js';
 import { peopleOnPhone, patientCard, medList, registerVisit, validPhone } from './patients.js';
 import { activeDoctors, isWorkingDay, AppError } from './schedule.js';
 import { createHandoff } from './auth.js';
@@ -268,6 +268,7 @@ async function handle(s, text, value) {
       return ask(s, nextStep(s));
     }
     case 'complaint': {
+      if (isBareYesNo(value ?? text)) return unclear(s);
       const r = value != null ? { value: String(value), updates: {} } : await understand('complaint', text, ctx);
       if (r.intent === 'red_flag') return urgent(s, r.redFlag || 'danger sign');
       if (!r.value) return unclear(s);
@@ -286,6 +287,7 @@ async function handle(s, text, value) {
       return ask(s, nextStep(s));
     }
     case 'duration': {
+      if (isBareYesNo(value ?? text)) return unclear(s);
       const r = value != null ? { value: String(value) } : await understand('duration', text, ctx);
       if (!r.value) return unclear(s);
       f.duration = r.value;

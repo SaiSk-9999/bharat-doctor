@@ -294,3 +294,9 @@ test('POST-035 a strength repeated inside the drug name is not doubled (“Telma
   assert.equal(RX.normaliseItem({ drug: 'Dolo', strength: '650' }).drug, 'Dolo');
   assert.equal(RX.normaliseItem({ drug: 'Telma 40', strength: '' }).drug, 'Telma 40', 'no strength given: name kept as said');
 });
+
+test('KIOSK-YESNO a bare yes/no is never taken as the complaint or duration (4 languages)', async () => {
+  const { isBareYesNo } = await import('../src/understand.js');
+  for (const t of ['yes', 'Yes.', 'అవును.', 'అవును, సరైనదే', 'हाँ', 'ಹೌದು', 'no', 'లేదు']) assert.equal(isBareYesNo(t), true, t);
+  for (const t of ['Fever since yesterday', 'నాకు రెండు రోజులుగా జ్వరం', 'सिर दर्द', '2 days', '']) assert.equal(isBareYesNo(t), false, t);
+});

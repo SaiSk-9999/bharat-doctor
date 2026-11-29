@@ -39,9 +39,11 @@
 1. Kiosk asks for consent → you say **"అవును"** (*yes*).
 2. Kiosk asks for your phone number → say **"తొమ్మిది ఎనిమిది నాలుగు ఎనిమిది సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు"** (98480 12345).
 3. It reads back the last four digits → say **"అవును, సరైనదే"** (*yes, correct*).
-4. It recognises **Lakshmi** → confirm with **"అవును"**.
-5. Tell the problem: **"నాకు రెండు రోజులుగా జ్వరం, ఒళ్ళు నొప్పులు"** (*fever and body pain for two days*).
-6. Answer the medicine and doctor questions by voice → **token number + QR code**.
+4. It greets **Lakshmi** by name and asks what is troubling her. **Don't say "yes" here**: tell the problem straight away: **"నాకు రెండు రోజులుగా జ్వరం, ఒళ్ళు నొప్పులు"** (*fever and body pain for two days*).
+5. It asks whether she still takes her usual medicines (Metformin, Glimepiride, Amlodipine) → say **"అవును"**.
+6. It reads everything back → say **"అవును"** → **token number + QR code** (tested 29 Nov: token with Dr. Rao, this evening).
+
+*On a Sunday only Dr. Rao works (evenings), so the kiosk books him automatically and skips the doctor question.*
 
 **Point at on camera:** the orb changing colour (blue = listening, teal = speaking), the **"What I heard"** caption, and the step chips moving.
 **Subtitle:** *No typing. No forms. The patient just talks, in Telugu.*
