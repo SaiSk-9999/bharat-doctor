@@ -197,7 +197,6 @@ test('9. next day: patient returns, desk checks in by token, doctor sees the his
 test('staff clinical routes keep two clinics’ records isolated', async () => {
   const { createClinic, saveDoctor, saveStaff } = await import('../src/clinic.js');
   const { registerVisit } = await import('../src/patients.js');
-  const { checkIn } = await import('../src/schedule.js');
   const clinicB = createClinic('Second Test Clinic', { name: 'Fixture founder' });
   const owner = { name: 'Fixture owner', role: 'owner', clinic_id: clinicB.id };
   const docB = saveDoctor({ name: 'Second Clinic Doctor', sessions: [{ weekday: 2, start: '09:00', end: '13:00' }] }, owner, clinicB.id);
@@ -205,7 +204,6 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   run('UPDATE staff SET must_change_pin = 0 WHERE id = ?', staffId);
   const actor = { ...owner, id: staffId, doctor_id: docB.id };
   const visitB = registerVisit({ phone: '9988776655', name: 'Second Clinic Patient', doctorId: docB.id, date: TUE, time: '10:00' }, actor);
-  checkIn(visitB.appointment.id, actor);
   const idB = visitB.appointment.id;
   const idA = ctx.visit2.id;
   const patientA = one('SELECT patient_id FROM appointments WHERE id = ?', idA).patient_id;
@@ -235,6 +233,19 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   ]) {
     assert.equal((await staffB(path, body, method)).status, 404, path);
   }
+  const { visitCodeFor } = await import('../src/visits.js');
+  const qrB = visitCodeFor(idB, visitB.patientId).payload;
+  assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
+  assert.equal((await desk(`/api/appointments/${idB}/checkin`, {})).status, 404);
+  assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 200);
+  assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
+  assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 409);
+  const token = String(visitB.appointment.token_no);
+  const matchesB = await (await staffB('/api/checkin/find', { query: token })).json();
+  assert.deepEqual(matchesB.matches.map((row) => row.id), [idB]);
+  const matchesA = ok(await desk('/api/checkin/find', { query: token }), 'Clinic A token search');
+  assert.ok(matchesA.matches.every((row) => row.id !== idB));
+
   const exportsB = await (await staffB(`/api/export?from=${TUE}`)).json();
   assert.deepEqual(exportsB.rows.map((row) => row.patient), ['Second Clinic Patient']);
   for (const path of ['/api/export.csv', '/print/export']) {

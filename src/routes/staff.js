@@ -563,7 +563,7 @@ r.post('/appointments/:id/checkin', deskOrOwner, wrap((req, res) => res.json(S.c
 r.post('/checkin/find', deskOrOwner, wrap((req, res) => {
   const q = String(req.body.query || '').trim();
   if (q.startsWith(V.VISIT_PREFIX)) return res.json({ checkedIn: V.checkInByCode(q, req.staff) });
-  res.json({ matches: V.findByToken(q, req.body.doctorId) });
+  res.json({ matches: V.findByToken(q, req.body.doctorId, req.staff.clinic_id) });
 }));
 // Clinic QR for the desk screen and the poster: opens the patient app for this clinic.
 r.get('/clinic-qr', deskOrOwner, wrap(async (req, res) => {

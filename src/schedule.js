@@ -343,7 +343,7 @@ export function clearUrgent(id, actor) {
 
 // Patient is physically here (US: booked vs present). Idempotent.
 export function checkIn(id, actor) {
-  const a = getAppointment(id);
+  const a = getAppointment(id, actor?.clinic_id ?? 1);
   if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
   if (a.date !== todayISO()) throw new AppError('not_today', `This appointment is on ${dayLabel(a.date)}, not today.`, 409);
   if (['cancelled', 'done', 'no_show'].includes(a.status)) throw new AppError('closed', `This appointment is ${a.status.replace('_', ' ')}.`, 409);
