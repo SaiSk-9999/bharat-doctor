@@ -1,11 +1,11 @@
 // "Speak to Bharat Doctor": one voice/typing entry point for every staff role.
 // Shows what was heard and understood, asks only for what's missing, previews changes,
 // and executes only after an explicit confirmation. Read-only questions answer directly.
-import { api, html, mount, ic, $, delegate, toastError, esc, debounce } from './core.js';
+import { api, html, mount, ic, $, delegate, toastError, esc, debounce, speakBrowser, stopSpeaking } from './core.js';
 import { createRecorder } from './voice.js';
 import { app, openRegister, openAppointment } from './staff.js';
 
-const S = { open: false, state: 'ready', res: null, text: '', examples: [], err: null };
+const S = { open: false, state: 'ready', res: null, text: '', examples: [], err: null, mode: 'voice', epoch: 0 };
 const rec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 7000, maxMs: 20000 });
 let panel;
 let bar;
@@ -16,19 +16,22 @@ export function mountCommandBar(host) {
   const voice = !!app.voice.stt;
   const label = voice ? 'Speak to Bharat Doctor' : 'Ask Bharat Doctor';
   mount(host, html`<button class="cmd-trigger" data-act="cmdOpen" aria-haspopup="dialog" aria-expanded="false" title="${label} (press /)">
-    <span class="cmd-mic">${ic(voice ? 'mic' : 'keyboard', 's')}</span><span class="cmd-ph">${label}…</span><kbd>/</kbd></button>`);
-  delegate(host, { cmdOpen: () => open() });
+    <span class="cmd-mic">${ic(voice ? 'mic' : 'keyboard', 's')}</span><span class="cmd-ph">Bharat Doctor</span><kbd>/</kbd></button>`);
+  delegate(host, { cmdOpen: () => open(!!app.voice.stt) });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.querySelector('.drawer, .modal')) { e.preventDefault(); open(); }
     if (e.key === 'Escape' && S.open) close();
   });
-  api('/api/voice/examples').then((r) => { S.examples = r.examples; }).catch(() => {});
+  api('/api/voice/examples').then((r) => { S.examples = r.examples; if (S.open && !S.res && S.state === 'ready') draw(); }).catch(() => {});
 }
 
 function open(startListening = false) {
   if (S.open) return;
   S.open = true;
-  bar.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'true');
+  S.epoch++;
+  S.micBroken = false;
+  S.mode = app.voice.stt && !S.micBroken ? 'voice' : 'type';
+  bar?.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'true');
   panel = document.createElement('div');
   panel.className = 'cmd-wrap';
   panel.innerHTML = '<div class="cmd-scrim" data-act="close"></div><section class="cmd-panel" role="dialog" aria-modal="true" aria-label="Speak to Bharat Doctor"></section>';
@@ -36,20 +39,25 @@ function open(startListening = false) {
   delegate(panel, actions);
   panel.addEventListener('submit', (e) => { if (e.target.matches('[data-clarify]')) return; e.preventDefault(); const v = panel.querySelector('#cmd-in')?.value.trim(); if (v) send({ text: v }); });
   draw();
-  panel.querySelector('#cmd-in')?.focus();
-  if (startListening) listen();
+  if (S.mode === 'type') panel.querySelector('#cmd-in')?.focus();
+  else panel.querySelector('.assistant-orb')?.focus();
+  if (startListening && S.mode === 'voice') listen();
 }
 function close() {
-  rec.cancel();
+  rec.release();
+  stopSpeaking();
+  S.epoch++;
   if (S.res?.status === 'preview' && S.res.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {});
   S.open = false;
-  Object.assign(S, { state: 'ready', res: null, err: null, hint: null });
+  Object.assign(S, { state: 'ready', res: null, text: '', err: null, hint: null, lastVoice: false });
   panel?.remove();
-  bar.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'false');
+  bar?.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'false');
+  bar?.querySelector('.cmd-trigger')?.focus();
 }
 
 const STATE_LABEL = {
-  ready: 'Tap the mic and speak, or type. Press Enter to send.',
+  ready: 'Tap to speak',
+  speaking: 'Speaking…',
   listening: 'Listening… it stops when you pause.',
   processing: 'Understanding…',
   executing: 'Doing it…',
@@ -57,26 +65,28 @@ const STATE_LABEL = {
 };
 
 function draw() {
-  if (!panel) return;
+  if (!S.open || !panel) return;
   const r = S.res;
   const voiceOk = app.voice.stt && !S.micBroken;
+  const state = S.state;
+  const type = S.mode === 'type' || !voiceOk;
+  const status = S.err || (S.hint && state === 'ready' ? S.hint : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
   mount(panel.querySelector('.cmd-panel'), html`
-    <form class="cmd-row" autocomplete="off">
-      ${voiceOk ? html`<button type="button" class="cmd-micbtn ${S.state === 'listening' ? 'on' : ''}" data-act="mic" aria-label="${S.state === 'listening' ? 'Stop listening' : 'Speak'}">${ic(S.state === 'listening' || S.state === 'awaiting' ? 'stop' : 'mic')}</button>` : ''}
-      <label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label>
-      <input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${S.state === 'listening' ? 'disabled' : ''}>
-      <button class="btn primary" type="submit" ${['processing', 'executing'].includes(S.state) ? 'disabled' : ''}>Send</button>
-      <button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button>
-    </form>
-    <div class="cmd-state" role="status" aria-live="polite">${S.state === 'processing' || S.state === 'executing' ? html`<span class="dots"><i></i><i></i><i></i></span>` : ''}${S.state === 'awaiting' ? html`<span class="cmd-live" aria-hidden="true"></span>` : ''}${S.err ? html`<span style="color:var(--critical)">${S.err}</span>` : S.hint && S.state === 'ready' ? html`<span>${S.hint}</span>` : S.state === 'ready' && !voiceOk ? 'Type your request. Press Enter to send.' : STATE_LABEL[S.state] || ''}
-      ${!voiceOk ? html`<span class="faint"> · ${app.voice.stt ? 'Microphone unavailable: typing works' : 'Voice key not set: typing works'}</span>` : ''}</div>
+    <header class="assistant-dialog-head"><div><div class="assistant-eyebrow">YOUR CLINIC ASSISTANT</div><h2>Bharat Doctor</h2></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>
+    <div class="assistant-stage ${r ? 'compact' : ''}">
+      ${voiceOk ? html`<button type="button" class="assistant-orb ${['listening','awaiting'].includes(state) ? 'is-listening' : state === 'processing' || state === 'executing' ? 'is-working' : state === 'speaking' ? 'is-speaking' : ''}" data-act="mic" aria-label="${['listening','awaiting'].includes(state) ? 'Stop listening' : 'Speak'}" ${['processing','executing'].includes(state) ? 'disabled' : ''}>${ic(['listening','awaiting'].includes(state) ? 'stop' : state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard', 'xl')}</div>`}
+      <div class="assistant-status" role="status" aria-live="polite">${status}</div>
+      ${!voiceOk ? html`<p class="assistant-hint">${app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech service is not configured. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
+    </div>
+    ${type ? html`<form class="cmd-row assistant-type-row" autocomplete="off"><label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label><input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${['listening','awaiting'].includes(state) ? 'disabled' : ''}><button class="btn primary" type="submit" ${['processing', 'executing'].includes(state) ? 'disabled' : ''}>Send</button></form>` : ''}
     ${r ? result(r) : suggestions()}`);
 }
 
 const placeholder = () => ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Rao is 30 minutes late”', doctor: 'e.g. “What changed since her last visit?”', owner: 'e.g. “How many patients did we see today?”' }[app.me.role]);
 
 function suggestions() {
-  const list = S.examples.slice(0, 8);
+  const preferred = { desk: ['register.open','appointment.checkin','doctor.status','vitals.record'], doctor: ['patient.open','memory.changes','rx.dictate','memory.lastRx'], owner: ['count.seen','billing.collections','billing.unpaid','count.waiting'] }[app.me.role] || [];
+  const list = [...S.examples].sort((a,b) => (preferred.includes(a.id) ? preferred.indexOf(a.id) : 99) - (preferred.includes(b.id) ? preferred.indexOf(b.id) : 99)).slice(0, 4);
   return html`<div class="cmd-body"><div class="cmd-h">${app.voice.stt && !S.micBroken ? 'Try saying' : 'Try asking'}</div><div class="cmd-sugs">${list.map((e) => html`<button class="chip-btn" data-act="try" data-t="${e.example}">${e.example}</button>`)}</div>
     <p class="xs faint" style="margin-top:12px">Changes are always shown first and need your confirmation. Your role decides what you can ask for.</p></div>`;
 }
@@ -146,6 +156,10 @@ function go(n) {
 }
 
 async function send(body) {
+  if (!S.open || ['processing', 'executing'].includes(S.state)) return;
+  rec.cancel(); stopSpeaking();
+  const epoch = S.epoch;
+  if (awaitingAnswer(S.res)) { const old = S.res; S.res = null; api(`/api/voice/command/${old.id}/cancel`, { method: 'POST' }).catch(() => {}); }
   S.state = 'processing';
   S.err = null;
   S.lastVoice = body instanceof Blob;
@@ -157,11 +171,13 @@ async function send(body) {
     const res = body instanceof Blob
       ? await api('/api/voice/command', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav', 'X-Ctx': encodeURIComponent(JSON.stringify(ctx)) } })
       : await api('/api/voice/command', { method: 'POST', body: { text: body.text, ctx } });
+    if (!S.open || epoch !== S.epoch) { if (res.id && ['preview','clarify'].includes(res.status)) api(`/api/voice/command/${res.id}/cancel`, { method: 'POST' }).catch(() => {}); return; }
     S.res = res;
     if (res.heard) S.text = res.heard;
     S.state = 'ready';
     afterResult(res);
   } catch (err) {
+    if (!S.open || epoch !== S.epoch) return;
     S.state = 'ready';
     if (err.code === 'key_not_set') { app.voice.stt = false; S.micBroken = true; S.err = 'Voice is unavailable right now. Type your request instead.'; }
     else S.err = err.code === 'offline' ? 'No connection: nothing was sent. Use the screen, or try again.' : err.message;
@@ -173,7 +189,7 @@ const awaitingAnswer = (r) => r?.id && !r.result && (r.status === 'preview' || r
 // A request that was spoken gets a spoken answer: after a preview or a question, listen once
 // for "yes" / "no" / "the second one". The buttons stay. Silence just stops listening.
 async function followUp(tries = 0) {
-  if (!S.lastVoice || !awaitingAnswer(S.res) || S.micBroken || !S.open) return;
+  if (!S.lastVoice || !awaitingAnswer(S.res) || S.micBroken || !S.open || S.mode === 'type' || S.state !== 'ready') return;
   const keep = S.res;
   S.state = 'awaiting';
   S.hint = null;
@@ -206,13 +222,27 @@ async function answerAloud(keep, wav, tries = 0) {
 
 function afterResult(res) {
   if (res.status === 'urgent') import('./core.js').then((m) => m.alertSound());
-  if (awaitingAnswer(res)) setTimeout(() => followUp(), 200);
+  if (S.lastVoice && S.open && res.status !== 'urgent') {
+    const epoch = S.epoch;
+    const line = res.status === 'preview' ? `${res.title || 'Please review the change.'}. Say yes to confirm or no to cancel.` : res.question || res.message || res.title;
+    if (line) {
+      S.state = 'speaking'; draw();
+      const timeout = new Promise(resolve => setTimeout(resolve, 9500));
+      Promise.race([speakBrowser(line, 'en-IN'), timeout]).finally(() => {
+        if (!S.open || S.epoch !== epoch || S.res !== res || S.state !== 'speaking') return;
+        stopSpeaking(); S.state = 'ready'; draw();
+        if (awaitingAnswer(res)) followUp();
+      });
+    } else if (awaitingAnswer(res)) setTimeout(() => followUp(), 200);
+  } else if (S.lastVoice && awaitingAnswer(res)) setTimeout(() => followUp(), 200);
   // Done actions that change what's on screen: refresh the current view through live updates (SSE) automatically.
   if (res.status === 'done' && res.navigate?.view === 'consult' && app.view === 'consult') go(res.navigate);
 }
 
 async function listen() {
   if (rec.active) { rec.stop(); return; }
+  if (!S.open || ['processing','executing','listening','awaiting'].includes(S.state)) return;
+  stopSpeaking();
   // Something is waiting for an answer: the mic answers it rather than starting a new request.
   if (awaitingAnswer(S.res)) {
     S.state = 'awaiting';
@@ -244,17 +274,18 @@ async function listen() {
 const actions = {
   close: () => close(),
   mic: () => listen(),
+  toggleType: () => { if (['processing','executing'].includes(S.state)) return; rec.cancel(); stopSpeaking(); S.state = 'ready'; S.mode = S.mode === 'type' ? 'voice' : 'type'; draw(); panel?.querySelector('#cmd-in')?.focus(); },
   try: (b) => send({ text: b.dataset.t }),
-  again: () => { rec.cancel(); S.res = null; S.text = ''; draw(); panel.querySelector('#cmd-in')?.focus(); },
-  edit: () => { rec.cancel(); if (S.res?.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {}); S.res = null; draw(); const i = panel.querySelector('#cmd-in'); i?.focus(); i?.select(); },
+  again: () => { rec.cancel(); stopSpeaking(); S.state = 'ready'; S.res = null; S.text = ''; draw(); panel.querySelector('#cmd-in')?.focus(); },
+  edit: () => { rec.cancel(); stopSpeaking(); if (S.res?.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {}); S.res = null; S.mode = 'type'; S.state = 'ready'; draw(); const i = panel.querySelector('#cmd-in'); i?.focus(); i?.select(); },
   cancel: async () => {
-    rec.cancel();
+    rec.cancel(); stopSpeaking(); S.state = 'ready';
     const id = S.res?.id;
     S.res = id ? await api(`/api/voice/command/${id}/cancel`, { method: 'POST' }).catch(() => ({ status: 'cancelled', message: 'Cancelled.' })) : null;
     draw();
   },
   confirm: async (b) => {
-    rec.cancel();
+    rec.cancel(); stopSpeaking();
     if (S.state === 'executing') return;
     S.state = 'executing';
     b.disabled = true;
@@ -269,7 +300,7 @@ const actions = {
     afterResult(S.res);
   },
   pick: async (b) => {
-    rec.cancel();
+    rec.cancel(); stopSpeaking();
     const opt = S.res.options[Number(b.dataset.k)];
     S.state = 'processing';
     draw();

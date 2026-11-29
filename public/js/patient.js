@@ -211,7 +211,8 @@ function draw() {
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
-      <button class="p-btn primary patient-assistant" data-act="askOpen">${ic('mic')}<span>${t('askTitle')}</span></button>
+      <button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
+        <span class="assistant-card-icon">${ic(S.me.voice?.tts ? 'mic' : 'keyboard', 'xl')}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.tts ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
       ${(views[S.view] || viewToday)()}</main>
     <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
@@ -462,15 +463,15 @@ function viewNotices() {
 
 // ---------- Sheets: refill, times, pick a time, voice note, book ----------
 // Repainting an open sheet keeps its scroll position and doesn't replay the slide-up animation.
-function sheet(content, { focus = true } = {}) {
+function sheet(content, { focus = true, assistant = false } = {}) {
   const prev = S.sheet ? $('.sheet') : null;
   const top = prev?.scrollTop || 0;
-  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet ${prev ? 'still' : ''}" role="dialog" aria-modal="true">${content()}</div>`;
+  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet ${prev ? 'still' : ''} ${assistant ? 'assistant-sheet' : ''}" role="dialog" aria-modal="true" ${assistant ? html`aria-label="Bharat Doctor"` : ''}>${content()}</div>`;
   draw();
   if (prev) { const el = $('.sheet'); if (el) el.scrollTop = top; }
   if (focus && !prev) setTimeout(() => $('.sheet input')?.focus(), 50);
 }
-const closeSheet = () => { S.sheet = null; draw(); };
+const closeSheet = () => { if (A.open) { A.open = false; A.epoch++; A.state = 'idle'; askRec.release(); stopSpeaking(); } S.sheet = null; draw(); };
 
 async function pickTime(id) {
   let days = null;
@@ -569,12 +570,16 @@ function voiceSheet() {
 
 // ---------- Ask (voice or text): answers only from this patient's approved records ----------
 const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 20000 });
-const A = { state: 'idle', res: null, heard: '', pick: null, busy: false };
+const A = { state: 'idle', res: null, heard: '', pick: null, busy: false, open: false, mode: 'voice', epoch: 0, micBroken: false };
 function askSheet() {
-  sheet(() => html`<h2>${ic('mic')} ${t('askTitle')}</h2>
-    <div style="display:grid;place-items:center;gap:8px">
-      <button class="mic-btn ${A.state === 'listening' ? 'listening' : A.state === 'thinking' ? 'busy' : ''}" style="width:88px;height:88px" data-act="askMic" aria-label="${t('ask')}">${ic(A.state === 'listening' ? 'stop' : 'mic', 'xl')}</button>
-      <b>${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : t('askHint')}</b></div>
+  const voice = !!S.me.voice?.tts && !A.micBroken;
+  const type = A.mode === 'type' || !voice;
+  sheet(() => html`<header class="assistant-dialog-head"><div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
+    <div class="assistant-stage ${A.res ? 'compact' : ''}">
+      ${voice ? html`<button class="assistant-orb ${A.state === 'listening' ? 'is-listening' : A.state === 'thinking' ? 'is-working' : A.state === 'speaking' ? 'is-speaking' : ''}" data-act="askMic" aria-label="${t('assistantTap')}" ${A.state === 'thinking' ? 'disabled' : ''}>${ic(A.state === 'listening' ? 'stop' : A.state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard','xl')}</div>`}
+      <div class="assistant-status" role="status" aria-live="polite">${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : A.state === 'speaking' ? t('assistantSpeaking') : voice ? (type ? t('assistantTypeHint') : t('assistantTap')) : t('assistantFallback')}</div>
+      ${voice ? html`<button type="button" class="assistant-text-toggle" data-act="askToggleType">${ic('keyboard','s')} ${type ? t('assistantHide') : t('assistantType')}</button>` : ''}
+    </div>
     ${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
     ${A.res ? html`<div class="p-card" style="background:${A.res.status === 'urgent' ? 'var(--critical-soft)' : 'var(--primary-soft)'};border-color:transparent">
       <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.text}</p>
@@ -584,36 +589,45 @@ function askSheet() {
         <button class="p-btn ghost" data-act="askDo">${t('otherTimes')} →</button>`
       : A.res.action ? html`<button class="p-btn primary" data-act="askDo">${A.res.action.type === 'play' ? html`${ic('play')} ${t('listenRx')}` : html`${ic('arrowR')} ${t('openIt')}`}</button>` : ''}
       ${A.res.status === 'urgent' ? html`<a class="p-btn" href="tel:108" style="background:var(--critical);color:#fff;border-color:var(--critical)">${ic('phone')} 108</a>` : ''}</div>` : ''}
-    <form class="p-row" data-form="ask"><input id="ask-in" class="input lg grow" placeholder="${t('askType')}" autocomplete="off"><button class="p-btn primary">${t('askSend')}</button></form>
-    ${!A.res ? html`<div class="chips">${['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].map((k) => html`<button class="chip-btn" data-act="askQ" data-q="${t(k)}">${t(k)}</button>`)}</div>` : html`<button class="p-btn ghost" data-act="askReset">${t('ask')} …</button>`}
-    <button class="p-btn" data-act="closeSheet">${t('cancel')}</button>`);
+    ${type ? html`<form class="p-row assistant-type-row" data-form="ask"><label class="sr-only" for="ask-in">${t('askType')}</label><input id="ask-in" class="input lg grow" placeholder="${t('askType')}" autocomplete="off" ${A.state === 'thinking' ? 'disabled' : ''}><button class="p-btn primary" ${A.state === 'thinking' ? 'disabled' : ''}>${t('askSend')}</button></form>` : ''}
+    ${!A.res ? html`<div class="assistant-eyebrow">${t('assistantTry')}</div><div class="chips">${['q1', 'q3', 'q4', 'q5'].map((k) => html`<button class="chip-btn" data-act="askQ" data-q="${t(k)}">${t(k)}</button>`)}</div>` : html`<button class="p-btn ghost" data-act="askReset">${t('ask')} …</button>`}
+    <button class="p-btn" data-act="closeSheet">${t('cancel')}</button>`, { assistant: true, focus: false });
 }
 async function askSend(body) {
+  if (!A.open || A.state === 'thinking') return;
+  const epoch = A.epoch;
+  askRec.cancel(); stopSpeaking();
   A.state = 'thinking';
   askSheet();
   thinkingTone(true);
   try {
     const res = body instanceof Blob ? await api('/api/patient/ask', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api('/api/patient/ask', { method: 'POST', body });
+    if (!A.open || A.epoch !== epoch) return;
     A.res = res;
     A.pick = null;
     A.heard = res.heard || (body instanceof Blob ? '' : body.text || '');
-    A.state = 'idle';
-    askSheet();
+    A.state = 'speaking'; askSheet();
     if (res.audio) await playB64(res.audio);
     else if (res.text) await speakBrowser(res.text, res.lang || S.lang);
+    if (!A.open || A.epoch !== epoch) return;
+    if (A.state === 'speaking') { A.state = 'idle'; askSheet(); }
     if (res.status === 'recorded') refresh();
-  } catch (err) { A.state = 'idle'; toastError(err); askSheet(); }
+  } catch (err) { if (!A.open || A.epoch !== epoch) return; A.state = 'idle'; if (err.code === 'key_not_set') A.micBroken = true; toastError(err); askSheet(); }
 }
 async function askListen() {
+  if (!A.open || !S.me.voice?.tts || A.micBroken || A.state === 'thinking') return;
+  const epoch = A.epoch;
   if (askRec.active) { askRec.stop(); return; }
+  if (A.state === 'listening') return;
   stopSpeaking();
   A.state = 'listening';
   askSheet();
   try {
     const r = await askRec.listen();
-    if (r.silent || r.cancelled) { A.state = 'idle'; askSheet(); return; }
+    if (!A.open || A.epoch !== epoch || r.cancelled) return;
+    if (r.silent) { A.state = 'idle'; askSheet(); return; }
     await askSend(r.wav);
-  } catch (err) { A.state = 'idle'; toast(err.message, 'error'); askSheet(); $('#ask-in')?.focus(); }
+  } catch (err) { if (!A.open || A.epoch !== epoch) return; A.state = 'idle'; A.micBroken = true; A.mode = 'type'; toast(err.message, 'error'); askSheet(); $('#ask-in')?.focus(); }
 }
 async function askDo() {
   const a = A.res?.action;
@@ -624,7 +638,7 @@ async function askDo() {
     S.view = 'visits'; history.replaceState(null, '', '#/visits');
     await refresh();
     play(a.rxId);
-  } else if (a.type === 'book') { bookSheet(A.res?.proposals?.[0]?.doctorId); }
+  } else if (a.type === 'book') { const id = A.res?.proposals?.[0]?.doctorId; closeSheet(); bookSheet(id); }
   else if (a.type === 'upload') { closeSheet(); S.view = 'today'; await refresh(); $('input[data-onchange=upload]')?.click(); }
   else if (a.type === 'view') { closeSheet(); S.view = a.view; history.replaceState(null, '', `#/${a.view}`); refresh(); }
 }
@@ -635,6 +649,7 @@ function clearDeviceCopies() {
   try { Object.keys(localStorage).filter((k) => /^bd_\d+_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* storage unavailable */ }
 }
 function resetPatientView() {
+  if (A.open) { A.open = false; A.epoch++; A.state = 'idle'; askRec.release(); stopSpeaking(); }
   stopAudio();
   stopLive?.();
   stopLive = null;
@@ -650,12 +665,13 @@ delegate(root, {
     history.replaceState(null, '', '/app#/login');
     login();
   },
-  askOpen: () => { A.res = null; A.heard = ''; askSheet(); },
+  askOpen: () => { Object.assign(A, { open: true, epoch: A.epoch + 1, state: 'idle', res: null, heard: '', pick: null, micBroken: false, mode: S.me.voice?.tts ? 'voice' : 'type' }); askSheet(); if (A.mode === 'voice') askListen(); },
+  askToggleType: () => { if (A.state === 'thinking') return; askRec.cancel(); stopSpeaking(); A.state = 'idle'; A.mode = A.mode === 'type' ? 'voice' : 'type'; askSheet(); if (A.mode === 'type') $('#ask-in')?.focus(); },
   askMic: () => askListen(),
   askQ: (b) => askSend({ text: b.dataset.q }),
   askDo: () => askDo(),
-  askReset: () => { A.res = null; A.heard = ''; askSheet(); },
-  go: (b) => { S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
+  askReset: () => { askRec.cancel(); stopSpeaking(); A.epoch++; A.state = 'idle'; A.res = null; A.heard = ''; askSheet(); },
+  go: (b) => { if (A.open) closeSheet(); S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
   toLogin: () => login(),
   showQr: async (b) => {
     const id = Number(b.dataset.id);
@@ -704,6 +720,7 @@ delegate(root, {
     try {
       const r = await api('/api/patient/book', { method: 'POST', body: { doctorId: x.doctorId, date: x.date, time: x.time, via: 'voice' } });
       A.busy = false;
+      closeSheet();
       BK.done = r.appointment; BK.opts = null;
       paintBook();
       refresh();

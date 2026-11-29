@@ -3,33 +3,44 @@
 const TARGET_RATE = 16000;
 
 export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpeechMs = 8000, maxMs = 30000 } = {}) {
-  let ctx, stream, source, node, chunks, state;
+  let ctx, stream, source, node, chunks, state, generation = 0;
 
-  async function ensureMic() {
-    if (stream) return;
+  async function ensureMic(attempt) {
+    if (stream) return true;
     if (!navigator.mediaDevices?.getUserMedia) {
       const e = new Error(window.isSecureContext ? 'This browser cannot use the microphone.' : 'The microphone needs a secure (https) connection.');
       e.code = 'unsupported';
       throw e;
     }
+    let expired = false, timer;
     try {
-      // Some browsers never answer a blocked permission prompt: give up after 10 s so the screen can offer typing.
-      stream = await Promise.race([
-        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }),
-        new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'NotAllowedError' })), 10000)),
+      // A late permission response must never start a recording after the assistant was closed.
+      const permission = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then((mic) => {
+        if (expired || attempt !== generation) { mic.getTracks().forEach(t => t.stop()); return null; }
+        return mic;
+      });
+      const mic = await Promise.race([
+        permission,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'NotAllowedError' })), 10000); }),
       ]);
+      if (attempt !== generation) { mic?.getTracks().forEach(t => t.stop()); return false; }
+      stream = mic;
+      return !!stream;
     } catch (err) {
+      if (attempt !== generation) return false;
       const e = new Error(err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'No microphone was found.');
       e.code = err.name === 'NotAllowedError' ? 'denied' : 'no_mic';
       throw e;
-    }
+    } finally { expired = true; clearTimeout(timer); }
   }
 
   // Resolves { wav: Blob|null, silent: boolean, ms }.
   async function listen({ onLevel, onSpeech, maxMs: limit = maxMs } = {}) {
-    await ensureMic();
+    const attempt = ++generation;
+    if (!await ensureMic(attempt) || attempt !== generation) return { wav: null, silent: true, cancelled: true };
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') await ctx.resume();
+    if (attempt !== generation) return { wav: null, silent: true, cancelled: true };
     return new Promise((resolve) => {
       source = ctx.createMediaStreamSource(stream);
       node = ctx.createScriptProcessor(4096, 1, 1);
@@ -65,6 +76,7 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
     state.resolve({ wav: silent ? null : encodeWav(merge(chunks), ctx.sampleRate), silent, ms: Math.round(performance.now() - state.started) });
   }
   function cancel() {
+    generation++;
     if (!state || state.done) return;
     state.done = true;
     try { source.disconnect(); node.disconnect(); } catch { /* already */ }

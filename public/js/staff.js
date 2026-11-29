@@ -24,6 +24,11 @@ const NAV = {
   doctor: ['consult', 'calendar'],
 };
 const PRIMARY = { owner: ['today', 'patients', 'billing'], desk: ['opd', 'patients', 'billing'], doctor: ['consult', 'calendar'] };
+const ASSISTANT_STARTERS = {
+  desk: 'Register a patient, check the queue or update an appointment.',
+  doctor: 'Find a patient, review their history or draft a prescription.',
+  owner: 'Review collection totals, check waiting patients or manage the day.',
+};
 const HOME = { owner: 'today', desk: 'opd', doctor: 'consult' };
 const allowed = (name) => NAV[app.me.role].includes(name) && (name !== 'consult' || app.me.doctor_id);
 
@@ -209,6 +214,14 @@ function shell() {
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
         </header>
         <div class="alerts" id="alerts" aria-live="assertive"></div>
+        <section class="assistant-home" id="assistant-home" aria-label="Bharat Doctor assistant" hidden>
+          <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
+            <span class="assistant-card-icon">${ic(app.voice.stt ? 'mic' : 'keyboard', 'xl')}</span>
+            <span class="assistant-card-copy"><small>YOUR CLINIC ASSISTANT</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
+            <span class="assistant-card-action">${app.voice.stt ? 'Tap to speak' : 'Tap to ask'} ${ic('arrowR', 's')}</span>
+          </button>
+          ${!app.voice.stt ? html`<p class="assistant-offline">Speech service is not configured · You can still ask by typing.</p>` : ''}
+        </section>
         <main class="content" id="view" tabindex="-1"></main>
       </div>
       <nav class="mobile-nav" aria-label="Main">${links}${showMore ? moreButton : ''}</nav>
@@ -228,6 +241,7 @@ function shell() {
           ${canOpenKiosk ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener" data-close>${ic('monitor')}<span>Waiting-room check-in</span></a>` : ''}
         </nav>`, { label: 'More tools' });
     },
+    assistant: () => import('./command.js').then((m) => m.openCommand(!!app.voice.stt)),
     register: () => openRegister(),
     logout: async () => {
       await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
@@ -270,6 +284,8 @@ async function route() {
     current?.destroy?.();
     el.innerHTML = '<div class="skel" style="height:120px"></div>';
   }
+  const assistantHome = $('#assistant-home');
+  if (assistantHome) assistantHome.hidden = target !== HOME[app.me.role] || rest.length > 0;
   app.view = target;
   app.ctx = {};
   const mod = (await VIEWS[target].load()).default;

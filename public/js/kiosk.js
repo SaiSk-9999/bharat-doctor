@@ -116,7 +116,7 @@ function locked() {
 function welcome() {
   const others = LANGS.filter((l) => l !== S.lang);
   return html`<main class="k-main">
-    <div class="k-invite"><div class="lead" lang="${S.lang.slice(0, 2)}">${K.lead[S.lang]}</div>
+    <div class="k-invite"><div class="k-identity">${ic('mic', 's')} Bharat Doctor</div><div class="lead" lang="${S.lang.slice(0, 2)}">${K.lead[S.lang]}</div>
       ${others.map((l) => html`<div class="alt" lang="${l.slice(0, 2)}">${K.lead[l]}</div>`)}</div>
     ${S.status.bookingAvailable === false ? html`<div class="k-banner warn">${ic('alert')} ${{ 'te-IN': 'ఈ రోజు బుకింగ్ అందుబాటులో లేదు. దయచేసి ముందు డెస్క్‌ని కలవండి.', 'hi-IN': 'अभी बुकिंग उपलब्ध नहीं है। कृपया फ्रंट डेस्क पर जाइए।', 'kn-IN': 'ಈಗ ಬುಕಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಮುಂಭಾಗದ ಡೆಸ್ಕ್‌ಗೆ ಬನ್ನಿ.', 'en-IN': 'Booking isn’t available right now. Please see the front desk.' }[S.lang]}</div>` : ''}
     <button class="orb-btn" data-act="start" aria-label="${L('tap')}" ${S.status.bookingAvailable === false ? 'disabled style="opacity:.4"' : ''}><span class="inner">${ic(voiceOn() ? 'mic' : 'arrowR')}<b>${voiceOn() ? L('tap') : L('tapStart')}</b><small>${voiceOn() ? L('anyLang') : ''}</small></span></button>
