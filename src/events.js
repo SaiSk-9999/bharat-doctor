@@ -23,6 +23,7 @@ export function subscribe(req, res, who) {
 export function emit(type, data = {}, scope = 'staff') {
   const payload = `event: change\ndata: ${JSON.stringify({ type, ...data, at: Date.now() })}\n\n`;
   for (const c of clients) {
+    if (scope.clinicId != null && c.clinicId !== scope.clinicId) continue;
     if (c.kind === 'staff' && (scope === 'staff' || scope.staff)) c.res.write(payload);
     else if (c.kind === 'patient' && scope.patientIds?.some((id) => c.patientIds.includes(id))) c.res.write(payload);
     else if (c.kind === 'kiosk' && scope.kiosk) c.res.write(payload);

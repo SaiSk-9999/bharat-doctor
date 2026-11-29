@@ -107,7 +107,7 @@ export async function turn(s, input) {
     if (flag) return urgent(s, flag);
     if (wantsHuman(text)) {
       s.helped = true;
-      staffAlert('kiosk_help', 'warning', `${s.mode === 'kiosk' ? 'Waiting-room kiosk' : 'Desk voice'}: patient asked for help.`, { session: s.id });
+      staffAlert('kiosk_help', 'warning', `${s.mode === 'kiosk' ? 'Waiting-room kiosk' : 'Desk voice'}: patient asked for help.`, { session: s.id }, null, s.clinicId);
       return view(s, say(s, 'help'), { helpRequested: true });
     }
     if (asksAdvice(text)) return view(s, say(s, 'advice', {}, { repeat: true }));
@@ -118,7 +118,7 @@ export async function turn(s, input) {
   } catch (err) {
     if (err instanceof AppError) {
       // Hand the patient (and what they told us) to a person instead of leaving them stuck.
-      if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', `Waiting-room kiosk: ${err.code === 'no_slot' || err.code === 'no_doctor' ? 'no free slot' : 'could not book'} for ${s.fields.name || 'a patient'}${s.fields.complaint ? ` (${s.fields.complaint})` : ''}. Please help them at the desk.`, { session: s.id, code: err.code });
+      if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', `Waiting-room kiosk: ${err.code === 'no_slot' || err.code === 'no_doctor' ? 'no free slot' : 'could not book'} for ${s.fields.name || 'a patient'}${s.fields.complaint ? ` (${s.fields.complaint})` : ''}. Please help them at the desk.`, { session: s.id, code: err.code }, null, s.clinicId);
       return view(s, say(s, 'goToDesk'), { error: err.message, code: err.code });
     }
     throw err;
@@ -200,7 +200,7 @@ function unclear(s) {
   s.fails[s.step] = (s.fails[s.step] || 0) + 1;
   if (s.fails[s.step] >= FAIL_TO_TYPE) {
     s.typeMode = true;
-    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step });
+    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step }, null, s.clinicId);
     return view(s, say(s, 'typeInstead'), { helpSuggested: true });
   }
   return view(s, say(s, 'noisy'));
@@ -425,7 +425,7 @@ function urgent(s, flag) {
   const who = f.name ? f.name : 'name not known yet';
   staffAlert('urgent', 'critical',
     `URGENT ${s.mode === 'kiosk' ? 'at the waiting-room kiosk' : 'at the desk'}: ${flag}. Patient: ${who}${f.phone ? `, phone ending ${f.phone.slice(-4)}` : ''}. Go to them now.`,
-    { session: s.id, appointmentId: appointment?.id || null, flag }, appointment?.doctor_id || null);
+    { session: s.id, appointmentId: appointment?.id || null, flag }, appointment?.doctor_id || null, s.clinicId);
   return view(s, say(s, 'urgent'), { redFlag: flag, appointmentId: appointment?.id || null });
 }
 

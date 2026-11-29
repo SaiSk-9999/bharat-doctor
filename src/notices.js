@@ -27,12 +27,12 @@ export function addCall(patientId, appointmentId, message) {
   emit('calls');
 }
 
-export function staffAlert(type, level, message, data = {}, doctorId = null) {
+export function staffAlert(type, level, message, data = {}, doctorId, clinicId) {
   const r = run(
-    'INSERT INTO staff_alerts (type, level, message, data, doctor_id, created_at) VALUES (?,?,?,?,?,?)',
-    type, level, message, JSON.stringify(data), doctorId, nowISO(),
+    'INSERT INTO staff_alerts (type, level, message, data, doctor_id, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)',
+    type, level, message, JSON.stringify(data), doctorId, nowISO(), clinicId,
   );
-  emit('alert', { level, alertType: type, id: Number(r.lastInsertRowid), doctorId });
+  emit('alert', { level, alertType: type, id: Number(r.lastInsertRowid), doctorId }, { staff: true, clinicId });
   return Number(r.lastInsertRowid);
 }
 

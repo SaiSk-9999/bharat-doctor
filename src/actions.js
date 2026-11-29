@@ -232,7 +232,7 @@ export async function command(staff, text, ctx = {}) {
     const job = { id: newId(), staff: staff.id, intent: 'appointment.urgent', text: said, ai: {}, ctx, params: { flag }, at: Date.now(), flag };
     pending.set(job.id, job);
     const hits = resolvePatients(said, {}, staff, ctx);
-    staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null);
+    staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null, staff.clinic_id ?? 1);
     track('voice', { role: staff.role, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
     return { heard: said, via: 'rules', ...(await urgentStep(job, staff)) };
   }

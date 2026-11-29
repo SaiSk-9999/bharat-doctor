@@ -242,11 +242,11 @@ export function blockRange({ doctorId, date, start, end, reason }, actor) {
     audit(actor, 'block.create', 'block', blockId, null, { doctorId, date, start, end, reason, moved: moved.map((m) => ({ id: m.id, from: m.from, to: m.to })) });
     if (moved.length) {
       staffAlert('moved', 'info', `${moved.length} patient${moved.length > 1 ? 's' : ''} moved: ${doc.name} blocked ${label12(start)}–${label12(end)} (${reason}).`,
-        { blockId, moved }, doctorId);
+        { blockId, moved }, doctorId, doc.clinic_id);
     }
     if (urgentKept.length) {
       staffAlert('urgent_in_block', 'critical', `${urgentKept.length} urgent patient${urgentKept.length > 1 ? 's are' : ' is'} inside the blocked time and were NOT moved. Please arrange care.`,
-        { blockId, ids: urgentKept.map((u) => u.id) }, doctorId);
+        { blockId, ids: urgentKept.map((u) => u.id) }, doctorId, doc.clinic_id);
     }
     emitBoth('appointments', { doctorId, date }, moved.map((m) => m.patientId));
     return { blockId, moved, urgentKept: urgentKept.map((u) => ({ id: u.id, patient: u.patient, time: u.time })) };
@@ -312,7 +312,7 @@ export function markUrgent(id, flag, actor) {
   if (a.red_flag) return a;
   run('UPDATE appointments SET red_flag = ?, checked_in_at = COALESCE(checked_in_at, ?) WHERE id = ?', String(flag || 'urgent').slice(0, 60), nowISO(), id);
   audit(actor, 'appointment.urgent', 'appointment', id, { red_flag: null }, { red_flag: flag });
-  staffAlert('urgent', 'critical', `URGENT: token ${a.token_no}, ${a.patient} (${flag}). Marked by ${actor?.name || 'staff'}.`, { appointmentId: id, flag }, a.doctor_id);
+  staffAlert('urgent', 'critical', `URGENT: token ${a.token_no}, ${a.patient} (${flag}). Marked by ${actor?.name || 'staff'}.`, { appointmentId: id, flag }, a.doctor_id, a.clinic_id);
   emitBoth('appointments', { doctorId: a.doctor_id, date: a.date }, [a.patient_id]);
   return getAppointment(id);
 }

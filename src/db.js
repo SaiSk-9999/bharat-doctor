@@ -154,6 +154,18 @@ if (!hasCol('appointments', 'clinic_id')) db.exec('ALTER TABLE appointments ADD 
 // Upgrade a pre-5.0 global phone registry without copying its credentials to another clinic.
 // Keep original patient IDs (clinical tables reference them). Old sessions are revoked because
 // their authentication was not tenant-bound. Other tenants must issue their own PIN or verify OTP.
+// Preserve historical alerts when ownership is recoverable from a linked record.
+if (!hasCol('staff_alerts', 'clinic_id')) {
+  db.exec(`BEGIN;
+    ALTER TABLE staff_alerts ADD COLUMN clinic_id INTEGER REFERENCES clinic(id);
+    UPDATE staff_alerts SET clinic_id = COALESCE(
+      (SELECT clinic_id FROM appointments WHERE id = json_extract(CASE WHEN json_valid(staff_alerts.data) THEN staff_alerts.data END, '$.appointmentId')),
+      (SELECT clinic_id FROM patients WHERE id = json_extract(CASE WHEN json_valid(staff_alerts.data) THEN staff_alerts.data END, '$.patientId')),
+      (SELECT clinic_id FROM doctors WHERE id = staff_alerts.doctor_id),
+      (SELECT MIN(id) FROM clinic HAVING COUNT(*) = 1)
+    );
+    COMMIT;`);
+}
 if (!hasCol('phones', 'clinic_id')) {
   db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE');
   try {

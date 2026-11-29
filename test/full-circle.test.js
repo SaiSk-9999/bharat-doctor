@@ -233,6 +233,15 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   ]) {
     assert.equal((await staffB(path, body, method)).status, 404, path);
   }
+  const { staffAlert } = await import('../src/notices.js');
+  const alertB = staffAlert('kiosk_help', 'warning', 'Second clinic needs help', {}, null, clinicB.id);
+  const alertsA = ok(await desk('/api/alerts'), 'Clinic A alerts');
+  assert.ok(alertsA.alerts.every((alert) => alert.id !== alertB));
+  const alertsB = await (await staffB('/api/alerts')).json();
+  assert.deepEqual(alertsB.alerts.map((alert) => alert.id), [alertB]);
+  assert.equal((await desk(`/api/alerts/${alertB}/ack`, {})).status, 404);
+  assert.equal((await staffB(`/api/alerts/${alertB}/ack`, {})).status, 200);
+
   const callB = Number(run('INSERT INTO call_list (patient_id, appointment_id, message, created_at) VALUES (?, ?, ?, ?)',
     visitB.patientId, idB, 'Second clinic callback', new Date().toISOString()).lastInsertRowid);
   assert.equal((await desk(`/api/calls/${callB}/done`, {})).status, 404);

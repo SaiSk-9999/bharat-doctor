@@ -387,7 +387,7 @@ r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wr
   const flag = detectRedFlag(text);
   if (flag) {
     const todays = S.flagTodayUrgent(req.patientId, flag, `${p.name} (app)`);
-    staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null);
+    staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null, req.patientSession.clinic_id);
   }
   emit('uploads', { patientId: req.patientId });
   res.json({ ok: true, transcript: text, redFlag: flag });

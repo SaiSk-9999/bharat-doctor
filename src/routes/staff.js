@@ -70,7 +70,7 @@ r.post('/staff/logout', (req, res) => {
   res.json({ ok: true });
 });
 r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() }));
-r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, { kind: 'staff', staffId: req.staff.id }));
+r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, { kind: 'staff', staffId: req.staff.id, clinicId: req.staff.clinic_id }));
 
 // ---------- doctors, calendar, slots ----------
 r.get('/doctors', staffAny, (req, res) => {
@@ -153,7 +153,7 @@ r.post('/appointments', deskOrOwner, wrap((req, res) => {
   const out = registerVisit({ ...b, vitals: v, redFlag: flag, source: 'desk' }, req.staff);
   if (flag) {
     staffAlert('urgent', 'critical', `URGENT at the desk: ${flag}. Patient: ${b.name}. Token ${out.appointment.token_no} is at the top of ${out.appointment.doctor}'s queue.`,
-      { appointmentId: out.appointment.id, flag }, out.appointment.doctor_id);
+      { appointmentId: out.appointment.id, flag }, out.appointment.doctor_id, req.staff.clinic_id);
   }
   res.json(out);
 }));
@@ -364,14 +364,20 @@ r.post('/calls/:id/done', deskOrOwner, wrap((req, res) => {
   res.json({ ok: true });
 }));
 r.get('/alerts', staffAny, (req, res) => {
-  const rows = all('SELECT * FROM staff_alerts WHERE ack_at IS NULL ORDER BY id DESC LIMIT 30').map(alertRow)
-    .filter((a) => req.staff.role !== 'doctor' || !a.doctor_id || a.doctor_id === req.staff.doctor_id || a.level === 'critical');
+  const { role, doctor_id, clinic_id } = req.staff;
+  const rows = all(`SELECT * FROM staff_alerts WHERE clinic_id = ? AND ack_at IS NULL
+    AND (? <> 'doctor' OR doctor_id IS NULL OR doctor_id = ? OR level = 'critical')
+    ORDER BY id DESC LIMIT 30`, clinic_id, role, doctor_id).map(alertRow);
   res.json({ alerts: rows });
 });
 r.post('/alerts/:id/ack', staffAny, wrap((req, res) => {
-  run('UPDATE staff_alerts SET ack_at = ?, ack_by = ? WHERE id = ?', nowISO(), req.staff.id, Number(req.params.id));
+  const { id, role, doctor_id, clinic_id } = req.staff;
+  const result = run(`UPDATE staff_alerts SET ack_at = ?, ack_by = ? WHERE id = ? AND clinic_id = ?
+    AND (? <> 'doctor' OR doctor_id IS NULL OR doctor_id = ? OR level = 'critical')`,
+    nowISO(), id, Number(req.params.id), clinic_id, role, doctor_id);
+  if (!result.changes) throw new S.AppError('not_found', 'Alert not found.', 404);
   audit(req.staff, 'alert.ack', 'alert', Number(req.params.id));
-  emit('alert', { acked: true });
+  emit('alert', { acked: true }, { staff: true, clinicId: clinic_id });
   res.json({ ok: true });
 }));
 
