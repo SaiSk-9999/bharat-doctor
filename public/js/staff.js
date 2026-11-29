@@ -5,14 +5,14 @@ export const app = { me: null, clinic: null, voice: {}, doctors: [], today: toda
 const root = $('#root');
 
 const VIEWS = {
-  opd: { label: 'Today', icon: 'home', load: () => import('./opd.js') },
-  vitals: { label: 'Vitals Mode', icon: 'heart', load: () => import('./vitals.js') },
+  opd: { label: 'OPD Command Center', icon: 'home', load: () => import('./opd.js') },
+  vitals: { label: 'Vitals', icon: 'heart', load: () => import('./vitals.js') },
   today: { label: 'Today', icon: 'gauge', load: () => import('./owner.js') },
   patients: { label: 'Patients', icon: 'user', load: () => import('./patients.js') },
   billing: { label: 'Billing', icon: 'file', load: () => import('./billing-workspace.js') },
   calendar: { label: 'Calendar', icon: 'calendar', load: () => import('./calendar.js') },
   queue: { label: 'Queue', icon: 'queue', load: () => import('./queue.js') },
-  consult: { label: 'Consult', icon: 'stethoscope', load: () => import('./consult.js') },
+  consult: { label: 'Consultations', icon: 'stethoscope', load: () => import('./consult.js') },
   calls: { label: 'Call list', icon: 'phone', load: () => import('./calls.js') },
   export: { label: 'Export', icon: 'download', load: () => import('./export.js') },
   audit: { label: 'Audit log', icon: 'shield', load: () => import('./audit.js') },
@@ -24,6 +24,18 @@ const NAV = {
   doctor: ['consult', 'calendar'],
 };
 const PRIMARY = { owner: ['today', 'patients', 'billing'], desk: ['opd', 'patients', 'billing'], doctor: ['consult', 'calendar'] };
+const GROUPS = [['Workspace', ['today','opd','patients','consult','queue','calendar','vitals','calls','billing']], ['Management', ['export','audit','setup']]];
+const roleTitle = role => ({ owner: 'Clinic owner', doctor: 'Doctor', desk: 'Front desk' })[role];
+export function refreshVoiceBadges() {
+  const paused = app.voice.status === 'credits_exhausted';
+  $$('[data-voice-status]').forEach(el => { el.textContent = paused ? 'Paused' : app.voice.stt ? 'Ready' : 'Text'; el.dataset.state = paused ? 'paused' : app.voice.stt ? 'ready' : 'fallback'; });
+  $$('[data-voice-balance]').forEach(el => { el.textContent = app.voice.metered ? (app.voice.remaining + ' voice credits remaining') : ''; el.hidden = !app.voice.metered; });
+  $$('[data-voice-action]').forEach(el => { el.innerHTML = paused ? 'View availability' : app.voice.stt ? 'Tap to speak' : 'Tap to ask'; });
+}
+export async function refreshVoiceStatus() {
+  try { app.voice = await api('/api/voice/status'); refreshVoiceBadges(); } catch { /* keep last-known state */ }
+  return app.voice;
+}
 const ASSISTANT_STARTERS = {
   desk: 'Register a patient, check the queue or update an appointment.',
   doctor: 'Find a patient, review their history or draft a prescription.',
@@ -187,26 +199,32 @@ async function signIn() {
 
 // ---------- Shell ----------
 function shell() {
-  const nav = PRIMARY[app.me.role].filter(allowed);
-  const more = NAV[app.me.role].filter((name) => allowed(name) && !nav.includes(name));
+  const nav = NAV[app.me.role].filter(allowed);
+  const desktopLink = name => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${app.me.role === 'desk' && name === 'opd' ? 'Today · OPD' : VIEWS[name].label}</span>${name === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`;
+  const groups = () => GROUPS.map(([label, names]) => {
+    const items = names.filter(name => nav.includes(name));
+    return items.length ? html`<div class="rail-section"><div class="rail-label">${label}</div>${items.map(desktopLink)}</div>` : '';
+  });
   const canOpenKiosk = app.me.role !== 'doctor';
-  const showMore = more.length || canOpenKiosk;
-  const links = nav.map((name) => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${VIEWS[name].label}</span></a>`);
-  const moreButton = html`<button type="button" class="nav-a nav-more" data-act="more" aria-haspopup="dialog">${ic('more')}<span>More</span><span class="count hidden" data-count="calls"></span></button>`;
+  const kioskLink = () => canOpenKiosk ? html`<a class="nav-a" href="/clinic/${app.clinic.slug}/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Waiting-room check-in</span></a>` : '';
+  const assistantLink = () => html`<button type="button" class="rail-assistant" data-act="assistant" aria-haspopup="dialog"><span class="rail-agent-icon">${ic('mic')}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span><span class="voice-status" data-voice-status></span></button>`;
+  const mobileLinks = PRIMARY[app.me.role].filter(allowed).slice(0,2).map(desktopLink);
   mount(root, html`
     <div class="shell">
       <nav class="rail" aria-label="Main">
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
           <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
-        ${links}
-        ${showMore ? moreButton : ''}
+        ${assistantLink()}
+        <div class="rail-scroll">${groups()}${kioskLink()}</div>
+        ${app.me.role === 'owner' ? html`<div class="rail-balance" data-voice-balance hidden></div>` : ''}
         <div class="sep"></div>
         <div class="me"><span class="avatar sm" style="background:${roleColor(app.me.role)}">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
       </nav>
       <div class="main">
         <header class="topbar">
+          <button type="button" class="btn ghost icon mobile-menu" data-act="menu" aria-label="Open all clinic tools">${ic('queue')}</button>
           <div class="grow" style="min-width:0"><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
           <div id="cmd" class="cmd-host"></div>
           <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live</span></span>
@@ -218,13 +236,13 @@ function shell() {
           <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
             <span class="assistant-card-icon">${ic(app.voice.stt ? 'mic' : 'keyboard', 'xl')}</span>
             <span class="assistant-card-copy"><small>YOUR CLINIC ASSISTANT</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
-            <span class="assistant-card-action">${app.voice.stt ? 'Tap to speak' : 'Tap to ask'} ${ic('arrowR', 's')}</span>
+            <span class="assistant-card-action" data-voice-action></span>
           </button>
-          ${!app.voice.stt ? html`<p class="assistant-offline">Speech service is not configured · You can still ask by typing.</p>` : ''}
+
         </section>
         <main class="content" id="view" tabindex="-1"></main>
       </div>
-      <nav class="mobile-nav" aria-label="Main">${links}${showMore ? moreButton : ''}</nav>
+      <nav class="mobile-nav" aria-label="Main">${mobileLinks}<button class="nav-a mobile-agent" data-act="assistant" aria-haspopup="dialog">${ic('mic')}<span>Bharat Doctor</span></button><button class="nav-a nav-more" data-act="menu">${ic('queue')}<span>All tools</span></button></nav>
     </div>`);
   const mq = matchMedia('(min-width: 1025px)');
   const fixTop = () => { $('#reg-top')?.classList.toggle('hidden', mq.matches); $('#logout-top')?.classList.toggle('hidden', mq.matches); };
@@ -232,16 +250,16 @@ function shell() {
   fixTop();
 
   delegate(root, {
-    more: () => {
-      overlay('modal', html`<div class="drawer-h"><h2 class="grow">More</h2>
-        <button type="button" class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
-        <nav class="modal-b stack" aria-label="More tools">
-          ${more.map((name) => html`<a class="nav-a" href="#/${name}" data-close>${ic(VIEWS[name].icon)}<span>${name === 'opd' ? 'Front desk' : VIEWS[name].label}</span>
-            ${name === 'calls' && app.calls ? html`<span class="count">${app.calls}</span>` : ''}</a>`)}
-          ${canOpenKiosk ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener" data-close>${ic('monitor')}<span>Waiting-room check-in</span></a>` : ''}
-        </nav>`, { label: 'More tools' });
+    menu: () => {
+      const dlg = overlay('modal', html`<div class="drawer-h"><h2 class="grow">Clinic workspace</h2><button class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
+        <nav class="modal-b stack mobile-tool-list" aria-label="All clinic tools">
+          <button class="rail-assistant" data-assistant-menu><span class="rail-agent-icon">${ic('mic')}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span></button>
+          ${groups()}${kioskLink()}
+        </nav>`, { label: 'All clinic tools' });
+      dlg.el.querySelector('[data-assistant-menu]').addEventListener('click', () => { dlg.close(); import('./command.js').then(m => m.openCommand(true)); });
+      dlg.el.querySelectorAll('a').forEach(a => a.setAttribute('data-close',''));
     },
-    assistant: () => import('./command.js').then((m) => m.openCommand(!!app.voice.stt)),
+    assistant: () => import('./command.js').then((m) => m.openCommand(true)),
     register: () => openRegister(),
     logout: async () => {
       await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
@@ -257,6 +275,7 @@ function shell() {
 
   window.addEventListener('hashchange', route);
   import('./command.js').then((m) => m.mountCommandBar($('#cmd')));
+  refreshVoiceBadges();
   route();
   loadAlerts();
   loadCalls();
@@ -305,6 +324,7 @@ export function setTitle(title, sub = '') {
 
 const refreshView = debounce((evt) => current?.onChange?.(evt), 200);
 async function onLive(evt) {
+  if (evt.type === 'voiceCredits' || evt.type === 'resync') refreshVoiceStatus();
   if (evt.type === 'reset') return location.reload();
   if (evt.type === 'alert' || evt.type === 'resync') loadAlerts(evt);
   if (evt.type === 'calls' || evt.type === 'resync' || evt.type === 'appointments') loadCalls();

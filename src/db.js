@@ -163,6 +163,9 @@ removeLegacyConstraint('clinic', /\s+CHECK\s*\(\s*id\s*=\s*1\s*\)/i);
 const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
 if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEXT');
 // real_data = 1 marks a clinic holding real patient records: the demo OTP is then refused.
+// Optional clinic-specific voice allowance; legacy and keyless demo stay unmetered.
+if (!hasCol('clinic', 'voice_credits')) db.exec('ALTER TABLE clinic ADD COLUMN voice_credits INTEGER CHECK (voice_credits IS NULL OR voice_credits >= 0)');
+if (!hasCol('clinic', 'voice_topup_requested_at')) db.exec('ALTER TABLE clinic ADD COLUMN voice_topup_requested_at TEXT');
 if (!hasCol('clinic', 'real_data')) db.exec('ALTER TABLE clinic ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0');
 if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 0');
 

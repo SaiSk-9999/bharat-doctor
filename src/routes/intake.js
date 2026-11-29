@@ -2,7 +2,7 @@
 // Kiosk: locked device (staff PIN to unlock/lock). Desk: signed-in desk/owner staff.
 import express from 'express';
 import QRCode from 'qrcode';
-import { keys } from '../config.js';
+import { clinicVoice } from '../voice-credits.js';
 import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus, clinicIdFromReq } from '../auth.js';
 import { startSession, getSession, endSession, view, submitForm, doctorChoices } from '../intake.js';
 import { textToSpeech } from '../sarvam.js';
@@ -45,7 +45,7 @@ r.get('/kiosk/status', (req, res) => {
   const clinicId = k?.clinic_id ?? clinicIdFromReq(req);
   res.json({
     unlocked: !!k, clinic: clinicPublic(clinicId),
-    voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm },
+    voice: clinicVoice(clinicId),
     languages: LANGS.map((l) => ({ code: l, name: LANG_NAMES[l], pendingReview: !!PENDING_REVIEW[l] })),
     doctors: doctorChoices(clinicId),
     bookingAvailable: !!earliestAny(undefined, clinicId),
@@ -74,8 +74,8 @@ r.get('/kiosk/events', requireOwner, (req, res) => subscribe(req, res, {
 }));
 
 // ---------- intake conversation ----------
-async function withVoice(out, wantAudio) {
-  if (!wantAudio || !out.reply?.text || !keys.sarvam) return out;
+async function withVoice(out, wantAudio, clinicId) {
+  if (!wantAudio || !out.reply?.text || !clinicVoice(clinicId).tts) return out;
   const t0 = Date.now();
   const audio = await textToSpeech(out.reply.text, out.reply.lang).catch(() => null);
   return { ...out, reply: { ...out.reply, audio }, timings: { ...(out.timings || {}), ttsMs: Date.now() - t0 } };
@@ -94,7 +94,7 @@ r.post('/intake', requireOwner, wrap(async (req, res) => {
   const { session, reply } = startSession(mode, req.body.lang, req.clinicId);
   session.owner = req.owner;
   if (req.body.phone && mode === 'desk') session.fields.phone = String(req.body.phone).replace(/\D/g, '');
-  res.json(await withVoice(view(session, reply), req.body.voice !== false));
+  res.json(await withVoice(view(session, reply), req.body.voice !== false, req.clinicId));
 }));
 
 // A turn: raw audio (Content-Type audio/wav) or JSON { text | value | silent }.
@@ -106,7 +106,7 @@ r.post('/intake/:id/turn', requireOwner, express.raw({ type: 'audio/*', limit: '
   if (s.busy) return res.status(409).json({ error: 'Still working on your last answer.', code: 'busy' });
   s.busy = true;
   try {
-  const decoded = await assistantInput(req.body);
+  const decoded = await assistantInput(req.body, req.clinicId);
   const timings = decoded.sttMs == null ? {} : decoded.providerDown ? { sttError: true } : { sttMs: decoded.sttMs };
   const input = Buffer.isBuffer(req.body)
     ? { text: decoded.text, sttLang: decoded.sttLang, silent: !decoded.text }
@@ -115,7 +115,7 @@ r.post('/intake/:id/turn', requireOwner, express.raw({ type: 'audio/*', limit: '
   let out = await assistantTurn({ kind: 'intake', session: s }, input);
   timings.thinkMs = Date.now() - t1;
   out = { ...out, heard: input.text || null, timings, origin: origin(req) };
-  out = await withQR(await withVoice(out, req.query.voice !== '0'));
+  out = await withQR(await withVoice(out, req.query.voice !== '0', req.clinicId));
   delete out.origin;
   if (s.done && s.outcome !== 'booked') setTimeout(() => endSession(s.id), 120000).unref();
   if (seq) { s.lastSeq = seq; s.lastOut = out; }
@@ -128,7 +128,7 @@ r.post('/intake/:id/form', requireOwner, wrap(async (req, res) => {
   let out = submitForm(s, req.body || {});
   out = await withQR({ ...out, origin: origin(req) });
   delete out.origin;
-  res.json(await withVoice(out, req.query.voice !== '0'));
+  res.json(await withVoice(out, req.query.voice !== '0', req.clinicId));
 }));
 
 // Privacy: the kiosk clears everything when it resets.

@@ -2,6 +2,8 @@
 import express from 'express';
 import { founderKeyOk, LeadError, listLeads, registerLead, STAGES, updateLead } from '../leads.js';
 import { createClinic } from '../clinic.js';
+import { all } from '../db.js';
+import { grantVoiceCredits } from '../voice-credits.js';
 import { AppError } from '../schedule.js';
 
 const r = express.Router();
@@ -57,6 +59,15 @@ r.patch('/founder/leads/:id', founderOnly, (req, res, next) => {
 // yet; tracked as a remaining gap, not hidden).
 r.post('/founder/clinics', founderOnly, (req, res, next) => {
   try { res.json({ ok: true, clinic: createClinic(req.body?.name, { name: 'Founder', role: 'founder' }) }); }
+  catch (e) { if (e instanceof AppError) return res.status(e.status).json({ error: e.message, code: e.code }); next(e); }
+});
+
+// Explicit founder allocation/top-ups. No checkout and no payment is implied.
+r.get('/founder/voice-credits', founderOnly, (req, res) => res.json({
+  clinics: all('SELECT id, name, slug, voice_credits AS remaining, voice_topup_requested_at AS requestedAt FROM clinic ORDER BY name'),
+}));
+r.post('/founder/voice-credits/:id/grant', founderOnly, (req, res, next) => {
+  try { res.json({ ok: true, credits: grantVoiceCredits(Number(req.params.id), req.body?.amount) }); }
   catch (e) { if (e instanceof AppError) return res.status(e.status).json({ error: e.message, code: e.code }); next(e); }
 });
 

@@ -37,6 +37,11 @@
   </form>
   <div class="wrap" id="main" hidden>
     <header><img src="/icons/icon.svg" alt=""><h1 style="font-size:20px">Clinic registrations</h1><button class="btn sm" id="refresh">Refresh</button><button class="btn sm ghost" id="out">Lock</button></header>
+    <section class="card pad stack" aria-labelledby="credits-h">
+      <h2 id="credits-h">Clinic voice allowances</h2>
+      <p class="muted small">Allocate pilot credits or fulfill an owner top-up request. One credit is one successful speech transcription. No payment is taken here.</p>
+      <div id="credit-rows" class="stack"></div>
+    </section>
     <div class="kpis" id="kpis"></div>
     <table><thead><tr><th>Ref · date</th><th>Clinic</th><th>Contact</th><th>Size</th><th>Stage</th><th>Next action</th><th>Notes</th></tr></thead><tbody id="rows"></tbody></table>
   </div>

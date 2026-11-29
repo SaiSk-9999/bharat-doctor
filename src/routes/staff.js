@@ -5,6 +5,7 @@ import * as V from '../visits.js';
 import { walkinPct, setWalkinPct } from '../booking.js';
 import QRCode from 'qrcode';
 import { one, all, run, json, audit, nowISO, track } from '../db.js';
+import { clinicVoice, requireAssistantCredit, requestVoiceTopup } from '../voice-credits.js';
 import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
 import { requireStaff, staffFromReq, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq } from '../auth.js';
@@ -70,7 +71,7 @@ r.post('/staff/logout', (req, res) => {
   clearCookie(res, 'bd_staff');
   res.json({ ok: true });
 });
-r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() }));
+r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: clinicVoice(req.staff.clinic_id, { owner: req.staff.role === 'owner' }), today: todayISO() }));
 r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, {
   kind: 'staff', clinicId: req.staff.clinic_id,
   authorized: () => {
@@ -292,9 +293,10 @@ r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({
   let text = req.body?.text;
   let stt = null;
   if (Buffer.isBuffer(req.body)) {
+    requireAssistantCredit(req.staff.clinic_id);
     if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
     const t0 = Date.now();
-    stt = await speechToText(req.body);
+    stt = await speechToText(req.body, req.staff.clinic_id);
     stt.ms = Date.now() - t0;
     text = stt.transcript;
   }
@@ -321,8 +323,9 @@ r.post('/consult/:id/recording/:sid/segment', docOnly, express.raw({ type: 'audi
   let text = req.body?.text;
   let lang = null;
   if (Buffer.isBuffer(req.body)) {
+    requireAssistantCredit(req.staff.clinic_id);
     if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    const stt = await speechToText(req.body); // the audio is transcribed in memory and never stored
+    const stt = await speechToText(req.body, req.staff.clinic_id); // the audio is transcribed in memory and never stored
     text = stt.transcript;
     lang = stt.language;
   }
@@ -555,9 +558,15 @@ r.post('/demo/reset', ownerOnly, wrap((req, res) => {
 }));
 
 // ---------- Voice-to-Action (Speak to Bharat Doctor) ----------
+r.get('/voice/status', staffAny, (req, res) => res.json(clinicVoice(req.staff.clinic_id, { owner: req.staff.role === 'owner' })));
+r.post('/voice/topup-request', ownerOnly, wrap((req, res) => {
+  requestVoiceTopup(req.staff.clinic_id, req.staff);
+  res.json(clinicVoice(req.staff.clinic_id, { owner: true }));
+}));
 r.get('/voice/examples', staffAny, (req, res) => res.json({ examples: VA.examplesFor(req.staff.role, !!req.staff.doctor_id) }));
 r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
-  const input = await assistantInput(req.body);
+  requireAssistantCredit(req.staff.clinic_id);
+  const input = await assistantInput(req.body, req.staff.clinic_id);
   let context = req.body?.ctx || {};
   if (Buffer.isBuffer(req.body)) {
     if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
@@ -569,7 +578,8 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
 }));
 r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  const input = await assistantInput(req.body);
+  requireAssistantCredit(req.staff.clinic_id);
+  const input = await assistantInput(req.body, req.staff.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
   res.json(await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input));
 }));
@@ -644,9 +654,10 @@ r.get('/vitals/next', deskOrOwner, (req, res) => {
 
 // ---------- voice for staff screens (doctor dictation, desk vitals) ----------
 r.post('/voice/stt', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
+  requireAssistantCredit(req.staff.clinic_id);
   if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
   const t0 = Date.now();
-  const out = await speechToText(req.body);
+  const out = await speechToText(req.body, req.staff.clinic_id);
   res.json({ ...out, ms: Date.now() - t0 });
 }));
 

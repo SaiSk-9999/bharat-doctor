@@ -3,7 +3,7 @@
 // and executes only after an explicit confirmation. Read-only questions answer directly.
 import { api, html, mount, ic, $, delegate, toastError, esc, debounce, speakBrowser, stopSpeaking } from './core.js';
 import { createRecorder } from './voice.js';
-import { app, openRegister, openAppointment } from './staff.js';
+import { app, openRegister, openAppointment, refreshVoiceStatus, refreshVoiceBadges } from './staff.js';
 
 const S = { open: false, state: 'ready', res: null, text: '', examples: [], err: null, mode: 'voice', epoch: 0 };
 const rec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 7000, maxMs: 20000 });
@@ -25,19 +25,28 @@ export function mountCommandBar(host) {
   api('/api/voice/examples').then((r) => { S.examples = r.examples; if (S.open && !S.res && S.state === 'ready') draw(); }).catch(() => {});
 }
 
-function open(startListening = false) {
+async function open(startListening = false) {
   if (S.open) return;
   S.open = true;
   S.epoch++;
+  const epoch = S.epoch;
   S.micBroken = false;
   S.mode = app.voice.stt && !S.micBroken ? 'voice' : 'type';
+  S.trigger = document.activeElement;
   bar?.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'true');
+  document.querySelectorAll('[data-act=assistant]').forEach(b => b.setAttribute('aria-expanded','true'));
   panel = document.createElement('div');
   panel.className = 'cmd-wrap';
   panel.innerHTML = '<div class="cmd-scrim" data-act="close"></div><section class="cmd-panel" role="dialog" aria-modal="true" aria-label="Speak to Bharat Doctor"></section>';
   document.body.append(panel);
   delegate(panel, actions);
   panel.addEventListener('submit', (e) => { if (e.target.matches('[data-clarify]')) return; e.preventDefault(); const v = panel.querySelector('#cmd-in')?.value.trim(); if (v) send({ text: v }); });
+  S.state = 'processing';
+  draw();
+  await refreshVoiceStatus();
+  if (!S.open || epoch !== S.epoch) return;
+  S.state = 'ready';
+  S.mode = app.voice.stt ? 'voice' : 'type';
   draw();
   if (S.mode === 'type') panel.querySelector('#cmd-in')?.focus();
   else panel.querySelector('.assistant-orb')?.focus();
@@ -52,7 +61,8 @@ function close() {
   Object.assign(S, { state: 'ready', res: null, text: '', err: null, hint: null, lastVoice: false });
   panel?.remove();
   bar?.querySelector('.cmd-trigger')?.setAttribute('aria-expanded', 'false');
-  bar?.querySelector('.cmd-trigger')?.focus();
+  document.querySelectorAll('[data-act=assistant]').forEach(b => b.setAttribute('aria-expanded','false'));
+  S.trigger?.focus();
 }
 
 const STATE_LABEL = {
@@ -67,19 +77,32 @@ const STATE_LABEL = {
 function draw() {
   if (!S.open || !panel) return;
   const r = S.res;
+  const paused = app.voice.status === 'credits_exhausted';
+  const role = { owner: 'CLINIC OWNER', doctor: 'DOCTOR', desk: 'FRONT DESK' }[app.me.role];
+  const header = html`<header class="assistant-dialog-head"><div><div class="assistant-eyebrow">${role} · ${app.clinic.name}</div><h2>Bharat Doctor</h2></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>`;
+  if (paused && !awaitingAnswer(r)) {
+    mount(panel.querySelector('.cmd-panel'), html`${header}
+      <div class="assistant-stage assistant-paused"><div class="assistant-orb is-fallback">${ic('pause','xl')}</div>
+      <div class="assistant-status">Your voice assistant is paused</div>
+      <p class="assistant-hint">${app.me.role === 'owner' ? 'Your clinic has used its voice allowance. Add more credits to speak again. All your clinic tools and records are still available.' : 'Your clinic’s voice assistant is temporarily unavailable. You can continue working using all the clinic tools.'}</p>
+      ${app.me.role === 'owner' ? html`<div class="credit-meter"><b>0</b><span>voice credits remaining</span></div><button class="btn primary" data-act="topup" ${app.voice.requestedAt ? 'disabled' : ''}>${app.voice.requestedAt ? 'Top-up requested' : 'Request top-up'}</button>` : ''}
+      <button class="btn" data-act="close">Continue manually</button><button class="btn ghost" data-act="recheck">${ic('refresh','s')} Check availability</button></div>${r ? result(r) : ''}`);
+    return;
+  }
   const voiceOk = app.voice.stt && !S.micBroken;
   const state = S.state;
-  const type = S.mode === 'type' || !voiceOk;
-  const status = S.err || (S.hint && state === 'ready' ? S.hint : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
+  const type = !paused && (S.mode === 'type' || !voiceOk);
+  const status = S.err || (S.hint && state === 'ready' ? S.hint : paused && state === 'ready' ? 'Voice paused · use the confirmation buttons below.' : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
   mount(panel.querySelector('.cmd-panel'), html`
-    <header class="assistant-dialog-head"><div><div class="assistant-eyebrow">YOUR CLINIC ASSISTANT</div><h2>Bharat Doctor</h2></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>
+    ${header}
     <div class="assistant-stage ${r ? 'compact' : ''}">
       ${voiceOk ? html`<button type="button" class="assistant-orb ${['listening','awaiting'].includes(state) ? 'is-listening' : state === 'processing' || state === 'executing' ? 'is-working' : state === 'speaking' ? 'is-speaking' : ''}" data-act="mic" aria-label="${['listening','awaiting'].includes(state) ? 'Stop listening' : 'Speak'}" ${['processing','executing'].includes(state) ? 'disabled' : ''}>${ic(['listening','awaiting'].includes(state) ? 'stop' : state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard', 'xl')}</div>`}
       <div class="assistant-status" role="status" aria-live="polite">${status}</div>
-      ${!voiceOk ? html`<p class="assistant-hint">${app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech service is not configured. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
+      ${!voiceOk ? html`<p class="assistant-hint">${paused ? 'Complete this existing request with the buttons, then continue using the manual tools.' : app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech is unavailable. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
     </div>
     ${type ? html`<form class="cmd-row assistant-type-row" autocomplete="off"><label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label><input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${['listening','awaiting'].includes(state) ? 'disabled' : ''}><button class="btn primary" type="submit" ${['processing', 'executing'].includes(state) ? 'disabled' : ''}>Send</button></form>` : ''}
-    ${r ? result(r) : suggestions()}`);
+    ${r ? result(r) : suggestions()}
+    ${app.me.role === 'owner' && app.voice.metered && !paused ? html`<div class="assistant-credit-footer"><span>${app.voice.remaining} voice credits remaining</span><button class="btn sm" data-act="topup" ${app.voice.requestedAt ? 'disabled' : ''}>${app.voice.requestedAt ? 'Top-up requested' : 'Request top-up'}</button></div>` : ''}`);
 }
 
 const placeholder = () => ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Rao is 30 minutes late”', doctor: 'e.g. “What changed since her last visit?”', owner: 'e.g. “How many patients did we see today?”' }[app.me.role]);
@@ -156,7 +179,7 @@ function go(n) {
 }
 
 async function send(body) {
-  if (!S.open || ['processing', 'executing'].includes(S.state)) return;
+  if (!S.open || app.voice.status === 'credits_exhausted' || ['processing', 'executing'].includes(S.state)) return;
   rec.cancel(); stopSpeaking();
   const epoch = S.epoch;
   if (awaitingAnswer(S.res)) { const old = S.res; S.res = null; api(`/api/voice/command/${old.id}/cancel`, { method: 'POST' }).catch(() => {}); }
@@ -173,13 +196,16 @@ async function send(body) {
       : await api('/api/voice/command', { method: 'POST', body: { text: body.text, ctx } });
     if (!S.open || epoch !== S.epoch) { if (res.id && ['preview','clarify'].includes(res.status)) api(`/api/voice/command/${res.id}/cancel`, { method: 'POST' }).catch(() => {}); return; }
     S.res = res;
+    if (res.providerDown) { S.micBroken = true; S.mode = 'type'; }
     if (res.heard) S.text = res.heard;
     S.state = 'ready';
+    void refreshVoiceStatus().then(() => { if (S.open) draw(); });
     afterResult(res);
   } catch (err) {
     if (!S.open || epoch !== S.epoch) return;
     S.state = 'ready';
-    if (err.code === 'key_not_set') { app.voice.stt = false; S.micBroken = true; S.err = 'Voice is unavailable right now. Type your request instead.'; }
+    if (err.code === 'voice_credits_exhausted') { await refreshVoiceStatus(); S.mode = 'type'; S.micBroken = true; }
+    else if (err.code === 'key_not_set') { app.voice.stt = false; S.micBroken = true; S.err = 'Voice is unavailable right now. Type your request instead.'; }
     else S.err = err.code === 'offline' ? 'No connection: nothing was sent. Use the screen, or try again.' : err.message;
   }
   draw();
@@ -189,7 +215,7 @@ const awaitingAnswer = (r) => r?.id && !r.result && (r.status === 'preview' || r
 // A request that was spoken gets a spoken answer: after a preview or a question, listen once
 // for "yes" / "no" / "the second one". The buttons stay. Silence just stops listening.
 async function followUp(tries = 0) {
-  if (!S.lastVoice || !awaitingAnswer(S.res) || S.micBroken || !S.open || S.mode === 'type' || S.state !== 'ready') return;
+  if (!app.voice.stt || !S.lastVoice || !awaitingAnswer(S.res) || S.micBroken || !S.open || S.mode === 'type' || S.state !== 'ready') return;
   const keep = S.res;
   S.state = 'awaiting';
   S.hint = null;
@@ -206,13 +232,16 @@ async function answerAloud(keep, wav, tries = 0) {
   try {
     const res = await api(`/api/voice/command/${keep.id}/reply`, { method: 'POST', raw: wav, headers: { 'Content-Type': 'audio/wav' } });
     if (S.res !== keep) return;
+    if (res.providerDown) { S.state = 'ready'; S.hint = 'Voice unavailable. Use the confirmation buttons.'; draw(); return; }
     if (res.keep) { S.state = 'ready'; S.hint = res.message; draw(); if (tries < 1) followUp(tries + 1); return; }
     S.res = { ...res, heard: res.heard ? `${keep.heard} → “${res.heard}”` : keep.heard };
     S.state = 'ready';
     draw();
     afterResult(S.res);
   } catch (err) {
+    if (err.code === 'voice_credits_exhausted') { await refreshVoiceStatus(); S.micBroken = true; }
     // Lost connection mid-answer: keep the preview; a confirm is idempotent, so trying again is safe.
+    if (!S.open || S.res !== keep) return;
     S.res = err.code === 'offline' ? { ...keep, uncertain: true } : keep;
     S.state = 'ready';
     S.hint = err.code === 'offline' ? null : err.message;
@@ -224,14 +253,19 @@ function afterResult(res) {
   if (res.status === 'urgent') import('./core.js').then((m) => m.alertSound());
   if (S.lastVoice && S.open && res.status !== 'urgent') {
     const epoch = S.epoch;
-    const line = res.status === 'preview' ? `${res.title || 'Please review the change.'}. Say yes to confirm or no to cancel.` : res.question || res.message || res.title;
+    const details = (res.items || []).slice(0, 4).map(i => [i.label, i.value, i.sub].filter(Boolean).join(', ')).join('. ');
+    const line = res.status === 'preview' ? `${res.title || 'Please review the change.'}. ${details}. Say yes to confirm or no to cancel.` : res.question || res.message || [res.title, details].filter(Boolean).join('. ');
     if (line) {
       S.state = 'speaking'; draw();
-      const timeout = new Promise(resolve => setTimeout(resolve, 9500));
-      Promise.race([speakBrowser(line, 'en-IN'), timeout]).finally(() => {
+      let timer;
+      const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 35000); });
+      Promise.race([speakBrowser(line, 'en-IN'), timeout]).then(spoken => {
+        clearTimeout(timer);
         if (!S.open || S.epoch !== epoch || S.res !== res || S.state !== 'speaking') return;
         stopSpeaking(); S.state = 'ready'; draw();
-        if (awaitingAnswer(res)) followUp();
+        if (!spoken) return;
+        if (awaitingAnswer(res) && (res.items?.length || 0) <= 4 && !(res.effects?.length)) followUp();
+        else if (app.voice.stt && S.mode === 'voice' && ['answer','done','cancelled'].includes(res.status)) listen();
       });
     } else if (awaitingAnswer(res)) setTimeout(() => followUp(), 200);
   } else if (S.lastVoice && awaitingAnswer(res)) setTimeout(() => followUp(), 200);
@@ -241,7 +275,7 @@ function afterResult(res) {
 
 async function listen() {
   if (rec.active) { rec.stop(); return; }
-  if (!S.open || ['processing','executing','listening','awaiting'].includes(S.state)) return;
+  if (!S.open || !app.voice.stt || ['processing','executing','listening','awaiting'].includes(S.state)) return;
   stopSpeaking();
   // Something is waiting for an answer: the mic answers it rather than starting a new request.
   if (awaitingAnswer(S.res)) {
@@ -273,6 +307,8 @@ async function listen() {
 
 const actions = {
   close: () => close(),
+  topup: async () => { try { app.voice = await api('/api/voice/topup-request', { method: 'POST' }); refreshVoiceBadges(); draw(); } catch (err) { toastError(err); } },
+  recheck: async () => { await refreshVoiceStatus(); if (app.voice.stt) { S.micBroken = false; S.mode = 'voice'; } draw(); },
   mic: () => listen(),
   toggleType: () => { if (['processing','executing'].includes(S.state)) return; rec.cancel(); stopSpeaking(); S.state = 'ready'; S.mode = S.mode === 'type' ? 'voice' : 'type'; draw(); panel?.querySelector('#cmd-in')?.focus(); },
   try: (b) => send({ text: b.dataset.t }),
@@ -330,5 +366,5 @@ document.addEventListener('submit', async (e) => {
 
 export const openCommand = open;
 // Open the panel and run a request straight away (e.g. a one-tap "What changed?" chip).
-export function askCommand(text) { open(); send({ text }); }
+export async function askCommand(text) { await open(); send({ text }); }
 export { esc, debounce };

@@ -1,6 +1,7 @@
 // Sarvam AI: speech-to-text (Saarika) and text-to-speech (Bulbul) for Indian languages.
 import { config, keys, markProviderDown } from './config.js';
 import { allow } from './usage.js';
+import { reserveVoiceCredit, refundVoiceCredit } from './voice-credits.js';
 
 const BASE = 'https://api.sarvam.ai';
 const SUPPORTED = ['te-IN', 'hi-IN', 'kn-IN', 'en-IN'];
@@ -11,23 +12,26 @@ function checkAccount(status, body) {
   else if (status === 402 || /insufficient_quota|no credits/i.test(body)) markProviderDown('sarvam', 'credits used up');
 }
 
-export async function speechToText(wavBuffer) {
+export async function speechToText(wavBuffer, clinicId) {
   if (!keys.sarvam) throw new Error('Voice is unavailable right now: please type instead');
   if (!allow('stt')) throw new Error('Daily voice limit reached for this demo: please type instead');
-  const form = new FormData();
-  form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'speech.wav');
-  form.append('model', config.sarvamSttModel);
-  form.append('language_code', 'unknown'); // auto-detect, handles code-mixing
-  const res = await fetch(`${BASE}/speech-to-text`, {
-    method: 'POST',
-    headers: { 'api-subscription-key': config.sarvamKey },
-    body: form,
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam STT ${res.status}: ${body}`); }
-  const data = await res.json();
-  const lang = SUPPORTED.includes(data.language_code) ? data.language_code : null;
-  return { transcript: (data.transcript || '').trim(), language: lang };
+  const charged = reserveVoiceCredit(clinicId);
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'speech.wav');
+    form.append('model', config.sarvamSttModel);
+    form.append('language_code', 'unknown'); // auto-detect, handles code-mixing
+    const res = await fetch(`${BASE}/speech-to-text`, {
+      method: 'POST',
+      headers: { 'api-subscription-key': config.sarvamKey },
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam STT ${res.status}: ${body}`); }
+    const data = await res.json();
+    const lang = SUPPORTED.includes(data.language_code) ? data.language_code : null;
+    return { transcript: (data.transcript || '').trim(), language: lang };
+  } catch (err) { if (charged) refundVoiceCredit(clinicId); throw err; }
 }
 
 // Returns base64 WAV, or null on failure (the browser then speaks it itself).

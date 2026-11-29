@@ -1,6 +1,6 @@
 // Cache the public application shell only.
-const SHELL = 'bd-shell-v3';
-const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/icons/icon.svg'];
+const SHELL = 'bd-shell-v4';
+const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/js/spoken-choice.js', '/icons/icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

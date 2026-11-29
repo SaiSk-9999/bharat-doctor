@@ -2,6 +2,7 @@
 import path from 'node:path';
 import express from 'express';
 import { one, all, run, json, nowISO, DATA_DIR } from '../db.js';
+import { clinicVoice, requireAssistantCredit } from '../voice-credits.js';
 import { keys } from '../config.js';
 import * as A from '../auth.js';
 import * as S from '../schedule.js';
@@ -60,7 +61,7 @@ r.get('/me', A.requirePatient, (req, res) => {
     needsPin: !!phone?.pin_plain_once,
     defaultPinLast4: A.defaultPinIsLast4(s.clinic_id),
     otp: OTP.otpStatus(s.clinic_id),
-    voice: { tts: keys.sarvam },
+    voice: clinicVoice(s.clinic_id),
   });
 });
 r.post('/select', A.requirePatient, wrap((req, res) => {
@@ -341,13 +342,28 @@ r.post('/meds/times', sel, wrap((req, res) => { setReminderTimes(req.patientId, 
 
 // ---------- Ask (voice or text) ----------
 r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  const input = await assistantInput(req.body);
+  requireAssistantCredit(req.patientSession.clinic_id);
+  const input = await assistantInput(req.body, req.patientSession.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
   const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
   const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
+  if (out.proposals?.length) {
+    const say = { 'en-IN': 'Say first, second or third to choose an available time.', 'te-IN': 'సమయం ఎంచుకోవడానికి మొదటిది, రెండవది లేదా మూడవది అని చెప్పండి.', 'hi-IN': 'समय चुनने के लिए पहला, दूसरा या तीसरा बोलें।', 'kn-IN': 'ಸಮಯ ಆಯ್ಕೆ ಮಾಡಲು ಮೊದಲನೆಯದು, ಎರಡನೇ ಅಥವಾ ಮೂರನೇ ಎಂದು ಹೇಳಿ.' }[p.lang] || 'Say first, second or third to choose an available time.';
+    out.text += ' ' + out.proposals.map((x, i) => `${i + 1}. ${x.label}.`).join(' ') + ' ' + say;
+  }
   let audio = null;
-  if (keys.sarvam && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
+  if (clinicVoice(req.patientSession.clinic_id).tts && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
   res.json({ heard: input.text, ...out, lang: p.lang, audio });
+}));
+r.get('/voice/status', A.requirePatient, (req, res) => res.json(clinicVoice(req.patientSession.clinic_id)));
+r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
+  requireAssistantCredit(req.patientSession.clinic_id);
+  const input = await assistantInput(req.body, req.patientSession.clinic_id);
+  if (detectRedFlag(input.text)) {
+    const answer = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
+    return res.json({ heard: input.text, answer });
+  }
+  res.json({ heard: input.text, providerDown: input.providerDown });
 }));
 r.get('/updates', sel, (req, res) => res.json({ updates: patientUpdates(req.patientId) }));
 
@@ -391,10 +407,11 @@ r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'applica
   res.json({ ok: true });
 }));
 r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
+  requireAssistantCredit(req.patientSession.clinic_id);
   if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
   const rate = req.body.length > 44 ? req.body.readUInt32LE(28) : 0; // bytes per second from the WAV header
   if (rate && (req.body.length - 44) / rate > 62) throw new S.AppError('too_long', 'Voice notes can be up to 60 seconds.', 413);
-  const stt = await speechToText(req.body); // audio is never written to disk
+  const stt = await speechToText(req.body, req.patientSession.clinic_id); // audio is never written to disk
   const text = String(stt.transcript || '').trim();
   if (!text) throw new S.AppError('empty', 'We couldn’t hear anything. Please try again.');
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);

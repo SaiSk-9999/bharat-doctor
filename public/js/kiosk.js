@@ -320,8 +320,8 @@ async function send(body) {
     afterReply();
   } catch (err) {
     S.orb = 'idle';
-    if (err.code === 'key_not_set') { // speech service paused (e.g. credits used up): switch to typing, same session
-      S.status.voice.stt = false; S.micBroken = true; S.typeMode = true; S.err = L('micDenied'); render(); return;
+    if (err.code === 'key_not_set' || err.code === 'voice_credits_exhausted') { // speech service paused (e.g. credits used up): switch to typing, same session
+      S.status.voice.stt = false; S.micBroken = true; S.typeMode = true; S.err = err.code === 'voice_credits_exhausted' ? L('voiceOff') : L('micDenied'); render(); return;
     }
     S.err = err.code === 'gone' ? null : err.message;
     if (err.code === 'gone') return resetAll();
@@ -383,6 +383,10 @@ function resetAll() {
   Object.assign(S, { screen: 'welcome', session: null, out: null, heard: '', orb: 'idle', err: null, typeMode: false, help: false, phoneDraft: '', booking: null, connected: false, idleWarn: false, padOpen: false, demo: false, formErr: null, muted: false, seq: 0 });
   S.lang = S.status.clinic.defaultLang;
   render();
+  api('/api/kiosk/status').then(status => {
+    if (S.screen !== 'welcome') return;
+    S.status = status; S.micBroken = false; render();
+  }).catch(() => {});
 }
 
 // Idle: 60 s without a touch or speech (12 s warning) → reset. Not while showing an urgent screen.

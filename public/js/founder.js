@@ -18,6 +18,8 @@ async function load() {
   try {
     const d = await api('/api/founder/leads' + (filter ? `?stage=${encodeURIComponent(filter)}` : ''));
     stages = d.stages;
+    const credits = await api('/api/founder/voice-credits');
+    $('credit-rows').innerHTML = credits.clinics.map(c => `<form class="row wrap" data-clinic="${c.id}" style="padding:12px;border:1px solid var(--line);border-radius:12px"><div class="grow"><b>${esc(c.name)}</b><div class="small muted">${c.remaining == null ? 'Unmetered' : c.remaining + ' credits left'}${c.requestedAt ? ' · Top-up requested' : ''}</div></div><input class="input" type="number" min="1" max="1000000" step="1" name="amount" required placeholder="Credits" aria-label="Credits to allocate" style="max-width:130px"><button class="btn primary" type="submit">Grant credits</button></form>`).join('');
     $('gate').hidden = true; $('main').hidden = false;
     $('kpis').innerHTML = `<button class="kpi" data-s="" aria-pressed="${!filter}"><b>${d.total}</b><span>All registrations</span></button>` +
       stages.map((s) => `<button class="kpi" data-s="${s}" aria-pressed="${filter === s}"><b>${d.counts[s]}</b><span>${s.replace('_', ' ')}</span></button>`).join('');
@@ -43,4 +45,15 @@ $('rows').addEventListener('change', async (e) => {
   catch (err) { alert(err.message); }
 });
 
+$('credit-rows').addEventListener('submit', async e => {
+  const form = e.target.closest('form[data-clinic]');
+  if (!form) return;
+  e.preventDefault();
+  const n = Number(form.elements.amount.value);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 1000000) return;
+  if (!confirm('Grant ' + n + ' voice credits to this clinic?')) return;
+  const b = form.querySelector('button'); b.disabled = true;
+  try { await api('/api/founder/voice-credits/' + form.dataset.clinic + '/grant', { method: 'POST', body: JSON.stringify({ amount: n }) }); await load(); }
+  catch (err) { alert(err.message); b.disabled = false; }
+});
 if (key) load(); else gate();
