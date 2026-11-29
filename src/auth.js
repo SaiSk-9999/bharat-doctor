@@ -133,7 +133,7 @@ export function canSeePatient(staff, patientId) {
 // clinicId (from the routing cookie - see clinicIdFromReq) scopes which clinic's staff PINs can
 // unlock this device, so a kiosk only ever matches its own clinic's staff, never another one's.
 export function kioskUnlock(pin, clinicId = 1) {
-  const s = all('SELECT * FROM staff WHERE active = 1 AND clinic_id = ?', clinicId).find((x) => x.locked_until < Date.now() && checkPin(pin, x.pin_hash));
+  const s = all('SELECT * FROM staff WHERE active = 1 AND must_change_pin = 0 AND clinic_id = ?', clinicId).find((x) => x.locked_until < Date.now() && checkPin(pin, x.pin_hash));
   if (!s) throw new AppError('wrong_pin', 'That PIN didn’t match a staff member.', 401);
   const t = token();
   run('INSERT INTO kiosk_devices (token, created_by, created_at) VALUES (?,?,?)', t, s.id, Date.now());
@@ -145,11 +145,11 @@ export function kioskUnlock(pin, clinicId = 1) {
 export const kioskFromReq = (req) => {
   const t = readCookie(req, 'bd_kiosk');
   if (!t) return null;
-  return one('SELECT k.*, s.clinic_id FROM kiosk_devices k JOIN staff s ON s.id = k.created_by WHERE k.token = ? AND s.active = 1', t);
+  return one('SELECT k.*, s.clinic_id FROM kiosk_devices k JOIN staff s ON s.id = k.created_by WHERE k.token = ? AND s.active = 1 AND s.must_change_pin = 0', t);
 };
 export const requireKiosk = (req, res, next) => {
   const k = kioskFromReq(req);
-  if (!k) return res.status(401).json({ error: 'Sahayak is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
+  if (!k) return res.status(401).json({ error: 'Check-in is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
   req.kiosk = k;
   next();
 };
@@ -288,8 +288,9 @@ export function redeemHandoff(res, t) {
   return { patientId: h.patient_id, appointmentId: h.appointment_id, needsPin };
 }
 
-export function handoffStatus(t) {
-  const h = one('SELECT used_at, expires_at FROM handoffs WHERE token = ?', t);
+export function handoffStatus(t, clinicId) {
+  const h = one(`SELECT h.used_at, h.expires_at FROM handoffs h JOIN patients p ON p.id = h.patient_id
+    WHERE h.token = ? AND p.clinic_id = ?`, t, clinicId);
   if (!h) return 'invalid';
   if (h.used_at) return 'used';
   return h.expires_at < Date.now() ? 'expired' : 'waiting';

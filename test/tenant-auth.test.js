@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 if (process.env.DB_FILE !== ':memory:') throw new Error('Refusing to touch a real database');
 const { run } = await import('../src/db.js');
-const { hashPin } = await import('../src/auth.js');
+const { hashPin, createHandoff } = await import('../src/auth.js');
 const { createClinic } = await import('../src/clinic.js');
 const { savePatient } = await import('../src/patients.js');
 const { book } = await import('../src/schedule.js');
@@ -15,6 +15,7 @@ const patientRoutes = (await import('../src/routes/patient.js')).default;
 const app = express();
 app.use(express.json());
 app.use('/api', staffRoutes);
+app.use('/api', (await import('../src/routes/intake.js')).default);
 app.use('/api/patient', patientRoutes);
 app.use((err, req, res, next) => res.status(err.status || 500).json({ code: err.code, error: err.message }));
 const server = app.listen(0);
@@ -89,4 +90,20 @@ test('patient and desk booking cannot mix clinic records',async()=>{
   const options = await da.call('/api/patient/book/options?doctor=102');
   assert.deepEqual(options.body.doctors.map(x=>x.id),[101]);
   assert.equal((await da.call('/api/patient/book',{doctorId:102,date:visitB.date,time:visitB.time})).status,404);
+});
+
+
+test('kiosk credentials and handoff status stay within the owning clinic', async () => {
+  const kioskA = device(a.id);
+  const kioskB = device(b.id);
+  assert.equal((await kioskA.call('/api/kiosk/unlock', { pin: '1357' })).status, 200);
+  assert.equal((await kioskB.call('/api/kiosk/unlock', { pin: '2468' })).status, 200);
+  const { token } = createHandoff(pa, visitA.id);
+  assert.equal((await kioskA.call(`/api/handoff/${token}/status`)).body.status, 'waiting');
+  assert.equal((await kioskB.call(`/api/handoff/${token}/status`)).body.status, 'invalid');
+  kioskB.route(a.id);
+  assert.equal((await kioskB.call(`/api/handoff/${token}/status`)).body.status, 'invalid');
+  run('UPDATE staff SET must_change_pin = 1 WHERE id = ?', ownerA.id);
+  assert.equal((await kioskA.call(`/api/handoff/${token}/status`)).status, 401);
+  assert.equal((await device(a.id).call('/api/kiosk/unlock', { pin: '1357' })).status, 401);
 });

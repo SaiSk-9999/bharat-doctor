@@ -23,7 +23,7 @@ function owner(req) {
   const k = kioskFromReq(req);
   if (k) return { label: `kiosk:${k.token}`, clinicId: k.clinic_id };
   const s = staffFromReq(req);
-  if (s && (s.role === 'desk' || s.role === 'owner')) return { label: `staff:${s.id}`, clinicId: s.clinic_id };
+  if (s && !s.must_change_pin && (s.role === 'desk' || s.role === 'owner')) return { label: `staff:${s.id}`, clinicId: s.clinic_id };
   return null;
 }
 const requireOwner = (req, res, next) => {
@@ -35,7 +35,7 @@ const requireOwner = (req, res, next) => {
 };
 const own = (req) => {
   const s = getSession(req.params.id);
-  if (!s || s.owner !== req.owner) throw new AppError('gone', 'This conversation has ended. Please start again.', 410);
+  if (!s || s.owner !== req.owner || s.clinicId !== req.clinicId) throw new AppError('gone', 'This conversation has ended. Please start again.', 410);
   return s;
 };
 
@@ -134,10 +134,10 @@ r.post('/intake/:id/form', requireOwner, wrap(async (req, res) => {
 // Privacy: the kiosk clears everything when it resets.
 r.delete('/intake/:id', requireOwner, (req, res) => {
   const s = getSession(req.params.id);
-  if (s && s.owner === req.owner) endSession(s.id);
+  if (s && s.owner === req.owner && s.clinicId === req.clinicId) endSession(s.id);
   res.json({ ok: true });
 });
 
-r.get('/handoff/:token/status', requireOwner, (req, res) => res.json({ status: handoffStatus(req.params.token) }));
+r.get('/handoff/:token/status', requireOwner, (req, res) => res.json({ status: handoffStatus(req.params.token, req.clinicId) }));
 
 export default r;
