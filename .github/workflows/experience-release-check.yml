@@ -1,7 +1,7 @@
 name: Experience Mode release check
 on:
   push:
-    branches: [v5-experience-mode]
+    branches: [v5-experience-mode, v5-cinematic-landing]
   workflow_dispatch:
 permissions:
   contents: read

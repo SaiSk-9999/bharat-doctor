@@ -140,6 +140,8 @@ export function state(e) {
   const vitals=a?one('SELECT bp_sys,bp_dia,weight FROM vitals WHERE appointment_id=? AND patient_id=? ORDER BY id DESC LIMIT 1',a.id,e.patient_id):null;
   const intake=a?one('SELECT complaint,duration FROM intakes WHERE appointment_id=?',a.id):null;
   const delay=json(e.delay_result,null);
+  const calendarDate=addDaysISO(todayISO(),1), calendar=S.daySlots(e.doctor_id,calendarDate);
+  const schedule={date:calendarDate,available:calendar.slots.filter(x=>x.state==='free').length,blocks:calendar.blocks.map(b=>({start:b.start,end:b.end})),booked:calendar.slots.filter(x=>x.state==='booked').length};
   // Also recognize a return visit booked via the real patient app.
   let revisit=e.revisit_id?S.getAppointment(e.revisit_id,e.clinic_id):null;
   if(e.stage==='aftercare'&&rx.approved&&(!revisit||revisit.status==='cancelled')){
@@ -148,7 +150,7 @@ export function state(e) {
     if((revisit?.id||null)!==e.revisit_id)set(e,'revisit_id',revisit?.id||null);
   }
   const achievement={registered:!!a,booked:!!a&&a.status!=='cancelled',coordinated:!!a?.checked_in_at,delay:!!delay?.moved?.length,documented:!!note,approved:!!rx.approved,paid:!!bill?.paidPaise,owner:e.stage==='aftercare'||e.stage==='complete',aftercare:!!rx.approved&&!!revisit&&revisit.status!=='cancelled'};
-  return {stage:e.stage,scenarioDate:e.scenario_date,slotTime:e.slot_time,expiresAt:e.expires_at,appointment:safeAppointment(a),intake,vitals,note:note?.text,delay,proposed:json(e.pending,null),rx:rx.approved||rx.draft?{...(rx.approved||rx.draft),voice_file:undefined}:null,bill,revisit:safeAppointment(revisit),metrics:metrics(e),achievement,voice:clinicVoice(e.clinic_id),queue:all("SELECT id FROM appointments WHERE clinic_id=? AND date=? AND status!='cancelled' ORDER BY time",e.clinic_id,e.scenario_date).map(x=>safeAppointment(S.getAppointment(x.id,e.clinic_id)))};
+  return {stage:e.stage,scenarioDate:e.scenario_date,slotTime:e.slot_time,expiresAt:e.expires_at,appointment:safeAppointment(a),intake,vitals,note:note?.text,delay,proposed:json(e.pending,null),rx:rx.approved||rx.draft?{...(rx.approved||rx.draft),voice_file:undefined}:null,bill,revisit:safeAppointment(revisit),metrics:metrics(e),schedule,achievement,voice:clinicVoice(e.clinic_id),queue:all("SELECT id FROM appointments WHERE clinic_id=? AND date=? AND status!='cancelled' ORDER BY time",e.clinic_id,e.scenario_date).map(x=>safeAppointment(S.getAppointment(x.id,e.clinic_id)))};
 }
 const requireStage=(e,...allowed)=>{if(!allowed.includes(e.stage))fail('Complete the current step before switching roles.');};
 function proposeBooking(e, revisit=false) {
@@ -204,6 +206,11 @@ function confirm(e) {
       set(e,'delay_result',JSON.stringify({...result,reviewed:p.plan.reviewed,minutes:30}));
       pending(e,null);return result.moved.length+' appointments moved in the actual calendar. Open the patient app to see the new time.';
     }
+    if(p.kind==='doctor-block'){
+      requireStage(fresh,'doctor');
+      const result=S.blockRange({...p.range,reason:'other',expected:p.plan},actor(e,'doctor'));
+      pending(e,null);return 'Your calendar is blocked from 2 PM to 3 PM tomorrow. '+result.moved.length+' appointments were moved.';
+    }
     if(p.kind==='revisit'){
       requireStage(fresh,'aftercare');
       if(fresh.revisit_id)fail('Your next visit is already booked.');
@@ -254,6 +261,14 @@ export function turn(e,input) {
       if(/find|details|appointment|asha|patient|token/.test(low))return a.patient+', token '+a.token_no+', '+a.time+' on '+a.date+'. The registration is already in the clinic.';
       return 'Ask for Asha’s appointment, the waiting count, mark arrival, or rearrange the delayed schedule.';
     case 'doctor':
+      if(/block|unavailable/.test(low)){
+        if(!/tomorrow/.test(low)||!/(?:2\s*(?:p\.?m\.?)|14:00)/.test(low)||!/(?:3\s*(?:p\.?m\.?)|15:00)/.test(low))return 'Try the demo calendar command: “Block my calendar tomorrow from 2 PM to 3 PM.”';
+        const range={doctorId:e.doctor_id,date:addDaysISO(todayISO(),1),start:'14:00',end:'15:00'};
+        if(S.activeBlocks(e.doctor_id,range.date).some(b=>b.start<range.end&&b.end>range.start))return 'That time already overlaps a calendar block. Nothing changed.';
+        const plan=S.previewBlock(range,actor(e,'doctor'));
+        pending(e,{kind:'doctor-block',range,plan});return 'I can block tomorrow from 2 PM to 3 PM. '+plan.moves.length+' affected visits would move; '+plan.urgentKept.length+' urgent visits stay. Confirm?';
+      }
+      if(/schedule|calendar|availability/.test(low)){const cal=S.daySlots(e.doctor_id,addDaysISO(todayISO(),1));return 'Tomorrow: '+cal.slots.filter(x=>x.state==='free').length+' available slots, '+cal.slots.filter(x=>x.state==='booked').length+' booked slots, '+cal.blocks.length+' blocks.';}
       if(/approve|share|sign\b/.test(low))return 'Only the assigned clinician can approve a reviewed prescription. Use the explicit Approve button.';
       if(/history|find|details|vitals|intake/.test(low))return 'Asha Demo, routine check-up. The intake and any recorded vitals are shown in the visit.';
       if(!/\b(add|start|continue|tablet|paracetamol|dolo|review|rest)\b/i.test(said))return 'Dictate the fictional prescription script or open the manual draft. Do not enter real medical information.';

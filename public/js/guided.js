@@ -1,6 +1,8 @@
 import { createRecorder } from './voice.js';
 import { icon } from './icons.js';
 const root=document.querySelector('#experience');
+const embedded=root.dataset.embedded==='true';
+let demoEnabled=false, ready=false, ownerViewed=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=p=>p==null?'—':'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
 const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}):'—';
@@ -26,7 +28,7 @@ const content={
   aftercare:{title:'Care doesn’t end at the clinic.',problem:'At home, patients may lose a paper prescription or need to return. Bring up the approved instructions and book the next appointment.',persona:'You are Asha Demo · Patient',value:'Your care continues, with your history intact.',benefits:['Doctor-approved instructions remain available on the patient’s phone.','A new appointment uses the same patient record.','The next consultation can begin with the previous visit already documented.'],next:'See what you accomplished'}
 };
 const currentScript=()=>S.stage==='desk'?(S.delay?(!S.appointment.checkedIn?scripts.arrival:scripts.desk):S.appointment.checkedIn?scripts.delay:scripts.arrival):S.stage==='aftercare'?(S.revisit||!reply?scripts.aftercare:scripts.revisit):scripts[S.stage];
-const roleCommands=()=>S.stage==='patient'?[]:S.stage==='desk'?[scripts.desk,'How many patients are waiting?',scripts.arrival,scripts.delay,'Register another fictional patient.']:S.stage==='doctor'?['Show the intake and vitals.',scripts.doctor]:S.stage==='owner'?[scripts.owner,'How many patients are waiting?','How much did we collect today?','Which bills are unpaid?','What is the average verified collection per paying visit?']:S.stage==='aftercare'?[scripts.aftercare,'When should I come back?',scripts.revisit]:[];
+const roleCommands=()=>S.stage==='patient'?[]:S.stage==='desk'?[scripts.desk,'How many patients are waiting?',scripts.arrival,scripts.delay,'Register another fictional patient.']:S.stage==='doctor'?['Show the intake and vitals.','Show my schedule.','Block my calendar tomorrow from 2 PM to 3 PM.',scripts.doctor]:S.stage==='owner'?[scripts.owner,'How many patients are waiting?','How much did we collect today?','Which bills are unpaid?','What is the average verified collection per paying visit?']:S.stage==='aftercare'?[scripts.aftercare,'When should I come back?',scripts.revisit]:[];
 const mic='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>';
 const button=(action,label,cls='')=>'<button class="guide-btn '+cls+'" type="button" data-action="'+esc(action)+'">'+esc(label)+'</button>';
 async function api(path,body,raw=false){
@@ -35,15 +37,64 @@ async function api(path,body,raw=false){
   if(!r.ok)throw new Error(d.error||'Could not connect. Please try again.');
   return d;
 }
-function speak(text){try{if(!text||!window.speechSynthesis)return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';u.rate=.95;window.speechSynthesis.speak(u);}catch{}}
-function stopVoice(){recorder?.release();recorder=null;try{recognition?.abort()}catch{}recognition=null;listening=false;window.speechSynthesis?.cancel();}
+let audioEpoch=0;
+function speak(text, follow=false){
+ try{
+  if(!text||!window.speechSynthesis)return;
+  const epoch=++audioEpoch;window.speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';u.rate=.95;
+  if(follow)u.onend=()=>{if(epoch===audioEpoch&&S?.proposed&&!busy&&!listening)startMic();};
+  window.speechSynthesis.speak(u);
+ }catch{}
+}
+function stopVoice(){audioEpoch++;recorder?.release();recorder=null;try{recognition?.abort()}catch{}recognition=null;listening=false;window.speechSynthesis?.cancel();}
+const achievements=()=>({patient:!!S?.appointment,desk:!!(S?.achievement?.coordinated&&S?.achievement?.delay),doctor:!!S?.achievement?.approved,owner:!!(S?.achievement?.owner||(S?.stage==='owner'&&(ownerViewed||S.bill?.paidPaise))),aftercare:!!S?.achievement?.aftercare});
+function storySync(){
+ if(!embedded)return;
+ const stage=S?.stage||'patient', ix=roles.indexOf(stage), achieved=achievements();
+ for(const section of document.querySelectorAll('.story-chapter')){
+  const r=section.dataset.storyStage, completed=!!achieved[r], current=stage===r;
+  section.classList.toggle('is-achieved',completed);
+  section.classList.toggle('is-current',current);
+  section.querySelector('.photo-state').textContent=completed?'AFTER · VALUE ACHIEVED':'BEFORE · THE EVERYDAY REALITY';
+  const control=section.querySelector('[data-story-open]'), example=section.querySelector('[data-story-example]');
+  control.disabled=example.disabled=!ready||!demoEnabled||busy;
+  control.querySelector('b').textContent=current?'Speak to Bharat Doctor':completed?'See your journey':'Continue the current visit';
+  control.querySelector('small').textContent=current?'Tap to speak · microphone permission required':completed?'Completed in your demo':'Complete earlier chapters to unlock this role';
+  example.textContent=current?'Try an example command instead':'Go to current chapter';
+  section.querySelector('[data-story-status]').textContent=!ready?'Preparing the interactive experience…':!demoEnabled?'Interactive demo is disabled on this deployment.':completed?'✓ '+content[r].value:current?(S?'Your live demo is ready.':'Start a private fictional clinic.'):'Part of the same fictional visit. '+(ix>=0?'Currently: '+labels[ix]+'.':'Journey complete.');
+ }
+ for(const a of document.querySelectorAll('.story-index a')){
+  const r=a.hash.slice(7);a.dataset.done=String(!!achieved[r]);
+  if(r===stage)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current');
+ }
+ if(S){const mount=document.querySelector('[data-story-mount="'+stage+'"]');if(mount&&root.parentElement!==mount)mount.append(root);root.hidden=false;}
+ else root.hidden=true;
+}
+function storyScroll(){
+ if(!embedded)return;
+ if(S&&!root.hidden)root.scrollIntoView({block:'start',behavior:'auto'});
+ else document.querySelector('#story-patient')?.scrollIntoView({block:'start',behavior:'auto'});
+}
+if(embedded)document.addEventListener('click',async ev=>{
+ const el=ev.target.closest('[data-story-open],[data-story-example]');if(!el||!demoEnabled||busy)return;
+ const role=el.dataset.storyOpen||el.dataset.storyExample;
+ if(S&&S.stage!==role){storyScroll();return;}
+ if(!S){
+   if(role!=='patient'){document.querySelector('#story-patient')?.scrollIntoView({block:'start'});return;}
+   await work(()=>api('/start',{}));if(!S){document.querySelector('#story-patient [data-story-status]').textContent=error||'Unable to start. Try again.';return;}
+ }
+ storyScroll();
+ if(el.hasAttribute('data-story-example'))await command(currentScript());else await startMic();
+});
 function intro(resumable=false,enabled=true){
+  if(embedded){ready=true;demoEnabled=enabled;storySync();return;}
   root.innerHTML='<section class="intro"><div><p class="eyebrow">The connected clinic · interactive demo</p><h1>One visit.<br>Every perspective.</h1><p>Become a patient, a clinic assistant, a doctor and an owner. Follow one fictional appointment from the first conversation to the next visit.</p><p class="details-note">A private demo workspace with fictional records. No sign-up, payment or real medical details required. Voice is optional; you can try every task with text or example commands.</p>'+(enabled?button(resumable?'resume':'start',resumable?'Resume my experience →':'Start my experience →'):'<p class="guide-error">This demo is not enabled on this deployment.</p>')+' <a class="guide-btn secondary" href="/#demo-section">Explore roles independently</a></div><div class="intro-art"><div class="orb"><img src="/icons/bharat-doctor-symbol.png" alt=""></div><h2>Speak. Connect. Continue.</h2><div class="intro-roles"><span><b>01</b> Book a visit</span><span><b>02</b> Rearrange a delayed clinic</span><span><b>03</b> Approve a prescription</span><span><b>04</b> See verified collections</span><span><b>05</b> Return with your history</span></div></div></section>';
 }
 function stepper(){let idx=roles.indexOf(S.stage);if(idx<0)idx=roles.length;return '<nav class="guide-steps" aria-label="Journey progress">'+labels.map((l,i)=>'<div class="guide-step '+(i===idx?'active':i<idx?'done':'')+'" '+(i===idx?'aria-current="step"':'')+'><b>'+(i<idx?'✓':i+1)+'</b>'+l+'</div>').join('')+'</nav>';}
 function ticket(a){
   if(!a)return '<div class="empty-panel">Your appointment will appear here after you confirm the booking.</div>';
-  return '<div class="visit-ticket"><div class="ticket-top"><div><small class="eyebrow">Token</small><div class="token">'+esc(a.token)+'</div></div><span class="tag">'+esc(a.status.replaceAll('_',' '))+'</span></div><div class="ticket-info"><b>'+esc(a.patient)+' · '+esc(a.doctor)+'</b><span>'+date(a.date)+' · '+time(a.time)+' IST</span>'+(a.movedFrom?'<small>Originally '+date(a.movedFrom.date)+' · '+time(a.movedFrom.time)+'</small>':'')+(a.wait?.wait_min!=null?'<small>Estimated wait: '+esc(a.wait.wait_min)+' min · not guaranteed</small>':'')+(a.needsConfirmation?'<small>New day needs patient confirmation</small>':'')+'</div></div>';
+  return '<div class="visit-ticket"><div class="ticket-top"><div><small class="eyebrow">Token</small><div class="token">'+esc(a.token)+'</div></div><span class="tag">'+esc(a.status.replaceAll('_',' '))+'</span></div><div class="ticket-info"><b>'+esc(a.patient)+' · '+esc(a.doctor)+'</b><span>'+date(a.date)+' · '+time(a.time)+' IST</span>'+(a.movedFrom?'<small>Originally '+date(a.movedFrom.date)+' · '+time(a.movedFrom.time)+'</small>':'')+(a.wait?.wait_min!=null?'<small>Estimated wait: '+esc(a.wait.wait_min)+' min · not guaranteed</small>':'<small>Live wait estimate available on the clinic day.</small>')+(a.needsConfirmation?'<small>New day needs patient confirmation</small>':'')+'</div></div>';
 }
 function moves(plan,applied=false){
   const data=applied?plan.moved:plan.moves;
@@ -51,6 +102,7 @@ function moves(plan,applied=false){
 }
 function proposal(){const p=S.proposed;if(!p)return '';
   if(p.kind==='delay')return moves(p.plan);
+  if(p.kind==='doctor-block')return '<div class="preview-box"><p class="eyebrow">Review calendar change</p><h3>'+date(p.range.date)+' · 2 PM – 3 PM IST</h3><p>'+esc(p.plan.moves.length)+' appointments would move; '+esc(p.plan.urgentKept.length)+' urgent visits stay. Nothing changes before confirmation.</p><div class="move-list">'+p.plan.moves.map(m=>'<div class="move-item"><b>'+esc(m.patient)+'</b><del>'+time(m.from.time)+'</del><strong>→ '+date(m.to.date)+' '+time(m.to.time)+'</strong></div>').join('')+'</div>'+button('confirm','Confirm calendar block')+' '+button('cancel','Cancel','secondary')+'</div>';
   return '<div class="preview-box"><p class="eyebrow">Awaiting your confirmation</p><h3>'+(p.kind==='arrival'?'Mark Asha’s arrival + demo vitals':p.kind==='desk-registration'?'Register Nikhil Demo · '+date(p.date)+' · '+time(p.time):'Dr. Meera · '+date(p.date)+' · '+time(p.time))+'</h3><p>'+ (p.kind==='arrival'?'No patient record changes until you confirm.':'Check the proposed date and time before booking.')+'</p><div class="guide-row">'+button('confirm','Confirm')+button('cancel','Cancel','secondary')+'</div></div>';
 }
 function patientAccess(){
@@ -58,7 +110,7 @@ function patientAccess(){
 }
 function voicePanel(){
   const script=currentScript(), v=S.voice;
-  return '<section class="voice-panel" aria-label="Bharat Doctor voice assistant"><div class="voice-kicker"><span>YOUR BHARAT DOCTOR ASSISTANT</span><span class="voice-state">'+(v.stt?'Provider ready':'Browser voice / text fallback')+'</span></div><div class="voice-body"><button type="button" class="mic-orb '+(listening?'recording':'')+'" data-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+mic+'</button><div><h2>'+(listening?'Listening…':'Tap to speak')+'</h2><p>'+(listening?'Say the fictional command, then pause.':'Speak naturally, or use the example command.')+'</p></div></div><div class="prompt-box"><small>TRY SAYING</small><blockquote>“'+esc(script)+'”</blockquote><button class="guide-btn small" data-command="'+esc(script)+'">Use this command →</button></div>'+(reply?'<div class="voice-response" role="status"><small>BHARAT DOCTOR · '+esc(mode==='speech'?'SPEECH CAPTURED':mode==='browser'?'BROWSER SPEECH':mode==='text'?'TEXT / EXAMPLE':'WORKFLOW UPDATE')+'</small><p>'+esc(reply)+'</p><button class="guide-btn secondary small" data-action="read-reply">Listen to response</button></div>':'')+'<details class="manual-toggle"><summary>Type instead / manual command</summary><form class="manual-form" id="manual-form"><textarea name="command" aria-label="Type a fictional command" placeholder="Ask Bharat Doctor…" maxlength="1000" rows="2" required></textarea><button class="guide-btn" type="submit">Send</button></form></details><div class="chips">'+roleCommands().filter(c=>c!==script).map(c=>'<button type="button" data-command="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div></section>';
+  return '<section class="voice-panel" aria-label="Bharat Doctor voice assistant"><div class="voice-kicker"><span>YOUR BHARAT DOCTOR ASSISTANT</span><span class="voice-state">'+(v.stt?'Provider ready':'Browser voice / text fallback')+'</span></div><div class="voice-body"><button type="button" class="mic-orb '+(listening?'recording':'')+'" data-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+(embedded?'<img src="/icons/bharat-doctor-symbol.png" alt="">':mic)+'</button><div><h2>'+(listening?'Listening…':'Tap to speak')+'</h2><p>'+(listening?'Speak, then pause. Tap again to stop.':'Speak naturally, or use the example command.')+'</p></div></div><div class="prompt-box"><small>TRY SAYING</small><blockquote>“'+esc(script)+'”</blockquote><button class="guide-btn small" data-command="'+esc(script)+'">Use this command →</button></div>'+(reply?'<div class="voice-response" role="status"><small>BHARAT DOCTOR · '+esc(mode==='speech'?'SPEECH CAPTURED':mode==='browser'?'BROWSER SPEECH':mode==='text'?'TEXT / EXAMPLE':'WORKFLOW UPDATE')+'</small><p>'+esc(reply)+'</p><button class="guide-btn secondary small" data-action="read-reply">Listen to response</button></div>':'')+'<details class="manual-toggle"><summary>Type instead / manual command</summary><form class="manual-form" id="manual-form"><textarea name="command" aria-label="Type a fictional command" placeholder="Ask Bharat Doctor…" maxlength="1000" rows="2" required></textarea><button class="guide-btn" type="submit">Send</button></form></details><div class="chips">'+roleCommands().filter(c=>c!==script).map(c=>'<button type="button" data-command="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div></section>';
 }
 function patientPanel(){return '<section class="work-panel"><div class="panel-label"><span>Patient app · appointment</span><span>Live records</span></div>'+ticket(S.appointment)+proposal()+(S.appointment?patientAccess():'')+'</section>';}
 function deskPanel(){
@@ -69,7 +121,7 @@ function rxForm(rx){
   if(rx.status==='approved')return '<div class="preview-box"><h3>✓ Approved prescription</h3>'+rx.items.map(i=>'<p>'+esc(i.drug)+' '+esc(i.strength)+' · '+esc(i.dose_pattern)+' · '+esc(i.days)+' days</p>').join('')+'<p>Clinician-approved on '+esc(rx.approved_at?.slice(0,10))+'</p><p>'+esc(S.note)+'</p></div>';
   return '<form class="rx-form" id="rx-form"><p class="eyebrow">Private draft · clinician review required</p>'+rx.items.map((it,i)=>'<div class="rx-fields"><label class="field">Medicine<input name="drug-'+i+'" value="'+esc(it.drug)+'" required></label><label class="field">Strength<input name="strength-'+i+'" value="'+esc(it.strength)+'" required></label><label class="field">Schedule<input name="dose-'+i+'" value="'+esc(it.dose_pattern)+'" required></label><label class="field">Days<input type="number" min="1" max="365" name="days-'+i+'" value="'+esc(it.days)+'" required></label><label class="field">Food timing<select name="food-'+i+'"><option value="any" '+(it.food==='any'?'selected':'')+'>Any</option><option value="after" '+(it.food==='after'?'selected':'')+'>After food</option><option value="before" '+(it.food==='before'?'selected':'')+'>Before food</option></select></label></div>').join('')+'<label class="field">Doctor’s advice<textarea name="advice">'+esc(rx.advice||'')+'</textarea></label><label class="field">Follow-up (optional)<input type="date" name="followUp" value="'+esc(rx.follow_up_date||'')+'"></label><label class="field">Review consultation note<textarea name="note" required>Fictional check-up. '+esc(S.intake?.complaint||'')+'; '+(S.vitals?'recorded BP '+esc(S.vitals.bp_sys)+'/'+esc(S.vitals.bp_dia)+' and weight '+esc(S.vitals.weight)+' kg.':'vitals not recorded.')+' '+(rx.dictation?'Dictated instructions: '+esc(rx.dictation):'Manual prescription reviewed by clinician.')+'</textarea></label><label class="review-check"><input type="checkbox" name="reviewed" required> I reviewed the fictional patient, every medicine and the instructions. I am acting as the assigned demo clinician.</label><button class="guide-btn" type="submit">Approve &amp; share prescription</button></form>';
 }
-function doctorPanel(){return '<section class="work-panel"><div class="panel-label"><span>Assigned clinician · same encounter</span><span>Private workspace</span></div>'+ticket(S.appointment)+'<div class="preview-box"><h3>Patient glance</h3><p>'+esc(S.intake?.complaint||'No complaint recorded')+'</p><p>'+(S.vitals?'BP '+esc(S.vitals.bp_sys)+'/'+esc(S.vitals.bp_dia)+' · Weight '+esc(S.vitals.weight)+' kg':'No vitals recorded')+'</p></div>'+rxForm(S.rx)+'</section>';}
+function doctorPanel(){return '<section class="work-panel"><div class="panel-label"><span>Assigned clinician · same encounter</span><span>Private workspace</span></div>'+ticket(S.appointment)+'<div class="preview-box"><h3>Patient glance</h3><p>'+esc(S.intake?.complaint||'No complaint recorded')+'</p><p>'+(S.vitals?'BP '+esc(S.vitals.bp_sys)+'/'+esc(S.vitals.bp_dia)+' · Weight '+esc(S.vitals.weight)+' kg':'No vitals recorded')+'</p></div>'+'<div class="preview-box"><h3>Tomorrow’s schedule · '+date(S.schedule?.date)+'</h3><p>'+esc(S.schedule?.available)+' available · '+esc(S.schedule?.booked)+' booked</p>'+S.schedule?.blocks.map(b=>'<p>Blocked: '+time(b.start)+' – '+time(b.end)+'</p>').join('')+'</div>'+proposal()+rxForm(S.rx)+'</section>';}
 function ownerPanel(){
  const m=S.metrics,b=S.bill;
  const metric=(v,l)=>'<div class="metric"><strong>'+esc(v)+'</strong><small>'+esc(l)+'</small></div>';
@@ -80,7 +132,7 @@ function aftercarePanel(){
  return '<section class="work-panel"><div class="panel-label"><span>Patient app · continued care</span><span>Approved records</span></div><div class="preview-box"><h3>Prescription from '+esc(S.appointment.doctor)+'</h3>'+rx.items.map(i=>'<p><b>'+esc(i.drug)+' '+esc(i.strength)+'</b> · '+esc(i.dose_pattern)+' · '+esc(i.days)+' days · '+esc(i.food)+'</p>').join('')+'<p>'+esc(rx.advice||'')+'</p><p>Follow-up: '+(rx.follow_up_date?date(rx.follow_up_date):'No date specified')+'</p>'+button('read-rx','Listen to approved instructions','secondary')+'</div>'+patientAccess()+'<h3 style="margin-top:20px">Next appointment</h3>'+ticket(S.revisit)+proposal()+'</section>';
 }
 function value(){
- const done={patient:!!S.appointment,desk:!!(S.appointment?.checkedIn&&S.delay?.moved?.length),doctor:S.rx?.status==='approved',owner:true,aftercare:!!S.revisit}[S.stage];
+ const done={patient:!!S.appointment,desk:!!(S.appointment?.checkedIn&&S.delay?.moved?.length),doctor:S.rx?.status==='approved',owner:!embedded||ownerViewed||!!S.bill?.paidPaise,aftercare:!!S.revisit}[S.stage];
  if(!done)return '';const c=content[S.stage];
  return '<section class="value-card" aria-label="Value achieved"><p class="eyebrow">✓ Value achieved · demonstrated result</p><h2>'+esc(c.value)+'</h2><ul>'+c.benefits.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><p>Next: '+esc(c.next)+'.</p>'+button('next',c.next+' →')+'</section>';
 }
@@ -89,6 +141,7 @@ function complete(){
  return stepper()+'<section class="complete-hero"><p class="eyebrow">The connected clinic · journey complete</p><h1>You just experienced one connected clinic visit.</h1><p>Voice-first, with text and manual alternatives. One fictional patient record connects registration, the calendar, the clinician, the clinic’s performance and care at home. These are the outcomes actually recorded in your workspace.</p><div class="guide-row"><a class="guide-btn" href="/#register">Register your clinic →</a>'+button('restart','Restart experience','secondary')+'<a class="guide-btn secondary" href="/#demo-section">Explore another role</a></div></section><div class="achievements">'+Object.entries(titles).map(([k,v])=>'<article class="achievement '+(S.achievement[k]?'':'pending')+'"><span>'+ (S.achievement[k]?'✓ Verified in demo records':'Not completed')+'</span><b>'+esc(v)+'</b></article>').join('')+'</div><p class="details-note">These outcomes demonstrate workflows, not clinical effectiveness, guaranteed wait reduction, revenue growth or measured time saved.</p><a class="quiet-link" href="/">Return to homepage</a>';
 }
 function render(){
+ if(embedded)storySync();
  if(!S)return;
  if(S.stage==='complete'){root.innerHTML=complete();return;}
  const c=content[S.stage], p={patient:patientPanel,desk:deskPanel,doctor:doctorPanel,owner:ownerPanel,aftercare:aftercarePanel}[S.stage];
@@ -98,9 +151,9 @@ function render(){
 async function work(fn,read=false){
  if(busy)return;busy=true;error='';render();
  const prior=S?.stage;
- try{const d=await fn();if(d?.state){S=d.state;reply=d.reply||'';mode=d.mode||'';qr=null;if(read&&reply)speak(reply);}else if(d?.stage){S=d;reply='';mode='';qr=null;}return d;}
+ try{const d=await fn();if(d?.state){S=d.state;reply=d.reply||'';mode=d.mode||'';if(S.stage==='owner'&&['speech','browser','text'].includes(mode)&&reply)ownerViewed=true;qr=null;if(read&&reply)speak(reply,!!(S.proposed&&['speech','browser'].includes(mode)));}else if(d?.stage){S=d;reply='';mode='';qr=null;}return d;}
  catch(e){error=e.message;return null;}
- finally{busy=false;render();if(prior&&S&&prior!==S.stage)window.scrollTo({top:0,behavior:'instant'});}
+ finally{busy=false;render();if(prior&&S&&prior!==S.stage){if(embedded)document.querySelector('#story-'+S.stage)?.scrollIntoView({block:'start',behavior:'auto'});else window.scrollTo({top:0,behavior:'instant'});}}
 }
 async function command(text,browser=false){
  if(!browser)stopVoice();
@@ -108,7 +161,7 @@ async function command(text,browser=false){
 }
 async function startMic(){
  if(listening){recorder?.stop();recognition?.stop();return;}
- if(busy)return;window.speechSynthesis?.cancel();error='';listening=true;render();
+ if(busy)return;audioEpoch++;window.speechSynthesis?.cancel();error='';listening=true;render();
  try{
    if(S.voice.stt){
      recorder=createRecorder({maxMs:18000,noSpeechMs:6500});
@@ -119,10 +172,10 @@ async function startMic(){
    }else{
      const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
      if(!Speech)throw Error('Live provider speech is unavailable and this browser does not support speech recognition. Use the example command or type instead.');
-     recognition=new Speech();recognition.lang='en-IN';recognition.interimResults=false;recognition.continuous=false;
-     recognition.onresult=async ev=>{const text=ev.results[0][0].transcript;recognition=null;listening=false;await command(text,true);};
-     recognition.onerror=()=>{recognition=null;listening=false;error='Browser speech was unavailable or permission was denied. Use the example command or type instead.';render();};
-     recognition.onend=()=>{listening=false;recognition=null;render();};recognition.start();
+     const speech=recognition=new Speech();recognition.lang='en-IN';recognition.interimResults=false;recognition.continuous=false;
+     recognition.onresult=async ev=>{if(recognition!==speech)return;const text=ev.results[0][0].transcript;recognition=null;listening=false;await command(text,true);};
+     recognition.onerror=()=>{if(recognition!==speech)return;recognition=null;listening=false;error='Browser speech was unavailable or permission was denied. Use the example command or type instead.';render();};
+     recognition.onend=()=>{if(recognition!==speech)return;listening=false;recognition=null;render();};recognition.start();
    }
  }catch(e){stopVoice();error=e.message;render();}
 }
@@ -134,11 +187,11 @@ root.addEventListener('click',async ev=>{
  if(a==='mic'){await startMic();return;}
  if(a==='read-reply'){if(!window.speechSynthesis){error='Audio is not supported in this browser. The response is available as text.';render();}else speak(reply);return;}
  if(a==='read-rx'){if(!window.speechSynthesis){error='Audio is not supported in this browser. Read the approved instructions on this screen.';render();}else speak(S.rx?.voice_text||'Approved prescription is shown on this screen.');return;}
- if(a==='patient-app'){const d=await work(()=>api('/patient',{}));if(d?.url)location.assign(d.url);return;}
+ if(a==='patient-app'){const d=await work(()=>api('/patient',{}));if(d?.url){try{sessionStorage.setItem('bd-guide-return',embedded?'landing':'standalone');}catch{}location.assign(d.url);}return;}
  if(a==='qr'){const d=await work(()=>api('/qr',{}));if(d){qr=d;render();}return;}
  if(a==='restart'){
    if(!window.confirm('Restart with a fresh fictional clinic? This ends your current demo access.'))return;
-   stopVoice();const d=await work(()=>api('/restart',{}));if(d?.ok){S=null;reply='';qr=null;intro(false);}return;
+   stopVoice();const d=await work(()=>api('/restart',{}));if(d?.ok){S=null;reply='';qr=null;ownerViewed=false;intro(false);}return;
  }
  if(a){stopVoice();await work(()=>api('/action',{kind:a,...(a==='verify-payment'?{verified:true}:{})}),a!=='next');}
 });
@@ -151,4 +204,4 @@ root.addEventListener('submit',async ev=>{
  }
 });
 window.addEventListener('pagehide',stopVoice);
-(async()=>{try{const status=await api('/status');if(status.resumable){S=await api('');render();}else intro(false,status.enabled);}catch(e){intro(false,false);root.insertAdjacentHTML('afterbegin','<p class="guide-error">'+esc(e.message)+'</p>');}})();
+(async()=>{try{const status=await api('/status');ready=true;demoEnabled=status.enabled;if(status.resumable){S=await api('');render();if(embedded&&location.hash==='#resume-story')storyScroll();}else intro(false,status.enabled);}catch(e){intro(false,false);if(embedded)document.querySelector('#story-patient [data-story-status]').textContent='Could not load the demo: '+e.message;else root.insertAdjacentHTML('afterbegin','<p class="guide-error">'+esc(e.message)+'</p>');}})();

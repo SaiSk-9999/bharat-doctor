@@ -29,16 +29,15 @@ async function verify(browser, mobile) {
     await shot('01-landing');
     await p.locator('#invite-toggle').click();
     await visible(p.locator('#invite-card'));
-    await p.locator('#invite-card a[href="/experience"]').click();
-    await visible(p.locator('[data-action=start]'));
-    await action('start');
-    await visible(p.locator('.voice-panel'));
-    assert.equal((await state()).appointment,null);
-    await example();
+    await p.locator('#invite-card a[href="#story-patient"]').click();
+    await p.locator('[data-story-example=patient]').click();
+    await visible(p.locator('#story-patient .voice-panel'));
+    assert.equal(new URL(p.url()).pathname,'/');
     await visible(p.locator('[data-action=confirm]'));
     assert.equal((await state()).appointment,null);
     await action('confirm');
     await visible(p.locator('.value-card'));
+    await visible(p.locator('#story-patient.is-achieved'));
     let s=await state();assert.ok(s.appointment.token);const appt=s.appointment.id,oldTime=s.appointment.time;
     await shot('02-patient');
     // Exercise the actual patient app independently of guide-role permissions.
@@ -48,9 +47,9 @@ async function verify(browser, mobile) {
     assert.ok(link.includes('/app#/h/'));
     // Do not publish the QR/session bearer token in the screenshot artifacts.
     await action('patient-app');
-    await visible(p.locator('a[href="/experience"]').filter({hasText:'Return to the guided experience'}));
+    await visible(p.locator('a[href="/#resume-story"]').filter({hasText:'Return to the guided experience'}));
     await shot('03-patient-app');
-    await p.locator('a[href="/experience"]').filter({hasText:'Return to the guided experience'}).click();
+    await p.locator('a[href="/#resume-story"]').filter({hasText:'Return to the guided experience'}).click();
     await visible(p.locator('[data-action=next]'));
     await action('next');await visible(p.locator('.role-heading').getByText('A calmer front desk.',{exact:true}));
     await example();await visible(p.locator('[data-action=confirm]'));await action('confirm');
@@ -59,18 +58,27 @@ async function verify(browser, mobile) {
     s=await state();assert.equal(s.appointment.time,oldTime);assert.ok(s.proposed.plan.moves.length>0);
     await shot('04-desk-preview');
     await action('confirm');await visible(p.locator('.value-card'));
+    await visible(p.locator('#story-desk.is-achieved'));
     s=await state();assert.equal(s.appointment.id,appt);assert.notEqual(s.appointment.time,oldTime);
     await shot('05-desk-value');
     await action('next');await visible(p.locator('.role-heading').getByText('More attention to the patient.',{exact:true}));
+    await p.locator('[data-command="Block my calendar tomorrow from 2 PM to 3 PM."]').click();
+    await visible(p.getByText('Review calendar change',{exact:true}));
+    assert.equal((await state()).schedule.blocks.some(b=>b.start==='14:00'),false);
+    await action('confirm');await visible(p.getByText('Blocked:',{exact:false}));
+    assert.ok((await state()).schedule.blocks.some(b=>b.start==='14:00'&&b.end==='15:00'));
     await example();await visible(p.locator('#rx-form'));
     assert.equal((await state()).rx.status,'draft');
     await shot('06-doctor-draft');
     await p.locator('#rx-form input[name=reviewed]').check();
     await p.locator('#rx-form button[type=submit]').click();
     await visible(p.locator('.value-card'));
+    await visible(p.locator('#story-doctor.is-achieved'));
     assert.equal((await state()).rx.status,'approved');
     await shot('07-doctor-value');
     await action('next');await visible(p.locator('[data-action=issue]'));
+    assert.equal(await p.locator('#story-owner.is-achieved').count(),0);
+    await example();await visible(p.locator('#story-owner.is-achieved'));
     await action('issue');await visible(p.locator('[data-action=record-payment]'));
     await action('record-payment');await visible(p.locator('[data-action=verify-payment]'));
     assert.equal((await state()).metrics.collectedPaise,0);
@@ -81,6 +89,7 @@ async function verify(browser, mobile) {
     await p.locator('[data-command="Book my next appointment."]').click();
     await visible(p.locator('[data-action=confirm]'));await action('confirm');
     await visible(p.locator('.value-card'));
+    await visible(p.locator('#story-aftercare.is-achieved'));
     await shot('09-aftercare');
     await action('next');await visible(p.locator('.complete-hero'));
     s=await state();assert.equal(s.stage,'complete');assert.ok(Object.values(s.achievement).every(Boolean));
@@ -89,4 +98,4 @@ async function verify(browser, mobile) {
     console.log(name+': actual guided browser journey verified');
   } finally {await ctx.close();}
 }
-(async()=>{const b=await chromium.launch({headless:true});try{await verify(b,false);await verify(b,true);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const b=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']}:{})});try{await verify(b,false);await verify(b,true);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

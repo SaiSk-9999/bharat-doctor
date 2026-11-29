@@ -61,6 +61,13 @@ test('isolated real OPD journey, preview, one-time QR, clinician approval, verif
  await a.turn('Doctor will be 30 minutes late. Rearrange the affected appointments.');
  assert.equal((await a.get()).appointment.time,moved);
  await a.action('next');assert.equal((await a.get()).stage,'doctor');
+ out=await a.turn('Show my schedule.');assert.match(out.reply,/available slots/);
+ out=await a.turn('Block my calendar tomorrow from 2 PM to 3 PM.');
+ assert.equal(out.state.proposed.kind,'doctor-block');
+ assert.ok(!out.state.schedule.blocks.some(b=>b.start==='14:00'));
+ out=await a.turn('Yes');assert.ok(out.state.schedule.blocks.some(b=>b.start==='14:00'&&b.end==='15:00'));
+ assert.ok(!(await b.get()).schedule.blocks.some(b=>b.start==='14:00'));
+ out=await a.turn('Block my calendar tomorrow from 2 PM to 3 PM.');assert.equal(out.state.proposed,null);
  out=await a.turn('Add Paracetamol 500 mg, 1-0-1, 3 days after food. Rest. Review in 7 days.');
  assert.equal(out.state.rx.status,'draft');assert.equal(out.state.rx.items[0].strength,'500 mg');
  await a.turn('Approve prescription');assert.equal((await a.get()).rx.status,'draft');
