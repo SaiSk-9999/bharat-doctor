@@ -200,7 +200,7 @@ async function signIn() {
 // ---------- Shell ----------
 function shell() {
   const nav = NAV[app.me.role].filter(allowed);
-  const desktopLink = name => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${app.me.role === 'desk' && name === 'opd' ? 'Today · OPD' : VIEWS[name].label}</span>${name === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`;
+  const desktopLink = name => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${app.me.role === 'desk' && name === 'opd' ? 'Today’s OPD' : VIEWS[name].label}</span>${name === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`;
   const groups = () => GROUPS.map(([label, names]) => {
     const items = names.filter(name => nav.includes(name));
     return items.length ? html`<div class="rail-section"><div class="rail-label">${label}</div>${items.map(desktopLink)}</div>` : '';
@@ -210,7 +210,7 @@ function shell() {
   const assistantLink = () => html`<button type="button" class="rail-assistant" data-act="assistant" aria-haspopup="dialog"><span class="rail-agent-icon">${ic('mic')}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span><span class="voice-status" data-voice-status></span></button>`;
   const mobileLinks = PRIMARY[app.me.role].filter(allowed).slice(0,2).map(desktopLink);
   mount(root, html`
-    <div class="shell">
+    <div class="shell" data-role="${app.me.role}">
       <nav class="rail" aria-label="Main">
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
           <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
@@ -225,9 +225,9 @@ function shell() {
       <div class="main">
         <header class="topbar">
           <button type="button" class="btn ghost icon mobile-menu" data-act="menu" aria-label="Open all clinic tools">${ic('queue')}</button>
-          <div class="grow" style="min-width:0"><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
+          <div class="grow" style="min-width:0"><div class="workspace-kicker">${roleTitle(app.me.role)} workspace</div><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
           <div id="cmd" class="cmd-host"></div>
-          <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live</span></span>
+          <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live clinic</span></span>
           ${app.me.role !== 'doctor' ? html`<button class="btn primary sm hide-desktop" data-act="register" id="reg-top">${ic('userPlus', 's')}<span class="hide-sm">Register</span></button>` : ''}
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
         </header>
@@ -235,7 +235,7 @@ function shell() {
         <section class="assistant-home" id="assistant-home" aria-label="Bharat Doctor assistant" hidden>
           <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
             <span class="assistant-card-icon">${ic(app.voice.stt ? 'mic' : 'keyboard', 'xl')}</span>
-            <span class="assistant-card-copy"><small>YOUR CLINIC ASSISTANT</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
+            <span class="assistant-card-copy"><small>VOICE WORKSPACE</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
             <span class="assistant-card-action" data-voice-action></span>
           </button>
 

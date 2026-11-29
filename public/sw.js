@@ -1,6 +1,6 @@
 // Cache the public application shell only.
-const SHELL = 'bd-shell-v4';
-const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/js/spoken-choice.js', '/icons/icon.svg'];
+const SHELL = 'bd-shell-v5';
+const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/css/experience.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/js/spoken-choice.js', '/icons/icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
@@ -12,7 +12,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (!FILES.includes(url.pathname)) return;
   // Network first (fresh code), cache as the offline fallback.
-  e.respondWith(fetch(e.request).then((res) => {
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((res) => {
     if (res.ok && !res.redirected) {
       const copy = res.clone();
       e.waitUntil(caches.open(SHELL).then((c) => c.put(e.request, copy)));

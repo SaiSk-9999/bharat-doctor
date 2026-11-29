@@ -212,11 +212,12 @@ function draw() {
       <button class="btn ghost icon patient-notices" data-act="go" data-v="notices" aria-label="${t('notices')}${S.unread ? ` (${S.unread})` : ''}" title="${t('notices')}" aria-current="${S.view === 'notices' ? 'page' : 'false'}">${ic('bell')}${S.unread ? html`<span class="dot" aria-hidden="true">${S.unread}</span>` : ''}</button>
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
-    <main class="p-main" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
-      ${S.view === 'today' ? html`<button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
-        <span class="assistant-card-icon">${ic(S.me.voice?.stt ? 'mic' : 'keyboard', 'xl')}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>` : ''}
-      ${(views[S.view] || viewToday)()}</main>
-    <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('ask')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
+    <main class="p-main ${S.view === 'today' ? 'patient-home' : ''}" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
+      ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark" aria-hidden="true">${ic('heart', 'xl')}</span></section>
+      <button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
+        <span class="assistant-card-icon">${ic(S.me.voice?.status === 'credits_exhausted' ? 'pause' : S.me.voice?.stt ? 'mic' : 'keyboard', 'xl')}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
+      <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : (views[S.view] || viewToday)()}</main>
+    <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('assistantNav')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
 }
 
@@ -228,7 +229,7 @@ function viewToday() {
   const out = [];
   if (a) out.push(apptCard(a, d.today));
   if (d.appointments.length > 1 || d.cancelled.length) out.push(html`<button class="p-btn" data-act="go" data-v="appointments">${ic('calendar')} ${t('appointmentsNav')}</button>`);
-  if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`);
+  if (!a) out.push(html`<div class="p-card p-visit-card"><span class="p-card-icon">${ic('calendar','l')}</span><h2>${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`);
   else out.push(html`<button class="p-btn primary block" data-act="book">${ic('plus')} ${t('bookVisit')}</button>`);
   if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#B3CDF4;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
     <button class="p-btn primary block" data-act="go" data-v="visits">${ic('volume')} ${t('listenRx')}</button></div>`);
@@ -236,7 +237,7 @@ function viewToday() {
     ${d.nextMeds.meds.map((m) => medRow(m, d.nextMeds.slot))}</div>`);
   for (const r of d.runningOut) out.push(html`<div class="p-card" style="border-color:var(--critical-line);background:var(--critical-soft)"><div class="p-row">${ic('alert', 'l')}<div class="grow"><b>${r.drug} ${r.strength}</b><div class="small">${t('runningOut', { n: r.daysLeft })}</div></div>
     <button class="p-btn" data-act="refill" data-rx="${r.rxId}" data-item="${r.item}" data-name="${r.drug} ${r.strength}">${t('boughtMore')}</button></div></div>`);
-  out.push(html`<div class="p-card"><h2>${ic('upload')} ${t('addFor')}</h2><div class="p-row" style="flex-wrap:wrap">
+  out.push(html`<div class="p-card p-share-card"><span class="p-card-icon">${ic('upload','l')}</span><h2>${t('addFor')}</h2><div class="p-row" style="flex-wrap:wrap">
     <label class="p-btn">${ic('image')} ${t('addReport')}<input type="file" accept="image/jpeg,image/png,application/pdf" capture="environment" class="sr-only" data-onchange="upload"></label>
     <button class="p-btn" data-act="voiceNote">${ic('mic')} ${t('recordVoice')}</button></div></div>`);
   out.push(installCard());
