@@ -242,7 +242,7 @@ export function ago(isoTs) {
 }
 export const initials = (name) => String(name || '').replace(/^(Dr\.?\s+)/i, '').replace(/\(.*?\)/g, '').split(/\s+/).filter((w) => /\p{L}/u.test(w)).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 export const maskPhone = (p) => (p ? `${p.slice(0, 2)}••• ••${p.slice(-3)}` : '');
-export const fmtPhone = (p) => (p ? `${p.slice(0, 5)} ${p.slice(5)}` : '');
+export const fmtPhone = (p) => (String(p || '').startsWith('demo-guest:') ? 'Demo visitor' : p ? `${p.slice(0, 5)} ${p.slice(5)}` : '');
 
 export const STATUS = {
   registered: { label: 'Registered', cls: 'blue' },

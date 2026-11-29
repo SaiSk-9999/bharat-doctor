@@ -1,6 +1,7 @@
 // Staff PIN login, patient phone + PIN login, kiosk devices and one-time QR handoffs.
 // Everything is enforced server-side; the UI only hides what a role can't use.
 import crypto from 'node:crypto';
+import { config } from './config.js';
 import { one, all, run, nowISO, audit } from './db.js';
 import { AppError } from './schedule.js';
 import { otpStatus } from './otp.js';
@@ -10,6 +11,8 @@ const PATIENT_LOCK_MS = 15 * 60 * 1000;
 const MAX_TRIES = 5;
 const STAFF_SESSION_MS = 12 * 3600 * 1000;
 const PATIENT_SESSION_MS = 90 * 24 * 3600 * 1000;
+export const isDemoGuest = (phone) => String(phone || '').startsWith('demo-guest:');
+export const demoGuestAllowed = (clinicId) => config.demoMode && Number(clinicId) === 1 && !!one("SELECT 1 FROM clinic WHERE id = ? AND name = 'Rao Family Clinic' AND real_data = 0", clinicId);
 const HANDOFF_MS = 10 * 60 * 1000;
 
 export function hashPin(pin) {
@@ -193,6 +196,7 @@ export function takePrintablePin(phone, clinicId = 1) {
 
 export function resetPhonePin(phone, actor) {
   const clinicId = actor?.clinic_id ?? 1;
+  if (isDemoGuest(phone)) throw new AppError('demo_guest', 'Demo visitors use temporary access.');
   const { pin, plainOnce } = startingPin(phone, clinicId);
   run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', hashPin(pin), plainOnce, phone, clinicId);
   // A reset means the old PIN may be known to someone else: sign out every device on this number.
@@ -203,11 +207,13 @@ export function resetPhonePin(phone, actor) {
 
 export function startPatientSession(res, phone, patientId = null, clinicId = 1) {
   if (!one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ? AND (? IS NULL OR id = ?)', phone, clinicId, patientId, patientId)) throw new AppError('not_found', 'Patient not found.', 404);
+  if (isDemoGuest(phone) && !demoGuestAllowed(clinicId)) throw new AppError('not_found', 'Demo unavailable.', 404);
+  const ttl = isDemoGuest(phone) ? 8 * 3600_000 : PATIENT_SESSION_MS;
   const t = token();
-  run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at, clinic_id) VALUES (?,?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + PATIENT_SESSION_MS, clinicId);
+  run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at, clinic_id) VALUES (?,?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + ttl, clinicId);
   run('UPDATE phones SET first_login_at = COALESCE(first_login_at, ?) WHERE phone = ? AND clinic_id = ?', nowISO(), phone, clinicId);
-  setCookie(res, 'bd_patient', t, PATIENT_SESSION_MS);
-  setCookie(res, 'bd_clinic', clinicId, PATIENT_SESSION_MS);
+  setCookie(res, 'bd_patient', t, ttl);
+  setCookie(res, 'bd_clinic', clinicId, ttl);
   return t;
 }
 
@@ -236,7 +242,7 @@ export function patientSession(req) {
   const t = readCookie(req, 'bd_patient');
   if (!t) return null;
   const s = one('SELECT * FROM patient_sessions WHERE token = ? AND expires_at > ?', t, Date.now());
-  if (!s) return null;
+  if (!s || (isDemoGuest(s.phone) && !demoGuestAllowed(s.clinic_id))) return null;
   return { ...s, patientIds: all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id).map((p) => p.id) };
 }
 
@@ -297,6 +303,7 @@ export function handoffStatus(t, clinicId) {
 }
 
 export function setPhonePin(phone, pin, keepToken = null, clinicId = 1) {
+  if (isDemoGuest(phone)) throw new AppError('demo_guest', 'Demo visitors use temporary access.');
   if (!validPin(pin)) throw new AppError('bad_pin', 'Choose 4 digits.');
   run('UPDATE phones SET pin_hash = ?, pin_plain_once = NULL WHERE phone = ? AND clinic_id = ?', hashPin(pin), phone, clinicId);
   // New PIN: other devices signed in with the old PIN are signed out; this device stays in.

@@ -24,6 +24,7 @@ async function boot() {
   resetPatientView();
   S.redraw = null;
   const hash = location.hash.replace(/^#\/?/, '');
+  if (hash === 'demo') return enterDemo();
   if (hash.startsWith('h/')) return handoff(hash.slice(2));
   try {
     S.me = await api('/api/patient/me');
@@ -60,16 +61,30 @@ function authShell(content) {
   mount(root, html`<div class="p-auth"><div class="patient-auth-brand">${brandLockup()}</div>${c ? html`<div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`) : initials(c.name)}</div>` : html`<div class="mark">${ic('heart', 'l')}</div>`}
     ${content}<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${LANGS.map(([l, n]) => html`<button class="chip-btn" data-act="setLangLocal" data-l="${l}" aria-pressed="${S.lang === l}">${n}</button>`)}</div></div>`);
 }
+async function enterDemo() {
+  history.replaceState(null,'','/app#/today');
+  authShell(html`<h1>Opening your demo</h1><p role="status">Preparing a fictional patient profile…</p>`);
+  try {
+    await api('/api/patient/demo',{method:'POST',body:{}});
+    await boot();
+  } catch (err) {
+    if (err.status === 409) { toast(err.message); return boot(); }
+    return login(err.message);
+  }
+}
 async function login(err = '') {
   S.redraw = null;
   let clinic = null;
   try { clinic = (await api('/api/kiosk/status')).clinic; } catch { /* offline */ }
   try { S.otp = await api('/api/patient/otp/status'); } catch { S.otp = null; }
   S.me = { clinic };
+  let demo = false;
+  try { demo = (await api('/api/patient/demo/status')).enabled; } catch { /* offline */ }
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const phone = (q.get('phone') || '').replace(/\D/g, '').slice(0, 10);
   S.lang = S.lang || navigatorLang();
   authShell(html`<h1>${clinic?.name || ''}</h1>${S.otp?.defaultPinLast4 ? '' : html`<p class="muted">${t('pinHint')}</p>`}
+    ${demo ? html`<div class="patient-demo-entry"><span class="directory-kicker">INTERACTIVE DEMO</span><h2>Try Bharat Doctor</h2><p class="muted small">No mobile number or PIN needed. Explore with a new fictional patient.</p><button class="p-btn primary block" data-act="enterDemo">${ic('play')} Explore as demo patient</button></div><p class="small muted">Or sign in to your existing account</p>` : ''}
     <form class="box" data-form="login" autocomplete="off">
       <div class="field"><label for="lp">${t('phone')}</label><input id="lp" class="input phone" inputmode="numeric" maxlength="10" value="${phone}" required></div>
       <div class="field"><label for="lpin">${t('pin')}</label><input id="lpin" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="current-password" required></div>
@@ -78,7 +93,7 @@ async function login(err = '') {
       <button class="p-btn primary block" type="submit">${t('signIn')}</button>
       ${S.otp?.usable ? html`<button type="button" class="p-btn block" data-act="otpGo" data-p="signin">${t('newHere')}</button>
         <button type="button" class="btn ghost" data-act="otpGo" data-p="reset">${t('forgotPin')}</button>` : html`<p class="small muted">${t('forgot')}</p>`}</form>`);
-  (phone ? $('#lpin') : $('#lp'))?.focus();
+  if (!demo || phone) (phone ? $('#lpin') : $('#lp'))?.focus();
 }
 
 function pickPerson() {
@@ -152,8 +167,8 @@ function profileSheet() {
     <p class="small muted">${t('people')}</p>
     <div class="stack" style="gap:8px;margin:8px 0 14px">${S.me.people.map((p) => html`<button class="p-btn block" data-act="pick" data-id="${p.id}" ${p.id === S.me.current?.id ? 'aria-current="true"' : ''} style="justify-content:flex-start;gap:10px"><span class="avatar">${initials(p.name)}</span>${p.name}${p.id === S.me.current?.id ? html` <span class="small muted">· ${t('current')}</span>` : ''}</button>`)}</div>
     <div class="stack" style="gap:8px">
-      <button class="p-btn block" data-act="addFamily">${ic('plus', 's')} ${t('addFamily')}</button>
-      <button class="p-btn block" data-act="changePin">${ic('lock', 's')} ${t('changePin')}</button>
+      ${S.me.demoGuest ? '' : html`<button class="p-btn block" data-act="addFamily">${ic('plus', 's')} ${t('addFamily')}</button>
+      <button class="p-btn block" data-act="changePin">${ic('lock', 's')} ${t('changePin')}</button>`}
       <button class="btn ghost" data-act="signOut">${ic('logout', 's')} ${t('signOut')}</button>
       <button class="btn ghost" data-act="closeSheet">${t('back')}</button></div>`);
 }
@@ -214,6 +229,7 @@ function draw() {
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main ${S.view === 'today' ? 'patient-home' : ''}" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
+      ${S.me.demoGuest ? html`<div class="patient-demo-banner">${ic('help','s')} <span><b>Demo mode</b> · Fictional records only. Book a visit and find ${p.name} in the clinic workspace.</span></div>` : ''}
       ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark">${brandMark()}</span></section>
       <button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
         <span class="assistant-card-icon">${brandMark()}${voiceWave()}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
@@ -751,6 +767,7 @@ delegate(root, {
   askDo: () => askDo(),
   askReset: () => { askRec.cancel(); stopSpeaking(); A.epoch++; A.state = 'idle'; A.res = null; A.heard = ''; askSheet(); },
   go: (b) => { if (A.open) closeSheet(); S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
+  enterDemo: () => enterDemo(),
   toLogin: () => login(),
   showQr: async (b) => {
     const id = Number(b.dataset.id);

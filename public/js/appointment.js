@@ -55,7 +55,7 @@ export async function openAppointment(id, { section, onClose } = {}) {
           ${d.approvedRx.voice_status === 'preparing' ? html`<p class="xs faint">Voice note is being prepared…</p>` : ''}</div></div>` : ''}
       ${mode === 'move' ? moveForm() : ''}
       ${!isDoctor && section !== 'billing' ? billingCard() : ''}
-      ${a.phone ? html`<div class="card"><div class="card-h">${ic('smartphone')}<h3 class="grow">Patient app</h3>${d.app.loggedIn ? html`<span class="badge green">Using the app</span>` : html`<span class="badge">Not opened yet</span>`}</div>
+      ${String(a.phone || '').startsWith('demo-guest:') ? html`<div class="card card-b row wrap">${ic('smartphone')}<div class="grow"><b>Demo patient app</b><p class="small muted">Temporary fictional profile · no PIN required</p></div></div>` : a.phone ? html`<div class="card"><div class="card-h">${ic('smartphone')}<h3 class="grow">Patient app</h3>${d.app.loggedIn ? html`<span class="badge green">Using the app</span>` : html`<span class="badge">Not opened yet</span>`}</div>
         <div class="card-b small stack" style="gap:8px">${d.app.printablePin ? html`<div class="pin-box">${ic('lock', 's')} PIN <b>${d.app.printablePin}</b></div>` : html`<p class="muted">The family uses their own PIN.</p>`}
           ${!isDoctor ? html`<div class="row wrap"><a class="btn sm" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print slip with QR</a><button class="btn ghost sm" data-act="resetPin">Reset PIN</button></div>` : ''}</div></div>` :
         !isDoctor ? html`<div><a class="btn" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print token slip</a></div>` : ''}

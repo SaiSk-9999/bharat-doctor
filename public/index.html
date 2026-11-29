@@ -111,6 +111,7 @@
         <a class="opt" href="#how">How it works</a>
         <a href="#demo-section" id="nav-demo">Demo</a>
         <a class="opt" href="#faq">FAQ</a>
+        <a class="opt" href="/app">Patient app</a>
         <a href="/staff">Sign in</a>
       </nav>
       <a class="btn primary sm cta" href="#register">Register your clinic</a>
@@ -126,19 +127,24 @@
         <span class="te">మీ సమస్య ఒక్కసారి చెప్పండి · अपनी बात एक बार बताइए · ನಿಮ್ಮ ಕಥೆ ಒಮ್ಮೆ ಹೇಳಿ</span>
         <div class="actions">
           <a class="btn primary lg" href="#register">Register your clinic</a>
-          <a class="btn lg" href="#demo-section" id="hero-demo">Try the demo</a>
+          <a class="btn lg" href="#demo-section" id="hero-demo">Explore the live demo</a>
           <a class="btn ghost lg" href="#film" id="hero-film"><span data-i="play"></span>Watch the demo</a>
         </div>
       </div>
-      <div class="hero-visual" aria-label="Illustration of the clinic's voice-first care journey">
-        <div class="hero-visual-top"><span class="hero-voice-mark"><img src="/icons/bharat-doctor-symbol.png" alt="" width="34"></span><div><b>Bharat Doctor</b><small>Illustrative care journey</small></div><span class="hero-live"><i></i> Voice-first</span></div>
-        <div class="hero-waves" aria-hidden="true"><span class="hero-orbit"></span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="hero-journey">
-          <div><span data-i="mic"></span><div><small>01 · CHECK IN</small><b>Tell your story</b></div></div>
-          <div><span data-i="stethoscope"></span><div><small>02 · CONSULT</small><b>Your doctor decides</b></div></div>
-          <div><span data-i="volume"></span><div><small>03 · AT HOME</small><b>Your prescription speaks back</b></div></div>
+      <div class="hero-visual role-explorer" aria-label="Interactive product preview">
+        <div class="hero-visual-top"><span class="hero-voice-mark"><img src="/icons/bharat-doctor-symbol.png" alt="" width="34"></span><div><b>Experience Bharat Doctor</b><small>Explore a fictional clinic visit</small></div><span class="hero-live"><i></i> Interactive</span></div>
+        <div class="explorer-tabs" role="group" aria-label="Choose a role">
+          <button type="button" data-preview="patient" aria-pressed="true">Patient</button><button type="button" data-preview="desk" aria-pressed="false">Front desk</button><button type="button" data-preview="doctor" aria-pressed="false">Doctor</button><button type="button" data-preview="owner" aria-pressed="false">Owner</button>
         </div>
-        <div class="hero-language">తెలుగు <span>·</span> हिन्दी <span>·</span> ಕನ್ನಡ <span>·</span> English</div>
+        <div class="explorer-stage" id="explorer-stage" aria-live="polite">
+          <span class="explorer-overline">01 / 04 · PATIENT</span>
+          <h3>One conversation. One appointment.</h3>
+          <div class="explorer-message"><span data-i="mic"></span><div><small>YOU SAY</small><b>“Book my next visit.”</b></div></div>
+          <div class="explorer-result"><span class="explorer-result-icon" data-i="calendar"></span><div><small>Example booking</small><strong>Token A-07</strong><span>Today · 5:30 PM</span></div><span class="explorer-badge">Confirmed</span></div>
+        </div>
+        <div class="explorer-progress" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+        <div class="explorer-controls"><button class="explorer-play" type="button" id="explorer-play"><span data-i="play"></span> Play the journey</button><a id="explorer-open" class="explorer-open" href="/app">Open patient app <span data-i="arrowR"></span></a></div>
+        <div class="hero-language">Illustrative preview · తెలుగు · हिन्दी · ಕನ್ನಡ · English</div>
       </div>
       </section>
 
@@ -183,17 +189,18 @@
       <section id="demo-section" aria-labelledby="demo-h" hidden>
         <span class="kicker">Try the demo</span>
         <h2 class="h" id="demo-h">Explore every side of the clinic</h2>
-        <p class="lead">"Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Sign in to any role with the PIN on its card. Open two roles in two tabs to see changes arrive live.</p>
+        <p class="lead">"Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Start as a fictional patient in one tap, or sign in to a staff role using its demo PIN. Open two roles in two tabs to follow the same visit.</p>
         <div class="demo-banner" role="note"><span data-i="alert"></span>Demo clinic: fictional data. Do not enter real patient information.</div>
         <div class="roles">
           <article class="role"><h3><span data-i="mic"></span>Bharat Doctor check-in</h3>
             <dl class="cred"><dt>Unlock PIN</dt><dd>4444</dd><dt>Say you are</dt><dd>Lakshmi</dd></dl>
             <ol><li>Unlock the device with the PIN.</li><li>Tap <i>Tap and speak</i> and describe a problem in any of the four languages.</li><li>Get a token and a QR code for the phone.</li></ol>
             <a class="btn soft block" href="/kiosk" target="_blank" rel="noopener">Open check-in</a></article>
-          <article class="role"><h3><span data-i="smartphone"></span>Patient</h3>
-            <dl class="cred"><dt>Demo access</dt><dd>Use the QR from check-in</dd></dl>
-            <ol><li>Connect using the fictional check-in QR, or follow the demo sign-in instructions in the project README.</li><li>See the token and live queue position.</li><li>Open the last prescription and play its voice note.</li><li>Book or reschedule an appointment.</li></ol>
-            <a class="btn soft block" href="/app" target="_blank" rel="noopener">Open the patient app</a></article>
+          <article class="role demo-patient-role"><div class="demo-role-label">START HERE</div><h3><span data-i="smartphone"></span>Patient</h3>
+            <p>Experience your own fictional patient profile. Book a visit, follow the queue, then see the clinician’s approved prescription.</p>
+            <p class="small muted">No phone number or PIN required for the temporary demo. Never enter real medical information.</p>
+            <a class="btn primary block" id="patient-demo-link" href="/app" target="_blank" rel="noopener">Explore as demo patient</a>
+            <a href="/app">Existing patient sign in</a></article>
           <article class="role"><h3><span data-i="users"></span>Front desk</h3>
             <dl class="cred"><dt>Sign in as</dt><dd>Swathi</dd><dt>PIN</dt><dd>4444</dd></dl>
             <ol><li>Check in the waiting patients and watch the queue.</li><li>Say "Dr. Rao is 30 minutes late" and confirm the preview.</li><li>Block a doctor's hour and see patients move in order.</li></ol>

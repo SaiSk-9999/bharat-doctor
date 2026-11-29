@@ -1,5 +1,6 @@
 // Staff API: owner, doctor, desk. Every route checks the role server-side.
 import express from 'express';
+import { directory, directoryDetail } from '../patient-directory.js';
 import { otpStatus } from '../otp.js';
 import * as V from '../visits.js';
 import { walkinPct, setWalkinPct } from '../booking.js';
@@ -151,6 +152,9 @@ r.get('/patients/lookup', deskOrOwner, (req, res) => {
     }),
   });
 });
+
+r.get('/patients/directory', deskOrOwner, wrap((req, res) => res.json(directory(req.staff.clinic_id, req.query))));
+r.get('/patients/directory/:id', deskOrOwner, wrap((req, res) => res.json(directoryDetail(req.staff.clinic_id, Number(req.params.id), req.query.page))));
 
 r.get('/patients/search', deskOrOwner, (req, res) => {
   const query = String(req.query.q || '').trim().slice(0, 80);

@@ -1,5 +1,6 @@
 // Patient + family API (the installable app). Only APPROVED clinical content is ever returned.
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { one, all, run, json, nowISO, DATA_DIR } from '../db.js';
 import { clinicVoice, requireAssistantCredit } from '../voice-credits.js';
@@ -30,6 +31,29 @@ const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const sel = A.requireSelectedPatient;
 
+// Create a new temporary fictional identity, never impersonate existing patients.
+r.get('/demo/status', (req,res) => res.json({ enabled: A.demoGuestAllowed(A.clinicIdFromReq(req)) }));
+r.post('/demo', wrap((req,res) => {
+  const clinicId = A.clinicIdFromReq(req);
+  if (!A.demoGuestAllowed(clinicId)) throw new S.AppError('not_found','Demo unavailable.',404);
+  if (Object.keys(req.body || {}).length) throw new S.AppError('bad_request','Demo access does not accept patient details.',400);
+  const current = A.patientSession(req);
+  if (current) {
+    if (current.clinic_id === clinicId && A.isDemoGuest(current.phone)) return res.json({ok:true});
+    throw new S.AppError('signed_in','Please sign out before starting the fictional demo.',409);
+  }
+  limitGuesses(req);
+  const phone = 'demo-guest:' + randomUUID();
+  const name = 'Demo visitor ' + randomUUID().slice(0,4).toUpperCase();
+  const id = tx(() => {
+    run('INSERT INTO phones (phone,pin_hash,clinic_id) VALUES (?,?,?)', phone, A.hashPin(randomUUID()), clinicId);
+    return Number(run('INSERT INTO patients (phone,name,lang,created_at,clinic_id) VALUES (?,?,?,?,?)',phone,name,'en-IN',nowISO(),clinicId).lastInsertRowid);
+  });
+  A.startPatientSession(res,phone,id,clinicId);
+  emit('patient',{id},{staff:true,clinicId});
+  res.json({ok:true});
+}));
+
 r.post('/handoff', wrap((req, res) => {
   const out = A.redeemHandoff(res, String(req.body.token || ''));
   emit('handoff', {}, { kiosk: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', out.patientId)?.clinic_id });
@@ -55,7 +79,8 @@ r.get('/me', A.requirePatient, (req, res) => {
   const phone = one('SELECT pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id);
   res.json({
     clinic: clinicPublic(s.clinic_id),
-    phoneLast4: s.phone.slice(-4),
+    phoneLast4: A.isDemoGuest(s.phone) ? null : s.phone.slice(-4),
+    demoGuest: A.isDemoGuest(s.phone),
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
     needsPin: !!phone?.pin_plain_once,
@@ -172,6 +197,7 @@ r.post('/pin/reset', wrap((req, res) => {
 
 // Family on one phone: add another person. The phone number never merges people; same name twice is refused.
 r.post('/people', A.requirePatient, wrap((req, res) => {
+  if (A.isDemoGuest(req.patientSession.phone)) throw new S.AppError('demo_guest','Demo visitors use a single fictional profile.',403);
   const p = profileInput(req.body);
   const phone = req.patientSession.phone;
   const clinicId = req.patientSession.clinic_id;

@@ -13,7 +13,7 @@ const writeDraft = (draft) => { draftInMemory = draft ? { ...draft, savedAt: Dat
 
 export function openRegister(prefill = {}) {
   // An unfinished registration (drawer closed, interrupted) can be resumed: offered before starting fresh.
-  const draft = !prefill.resume && readDraft();
+  const draft = !prefill.patientId && !prefill.resume && readDraft();
   if (draft && (draft.f.phone || draft.f.name || draft.f.complaint) && Date.now() - draft.savedAt < 2 * 3600 * 1000) {
     const { el: m, close } = overlay('modal', html`<div class="modal-b"><h2>Resume registration?</h2><p class="muted">You started registering <b>${draft.f.name || 'a patient'}</b>${draft.f.phone ? html` (phone ending ${draft.f.phone.slice(-4)})` : ''} and didn’t save it.</p></div>
       <div class="modal-f"><button class="btn" data-x="discard">Discard</button><button class="btn primary" data-x="resume" autofocus>Resume</button></div>`, { label: 'Resume registration' });
@@ -22,9 +22,9 @@ export function openRegister(prefill = {}) {
     return;
   }
   const f = {
-    phone: '', noPhone: !!prefill.patientId, patientId: prefill.patientId || null, name: prefill.patientName || '', age: '', gender: '', lang: app.clinic.defaultLang || 'te-IN',
+    phone: prefill.patient?.phone || '', noPhone: !!prefill.patientId && !prefill.patient?.phone, patientId: prefill.patientId || null, name: prefill.patientName || '', age: prefill.patient?.age ?? '', gender: prefill.patient?.gender || '', lang: prefill.patient?.lang || app.clinic.defaultLang || 'te-IN',
     doctorId: prefill.doctorId || 'any', date: prefill.date || null, time: prefill.time || null,
-    complaint: '', duration: '', medicines: [], allergiesMode: 'unknown', allergies: '', vitalsText: '', vitals: {},
+    complaint: '', duration: '', medicines: (prefill.patient?.medicines || []).map(m => typeof m === 'string' ? m : m.name), allergiesMode: prefill.patient?.allergies_status || 'unknown', allergies: prefill.patient?.allergies || '', vitalsText: '', vitals: {},
   };
   const st = { people: null, chosen: !!prefill.patientId, flag: null, errors: {}, done: null, voice: null, newPerson: false };
   if (prefill.resume) { Object.assign(f, prefill.resume.f); Object.assign(st, { chosen: prefill.resume.chosen, newPerson: prefill.resume.newPerson, people: prefill.resume.people }); }
@@ -74,9 +74,9 @@ export function openRegister(prefill = {}) {
       ${app.voice.stt ? html`<div id="voice-slot">${st.voice ? '' : html`<button class="btn soft block" data-act="voiceStart">${ic('mic')} Let the patient speak instead (voice intake)</button>`}</div>`
         : html`<p class="xs faint">${ic('mic', 's')} Voice intake needs the speech key. Typing works fully.</p>`}
       ${f.noPhone ? html`<div class="row wrap"><span class="muted grow">No mobile number. Give the patient a printed token.</span>${!f.patientId ? html`<button class="btn" data-act="addPhone">Use a mobile number</button>` : ''}</div>` : html`<div class="field"><label for="r-phone">Mobile number</label>
-        <input id="r-phone" class="input reg-phone" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="98480 12345" value="${f.phone}" aria-describedby="r-phone-h">
+        <input id="r-phone" class="input reg-phone" inputmode="numeric" autocomplete="off" maxlength="10" ${prefill.patientId ? 'readonly' : ''} placeholder="Enter mobile number" value="${f.phone}" aria-describedby="r-phone-h">
         <span class="hint" id="r-phone-h">The number links the family's records and the patient app.</span>${st.errors.phone ? html`<span class="err">${st.errors.phone}</span>` : ''}</div>
-      <div><button class="btn" data-act="skipPhone">Continue without a mobile number</button></div>`}
+      ${prefill.patientId ? '' : html`<div><button class="btn" data-act="skipPhone">Continue without a mobile number</button></div>`}`}
       ${st.people?.length ? html`<div class="stack" style="gap:8px"><div class="section-t">${st.people.length > 1 ? 'Who is the patient?' : 'Returning patient'}</div><div class="person-pick">
         ${st.people.map((p) => html`<button class="person" data-act="choose" data-id="${p.id}" aria-pressed="${f.patientId === p.id}"><span class="avatar">${p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
           <span class="grow"><b>${p.name}</b> <span class="muted small">${p.age ? `${p.age} y` : ''}</span><br><span class="small muted">${p.lastVisit ? `Last visit ${dateLabel(p.lastVisit.date)} with ${p.lastVisit.doctor}` : 'No visits yet'}${p.visits ? ` · ${p.visits} visit${p.visits > 1 ? 's' : ''}` : ''}</span></span>
