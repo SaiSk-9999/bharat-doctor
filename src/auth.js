@@ -8,6 +8,7 @@ import { otpStatus } from './otp.js';
 const STAFF_LOCK_MS = 5 * 60 * 1000;
 const PATIENT_LOCK_MS = 15 * 60 * 1000;
 const MAX_TRIES = 5;
+const STAFF_SESSION_MS = 12 * 3600 * 1000;
 const PATIENT_SESSION_MS = 90 * 24 * 3600 * 1000;
 const HANDOFF_MS = 10 * 60 * 1000;
 
@@ -19,7 +20,8 @@ export function checkPin(pin, stored) {
   if (!stored) return false;
   const [salt, hash] = stored.split(':');
   const test = crypto.scryptSync(String(pin), salt, 32);
-  return crypto.timingSafeEqual(test, Buffer.from(hash, 'hex'));
+  const expected = Buffer.from(hash || '', 'hex');
+  return expected.length === test.length && crypto.timingSafeEqual(test, expected);
 }
 export const randomPin = () => String(crypto.randomInt(1000, 10000));
 const token = (n = 24) => crypto.randomBytes(n).toString('base64url');
@@ -49,8 +51,8 @@ export const clinicIdFromReq = (req) => Number(readCookie(req, 'bd_clinic')) || 
 // ---------- staff ----------
 export const staffList = (clinicId = 1) => all('SELECT id, name, role, doctor_id FROM staff WHERE active = 1 AND clinic_id = ? ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'doctor\' THEN 1 ELSE 2 END, id', clinicId);
 
-export function staffLogin(staffId, pin) {
-  const s = one('SELECT * FROM staff WHERE id = ? AND active = 1', staffId);
+export function staffLogin(staffId, pin, clinicId = 1) {
+  const s = one('SELECT * FROM staff WHERE id = ? AND active = 1 AND clinic_id = ?', staffId, clinicId);
   if (!s) throw new AppError('not_found', 'Staff member not found.', 404);
   const now = Date.now();
   if (s.locked_until > now) {
@@ -74,7 +76,7 @@ export function staffFromReq(req) {
   const t = readCookie(req, 'bd_staff');
   if (!t) return null;
   const s = one(`SELECT s.id, s.name, s.role, s.doctor_id, s.must_change_pin, s.clinic_id FROM staff_sessions ss JOIN staff s ON s.id = ss.staff_id
-    WHERE ss.token = ? AND s.active = 1`, t);
+    WHERE ss.token = ? AND s.active = 1 AND ss.created_at > ?`, t, Date.now() - STAFF_SESSION_MS);
   if (!s) return null;
   s.must_change_pin = !!s.must_change_pin;
   return s;
@@ -112,12 +114,14 @@ export function changeStaffPin(staffId, current, next) {
 
 // May this staff member act on this doctor's schedule/patients?
 export function canActForDoctor(staff, doctorId) {
+  if (!one('SELECT 1 FROM doctors WHERE id = ? AND clinic_id = ?', doctorId, staff.clinic_id ?? 1)) return false;
   if (staff.role === 'owner' || staff.role === 'desk') return true;
   return staff.role === 'doctor' && Number(staff.doctor_id) === Number(doctorId);
 }
 
 // Doctors see only patients who have (had) an appointment with them.
 export function canSeePatient(staff, patientId) {
+  if (!one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, staff.clinic_id ?? 1)) return false;
   if (staff.role !== 'doctor') return true;
   return !!one('SELECT 1 FROM appointments WHERE patient_id = ? AND doctor_id = ? LIMIT 1', patientId, staff.doctor_id);
 }
@@ -138,7 +142,7 @@ export function kioskUnlock(pin, clinicId = 1) {
 export const kioskFromReq = (req) => {
   const t = readCookie(req, 'bd_kiosk');
   if (!t) return null;
-  return one('SELECT k.*, s.clinic_id FROM kiosk_devices k JOIN staff s ON s.id = k.created_by WHERE k.token = ?', t);
+  return one('SELECT k.*, s.clinic_id FROM kiosk_devices k JOIN staff s ON s.id = k.created_by WHERE k.token = ? AND s.active = 1', t);
 };
 export const requireKiosk = (req, res, next) => {
   const k = kioskFromReq(req);
@@ -147,7 +151,9 @@ export const requireKiosk = (req, res, next) => {
   next();
 };
 export function kioskLock(req, pin) {
-  const s = all('SELECT * FROM staff WHERE active = 1').find((x) => checkPin(pin, x.pin_hash));
+  const k = kioskFromReq(req);
+  if (!k) throw new AppError('kiosk_locked', 'Device is locked.', 401);
+  const s = all('SELECT * FROM staff WHERE active = 1 AND clinic_id = ?', k.clinic_id).find((x) => checkPin(pin, x.pin_hash));
   if (!s) throw new AppError('wrong_pin', 'That PIN didn’t match a staff member.', 401);
   const t = readCookie(req, 'bd_kiosk');
   if (t) run('DELETE FROM kiosk_devices WHERE token = ?', t);
@@ -158,51 +164,54 @@ export function kioskLock(req, pin) {
 // Starting PIN. Demo/fictional-data clinics: the last 4 digits of the mobile for everyone (founder decision,
 // 29 Nov 2026); the family can change it in the app's profile. A real-data clinic keeps a random PIN that is
 // printed once on the slip.
-export function startingPin(phone) {
-  const st = otpStatus();
+export function startingPin(phone, clinicId = 1) {
+  const st = otpStatus(clinicId);
   if (st.demo && !st.realData) return { pin: String(phone).slice(-4), plainOnce: null };
   const pin = randomPin();
   return { pin, plainOnce: pin };
 }
-export const defaultPinIsLast4 = () => { const st = otpStatus(); return st.demo && !st.realData; };
+export const defaultPinIsLast4 = (clinicId = 1) => { const st = otpStatus(clinicId); return st.demo && !st.realData; };
 
-export function ensurePhone(phone) {
-  let row = one('SELECT * FROM phones WHERE phone = ?', phone);
+export function ensurePhone(phone, clinicId = 1) {
+  let row = one('SELECT * FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId);
   if (!row) {
-    const { pin, plainOnce } = startingPin(phone);
-    run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, hashPin(pin), plainOnce);
-    row = one('SELECT * FROM phones WHERE phone = ?', phone);
+    const { pin, plainOnce } = startingPin(phone, clinicId);
+    run('INSERT INTO phones (phone, pin_hash, pin_plain_once, clinic_id) VALUES (?,?,?,?)', phone, hashPin(pin), plainOnce, clinicId);
+    row = one('SELECT * FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId);
   }
   return row;
 }
 
 // The plain PIN is kept only until it has been printed/shown once at the desk.
-export function takePrintablePin(phone) {
-  const row = one('SELECT pin_plain_once FROM phones WHERE phone = ?', phone);
+export function takePrintablePin(phone, clinicId = 1) {
+  const row = one('SELECT pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId);
   return row?.pin_plain_once || null;
 }
 
 export function resetPhonePin(phone, actor) {
-  const { pin, plainOnce } = startingPin(phone);
-  run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', hashPin(pin), plainOnce, phone);
+  const clinicId = actor?.clinic_id ?? 1;
+  const { pin, plainOnce } = startingPin(phone, clinicId);
+  run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', hashPin(pin), plainOnce, phone, clinicId);
   // A reset means the old PIN may be known to someone else: sign out every device on this number.
-  run('DELETE FROM patient_sessions WHERE phone = ?', phone);
+  run('DELETE FROM patient_sessions WHERE phone = ? AND clinic_id = ?', phone, clinicId);
   audit(actor, 'patient.pin_reset', 'phone', null, null, { phone: phone.replace(/\d(?=\d{4})/g, '•') });
   return pin;
 }
 
-export function startPatientSession(res, phone, patientId = null) {
+export function startPatientSession(res, phone, patientId = null, clinicId = 1) {
+  if (!one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ? AND (? IS NULL OR id = ?)', phone, clinicId, patientId, patientId)) throw new AppError('not_found', 'Patient not found.', 404);
   const t = token();
-  run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at) VALUES (?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + PATIENT_SESSION_MS);
-  run('UPDATE phones SET first_login_at = COALESCE(first_login_at, ?) WHERE phone = ?', nowISO(), phone);
+  run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at, clinic_id) VALUES (?,?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + PATIENT_SESSION_MS, clinicId);
+  run('UPDATE phones SET first_login_at = COALESCE(first_login_at, ?) WHERE phone = ? AND clinic_id = ?', nowISO(), phone, clinicId);
   setCookie(res, 'bd_patient', t, PATIENT_SESSION_MS);
+  setCookie(res, 'bd_clinic', clinicId, PATIENT_SESSION_MS);
   return t;
 }
 
-export function patientLogin(res, phone, pin) {
-  const row = one('SELECT * FROM phones WHERE phone = ?', phone);
+export function patientLogin(res, phone, pin, clinicId = 1) {
+  const row = one('SELECT * FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId);
   const now = Date.now();
-  if (!row || !one('SELECT 1 FROM patients WHERE phone = ?', phone)) {
+  if (!row || !one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId)) {
     throw new AppError('unknown_phone', 'We couldn’t find this number. Please check it, or ask the front desk.', 404);
   }
   if (row.locked_until > now) {
@@ -211,13 +220,13 @@ export function patientLogin(res, phone, pin) {
   if (!checkPin(pin, row.pin_hash)) {
     const failed = row.failed + 1;
     const locked = failed >= MAX_TRIES ? now + PATIENT_LOCK_MS : 0;
-    run('UPDATE phones SET failed = ?, locked_until = ? WHERE phone = ?', locked ? 0 : failed, locked, phone);
+    run('UPDATE phones SET failed = ?, locked_until = ? WHERE phone = ? AND clinic_id = ?', locked ? 0 : failed, locked, phone, clinicId);
     if (locked) throw new AppError('locked', 'Too many wrong PINs. Locked for 15 minutes. The front desk can reset your PIN.', 423, { retryInSec: PATIENT_LOCK_MS / 1000 });
     throw new AppError('wrong_pin', 'Wrong PIN.', 401, { triesLeft: MAX_TRIES - failed });
   }
-  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ?', phone);
-  const people = all('SELECT id FROM patients WHERE phone = ?', phone);
-  return startPatientSession(res, phone, people.length === 1 ? people[0].id : null);
+  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  const people = all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  return startPatientSession(res, phone, people.length === 1 ? people[0].id : null, clinicId);
 }
 
 export function patientSession(req) {
@@ -225,7 +234,7 @@ export function patientSession(req) {
   if (!t) return null;
   const s = one('SELECT * FROM patient_sessions WHERE token = ? AND expires_at > ?', t, Date.now());
   if (!s) return null;
-  return { ...s, patientIds: all('SELECT id FROM patients WHERE phone = ?', s.phone).map((p) => p.id) };
+  return { ...s, patientIds: all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id).map((p) => p.id) };
 }
 
 export const requirePatient = (req, res, next) => {
@@ -269,10 +278,10 @@ export function redeemHandoff(res, t) {
   if (h.used_at) throw new AppError('used', 'This code was already used. If that wasn’t you, tell the front desk.', 410);
   if (h.expires_at < Date.now()) throw new AppError('expired', 'This code has expired (10 minutes). The front desk can give you a slip.', 410);
   run('UPDATE handoffs SET used_at = ? WHERE token = ?', Date.now(), t);
-  const p = one('SELECT phone FROM patients WHERE id = ?', h.patient_id);
-  const phone = one('SELECT * FROM phones WHERE phone = ?', p.phone);
+  const p = one('SELECT phone, clinic_id FROM patients WHERE id = ?', h.patient_id);
+  const phone = one('SELECT * FROM phones WHERE phone = ? AND clinic_id = ?', p.phone, p.clinic_id);
   const needsPin = !phone.first_login_at || !!phone.pin_plain_once;
-  startPatientSession(res, p.phone, h.patient_id);
+  startPatientSession(res, p.phone, h.patient_id, p.clinic_id);
   return { patientId: h.patient_id, appointmentId: h.appointment_id, needsPin };
 }
 
@@ -283,9 +292,9 @@ export function handoffStatus(t) {
   return h.expires_at < Date.now() ? 'expired' : 'waiting';
 }
 
-export function setPhonePin(phone, pin, keepToken = null) {
+export function setPhonePin(phone, pin, keepToken = null, clinicId = 1) {
   if (!validPin(pin)) throw new AppError('bad_pin', 'Choose 4 digits.');
-  run('UPDATE phones SET pin_hash = ?, pin_plain_once = NULL WHERE phone = ?', hashPin(pin), phone);
+  run('UPDATE phones SET pin_hash = ?, pin_plain_once = NULL WHERE phone = ? AND clinic_id = ?', hashPin(pin), phone, clinicId);
   // New PIN: other devices signed in with the old PIN are signed out; this device stays in.
-  run('DELETE FROM patient_sessions WHERE phone = ? AND token != ?', phone, keepToken || '');
+  run('DELETE FROM patient_sessions WHERE phone = ? AND clinic_id = ? AND token != ?', phone, clinicId, keepToken || '');
 }

@@ -40,7 +40,7 @@ r.post('/login', wrap((req, res) => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   if (!/^[6-9]\d{9}$/.test(phone)) throw new S.AppError('bad_phone', 'Enter your 10-digit mobile number.');
   if (!A.validPin(req.body.pin)) throw new S.AppError('bad_pin', 'Enter your 4-digit PIN.');
-  A.patientLogin(res, phone, String(req.body.pin));
+  A.patientLogin(res, phone, String(req.body.pin), A.clinicIdFromReq(req));
   res.json({ ok: true });
 }));
 r.post('/logout', (req, res) => {
@@ -50,16 +50,16 @@ r.post('/logout', (req, res) => {
 
 r.get('/me', A.requirePatient, (req, res) => {
   const s = req.patientSession;
-  const people = all('SELECT id, name, age, lang FROM patients WHERE phone = ? ORDER BY id', s.phone);
-  const phone = one('SELECT pin_plain_once FROM phones WHERE phone = ?', s.phone);
+  const people = all('SELECT id, name, age, lang FROM patients WHERE phone = ? AND clinic_id = ? ORDER BY id', s.phone, s.clinic_id);
+  const phone = one('SELECT pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id);
   res.json({
-    clinic: clinicPublic(),
+    clinic: clinicPublic(s.clinic_id),
     phoneLast4: s.phone.slice(-4),
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
     needsPin: !!phone?.pin_plain_once,
-    defaultPinLast4: A.defaultPinIsLast4(),
-    otp: OTP.otpStatus(),
+    defaultPinLast4: A.defaultPinIsLast4(s.clinic_id),
+    otp: OTP.otpStatus(s.clinic_id),
     voice: { tts: keys.sarvam },
   });
 });
@@ -68,7 +68,7 @@ r.post('/select', A.requirePatient, wrap((req, res) => {
   res.json({ ok: true });
 }));
 r.post('/pin', A.requirePatient, wrap((req, res) => {
-  A.setPhonePin(req.patientSession.phone, String(req.body.pin || ''), req.patientSession.token);
+  A.setPhonePin(req.patientSession.phone, String(req.body.pin || ''), req.patientSession.token, req.patientSession.clinic_id);
   res.json({ ok: true });
 }));
 // ---------- Phone sign-up / new-device sign-in / PIN reset, verified by OTP (Part 0 §0.5) ----------
@@ -83,7 +83,7 @@ function limitGuesses(req) {
 }
 export const resetGuessLimits = () => guesses.clear();
 const cleanPhone = (v) => String(v || '').replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, '');
-const hasPeople = (phone) => !!one('SELECT 1 FROM patients WHERE phone = ?', phone);
+const hasPeople = (phone, clinicId) => !!one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId);
 const GENDERS = ['female', 'male', 'other'];
 function profileInput(b) {
   const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -95,29 +95,35 @@ function profileInput(b) {
   return { name, age, gender, lang };
 }
 
-r.get('/otp/status', (req, res) => res.json({ ...OTP.otpStatus(), defaultPinLast4: A.defaultPinIsLast4() }));
+r.get('/otp/status', (req, res) => {
+  const clinicId = A.clinicIdFromReq(req);
+  res.json({ ...OTP.otpStatus(clinicId), defaultPinLast4: A.defaultPinIsLast4(clinicId) });
+});
 
 r.post('/otp/start', wrap((req, res) => {
   const purpose = req.body.purpose === 'reset' ? 'reset' : 'signin';
   // Signed in and resetting: use this session's phone, never one typed by the client.
   const s = A.patientSession(req);
   const phone = purpose === 'reset' && s ? s.phone : cleanPhone(req.body.phone);
-  res.json(OTP.startOtp(phone, purpose, req.ip));
+  const clinicId = purpose === 'reset' && s ? s.clinic_id : A.clinicIdFromReq(req);
+  if (purpose === 'reset' && s) A.setCookie(res, 'bd_clinic', clinicId, 90 * 86400000);
+  res.json(OTP.startOtp(phone, purpose, req.ip, clinicId));
 }));
 
 r.post('/otp/verify', wrap((req, res) => {
   limitGuesses(req);
-  const v = OTP.verifyOtp(req.body.challengeId, String(req.body.code || ''));
-  if (v.purpose === 'signin' && hasPeople(v.phone)) {
+  const clinicId = A.clinicIdFromReq(req);
+  const v = OTP.verifyOtp(req.body.challengeId, String(req.body.code || ''), clinicId);
+  if (v.purpose === 'signin' && hasPeople(v.phone, clinicId)) {
     // Known number on a new device: the verified code signs in. Family members on this phone are listed next.
-    OTP.consumeProof(v.proof, 'signin');
-    const people = all('SELECT id FROM patients WHERE phone = ?', v.phone);
-    A.startPatientSession(res, v.phone, people.length === 1 ? people[0].id : null);
+    OTP.consumeProof(v.proof, 'signin', clinicId);
+    const people = all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', v.phone, clinicId);
+    A.startPatientSession(res, v.phone, people.length === 1 ? people[0].id : null, clinicId);
     OTP.logOtp('patient.otp_signin', v.phone);
     return res.json({ ok: true, signedIn: true });
   }
-  if (v.purpose === 'reset' && !hasPeople(v.phone)) {
-    OTP.consumeProof(v.proof, 'reset');
+  if (v.purpose === 'reset' && !hasPeople(v.phone, clinicId)) {
+    OTP.consumeProof(v.proof, 'reset', clinicId);
     throw new S.AppError('unknown_phone', 'There is no profile on this number yet. Please sign up instead.', 404);
   }
   res.json({ ok: true, proof: v.proof, purpose: v.purpose, isNew: v.purpose === 'signin' });
@@ -126,22 +132,23 @@ r.post('/otp/verify', wrap((req, res) => {
 // New phone: first profile. The PIN starts as the last 4 digits of the mobile (demo/fictional-data clinics),
 // or a PIN the person chooses; it can be changed later in the profile.
 r.post('/signup', wrap((req, res) => {
-  const phone = OTP.proofPhone(req.body.proof, 'signin');
+  const clinicId = A.clinicIdFromReq(req);
+  const phone = OTP.proofPhone(req.body.proof, 'signin', clinicId);
   if (!phone) throw new S.AppError('otp_proof', 'Your phone check has expired. Please verify your number again.', 401);
   const p = profileInput(req.body);
-  const start = A.startingPin(phone);
+  const start = A.startingPin(phone, clinicId);
   const pin = req.body.pin ? String(req.body.pin) : start.pin;
   if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
-  if (hasPeople(phone)) throw new S.AppError('phone_exists', 'This number already has a profile. Please sign in.', 409);
+  if (hasPeople(phone, clinicId)) throw new S.AppError('phone_exists', 'This number already has a profile. Please sign in.', 409);
   const id = tx(() => {
-    OTP.consumeProof(req.body.proof, 'signin');
+    OTP.consumeProof(req.body.proof, 'signin', clinicId);
     // A real-data clinic (random starting PIN) shows it once via needsPin; demo clinics start on the last 4 digits.
     const plainOnce = req.body.pin ? null : start.plainOnce;
-    if (one('SELECT 1 FROM phones WHERE phone = ?', phone)) run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', A.hashPin(pin), plainOnce, phone);
-    else run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, A.hashPin(pin), plainOnce);
-    return Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+    if (one('SELECT 1 FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId)) run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', A.hashPin(pin), plainOnce, phone, clinicId);
+    else run('INSERT INTO phones (phone, pin_hash, pin_plain_once, clinic_id) VALUES (?,?,?,?)', phone, A.hashPin(pin), plainOnce, clinicId);
+    return Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO(), clinicId).lastInsertRowid);
   });
-  A.startPatientSession(res, phone, id);
+  A.startPatientSession(res, phone, id, clinicId);
   OTP.logOtp('patient.signup', phone);
   emit('patient', { id });
   res.json({ ok: true, patientId: id });
@@ -151,12 +158,13 @@ r.post('/signup', wrap((req, res) => {
 r.post('/pin/reset', wrap((req, res) => {
   const pin = String(req.body.pin || '');
   if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
-  const phone = OTP.consumeProof(req.body.proof, 'reset');
-  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ?', phone);
-  A.setPhonePin(phone, pin);
-  const people = all('SELECT id FROM patients WHERE phone = ?', phone);
+  const clinicId = A.clinicIdFromReq(req);
   const s = A.patientSession(req);
-  A.startPatientSession(res, phone, s?.phone === phone && s.patient_id ? s.patient_id : people.length === 1 ? people[0].id : null);
+  const phone = OTP.consumeProof(req.body.proof, 'reset', clinicId);
+  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  A.setPhonePin(phone, pin, null, clinicId);
+  const people = all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  A.startPatientSession(res, phone, s?.phone === phone && s.clinic_id === clinicId && s.patient_id ? s.patient_id : people.length === 1 ? people[0].id : null, clinicId);
   OTP.logOtp('patient.pin_reset_self', phone);
   res.json({ ok: true });
 }));
@@ -165,12 +173,13 @@ r.post('/pin/reset', wrap((req, res) => {
 r.post('/people', A.requirePatient, wrap((req, res) => {
   const p = profileInput(req.body);
   const phone = req.patientSession.phone;
+  const clinicId = req.patientSession.clinic_id;
   const key = p.name.toLowerCase();
-  if (all('SELECT name FROM patients WHERE phone = ?', phone).some((x) => x.name.trim().toLowerCase() === key)) {
+  if (all('SELECT name FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId).some((x) => x.name.trim().toLowerCase() === key)) {
     throw new S.AppError('person_exists', 'Someone with this name is already on this phone. Choose them from the list.', 409);
   }
-  if (all('SELECT id FROM patients WHERE phone = ?', phone).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
-  const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+  if (all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
+  const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO(), clinicId).lastInsertRowid);
   run('UPDATE patient_sessions SET patient_id = ? WHERE token = ?', id, req.patientSession.token);
   emit('patient', { id });
   res.json({ ok: true, patientId: id });
@@ -248,7 +257,7 @@ r.post('/appointments/:id/reschedule', sel, wrap((req, res) => {
 // Calendar booking: today + 14 days, free slots only (the clinic's walk-in share is kept back).
 r.get('/book/options', sel, (req, res) => {
   const last = one(`SELECT doctor_id FROM appointments WHERE patient_id = ? AND status = 'done' ORDER BY date DESC LIMIT 1`, req.patientId);
-  const doctors = S.activeDoctors().map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
+  const doctors = S.activeDoctors(req.patientSession.clinic_id).map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
   const asked = Number(req.query.doctor);
   const doctorId = doctors.some((d) => d.id === asked) ? asked : (doctors.find((d) => d.id === last?.doctor_id)?.id || doctors[0]?.id);
   res.json({ doctors, doctorId, days: doctorId ? B.onlineDays(doctorId) : [] });

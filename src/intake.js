@@ -22,9 +22,9 @@ setInterval(() => {
 export const getSession = (id) => sessions.get(id);
 export const endSession = (id) => sessions.delete(id);
 
-const doctorsToday = () => {
+const doctorsToday = (clinicId = 1) => {
   const today = todayISO();
-  const docs = activeDoctors();
+  const docs = activeDoctors(clinicId);
   const working = docs.filter((d) => isWorkingDay(d.id, today));
   return (working.length ? working : docs).map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
 };
@@ -71,7 +71,7 @@ export function view(s, reply, extra = {}) {
     unsure: s.unsure,
     typeMode: !!s.typeMode,
     people: s.step === 'person' ? (s.people || []).map((p) => ({ id: p.id, name: p.name })) : undefined,
-    doctors: s.step === 'doctor' ? doctorsToday() : undefined,
+    doctors: s.step === 'doctor' ? doctorsToday(s.clinicId) : undefined,
     lastDoctor: s.step === 'sameDoctor' ? s.lastDoctor : undefined,
     options: s.pending?.options,
     ...extra,
@@ -141,7 +141,7 @@ async function ask(s, step) {
     case 'medsConfirm': return view(s, say(s, 'medsConfirm', { meds: (s.fields.medicines || []).map((m) => m.name).join(', ') }));
     case 'sameDoctor': return view(s, say(s, 'sameDoctor', { doctor: s.lastDoctor.name }));
     case 'doctor': {
-      const docs = doctorsToday();
+      const docs = doctorsToday(s.clinicId);
       return view(s, say(s, 'doctor', { doctors: docs.map((d) => d.name).join(', ') }));
     }
     case 'readback': {
@@ -188,7 +188,7 @@ function nextStep(s) {
   if (!s.medsAsked && !s.medsConfirmed) return 'medicines';
   if (!s.allergiesAsked && !s.medsConfirmed) return 'allergies';
   if (!f.doctorId) {
-    const docs = doctorsToday();
+    const docs = doctorsToday(s.clinicId);
     if (docs.length === 1) f.doctorId = docs[0].id;
     else if (s.lastDoctor && !s.sameDoctorAsked && docs.some((d) => d.id === s.lastDoctor.id)) return 'sameDoctor';
     else return 'doctor';
@@ -207,7 +207,7 @@ function unclear(s) {
 }
 
 async function handle(s, text, value) {
-  const ctx = { lang: s.lang, doctors: doctorsToday(), people: s.people, options: s.pending?.options };
+  const ctx = { lang: s.lang, doctors: doctorsToday(s.clinicId), people: s.people, options: s.pending?.options };
   const f = s.fields;
 
   switch (s.step) {
@@ -347,7 +347,7 @@ async function handle(s, text, value) {
     case 'doctor': {
       let pick = value;
       if (pick == null && text) pick = (await understand('doctor', text, ctx)).value;
-      const docs = doctorsToday();
+      const docs = doctorsToday(s.clinicId);
       if (pick === 'any') f.doctorId = 'any';
       else if (docs.some((d) => String(d.id) === String(pick))) f.doctorId = Number(pick);
       else return unclear(s);

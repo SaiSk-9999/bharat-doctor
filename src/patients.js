@@ -11,7 +11,7 @@ export const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || ''));
 
 // Family members on one phone: names only (no clinical details) for public identification.
 // clinicId scopes this to the desk's own clinic - the same phone number used at two different
-// clinics (patients/phones is still a single global registry, a known remaining gap) must not mix
+// clinics must not mix
 // one clinic's family list into another's.
 export const peopleOnPhone = (phone, clinicId = 1) => all('SELECT id, name, age FROM patients WHERE phone = ? AND clinic_id = ? ORDER BY id', phone, clinicId);
 
@@ -44,11 +44,8 @@ export function savePatient(f0, actor) {
   const clinicId = actor?.clinic_id ?? 1;
   if (!validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
   if (!String(f.name || '').trim()) throw new AppError('name_required', 'Enter the patient’s name.');
-  ensurePhone(f.phone);
   // Same phone + same name, in the SAME clinic, is the same person: never create a duplicate
-  // record. The same phone+name at a different clinic is a distinct record - patients/phones is
-  // still a single global registry (a known remaining gap: see the migration map), but each
-  // clinic's own patient rows are kept separate here.
+  // record. The same phone+name at a different clinic has independent credentials and records.
   if (!f.id) {
     const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', f.phone, String(f.name), clinicId);
     if (same) f = { ...f, id: same.id };
@@ -64,6 +61,7 @@ export function savePatient(f0, actor) {
       f.allergies ?? null, f.allergies_status ?? null, f.id);
     return f.id;
   }
+  ensurePhone(f.phone, clinicId);
   const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at, clinic_id)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     f.phone, String(f.name).trim(), f.age ?? null, f.gender || null, f.lang || 'en-IN', meds ?? '[]',
@@ -93,6 +91,7 @@ export function registerVisit(input, actor) {
   const clinicId = actor?.clinic_id ?? 1;
   return tx(() => {
     const source = input.source || 'desk';
+    if (input.patientId && !one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', input.patientId, clinicId)) throw new AppError('not_found', 'Patient not found.', 404);
     // One open visit per person per day: a repeated submit returns the existing token instead.
     if (!input.allowDuplicate && !input.redFlag && validPhone(input.phone)) {
       const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', input.phone, String(input.name || ''), clinicId)?.id;
@@ -130,6 +129,6 @@ export function registerVisit(input, actor) {
     let vitals = null;
     if (input.vitals) vitals = addVitals(patientId, appt.id, input.vitals, 'desk', actor);
     const phone = one('SELECT phone FROM patients WHERE id = ?', patientId).phone;
-    return { appointment: appt, patientId, vitals, printablePin: takePrintablePin(phone) };
+    return { appointment: appt, patientId, vitals, printablePin: takePrintablePin(phone, clinicId) };
   });
 }

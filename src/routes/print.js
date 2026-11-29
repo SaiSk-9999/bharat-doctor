@@ -45,7 +45,7 @@ r.get('/print/rx/:id', (req, res) => {
     const when = ['m', 'a', 'n'].map((k, j) => (Number(counts[j]) ? `${DOSE[k]} ${counts[j]}` : null)).filter(Boolean).join(' · ');
     return `<tr><td class="n">${i + 1}</td><td><b>${esc(FORM[it.form] || '')} ${esc(it.drug)} ${esc(it.strength)}</b></td><td><span class="pat">${esc(it.dose_pattern)}</span><br><small>${esc(when)}</small></td><td>${esc(FOOD[it.food] || '—')}</td><td>${esc(it.days)} days</td><td>${esc(it.quantity)}</td></tr>`;
   }).join('');
-  const body = `<main class="sheet">${header(clinicPublic(), `<b>${esc(d.name)}</b><br>${esc(d.speciality || '')}<br>Reg. no: ${esc(d.reg_no || '__________')}`)}
+  const body = `<main class="sheet">${header(clinicPublic(p.clinic_id), `<b>${esc(d.name)}</b><br>${esc(d.speciality || '')}<br>Reg. no: ${esc(d.reg_no || '__________')}`)}
   <section class="pt"><div><span>Patient</span><b>${esc(p.name)}</b> ${p.age ? `· ${esc(p.age)} y` : ''} ${p.gender ? `· ${esc(p.gender)}` : ''}</div>
   <div><span>Date</span><b>${esc(dayLabel(a.date))}</b></div><div><span>Token</span><b>${esc(a.token_no)}</b></div></section>
   ${intake?.complaint ? `<p class="cc"><span>Complaint</span> ${esc(intake.complaint)}</p>` : ''}
@@ -64,18 +64,20 @@ r.get('/print/slip/:id', async (req, res) => {
   const staff = staffFromReq(req);
   if (!staff || staff.role === 'doctor') return res.status(403).send(page('Sign in', '<p class="pad">Front desk sign-in needed.</p>'));
   const a = getAppointment(Number(req.params.id));
-  if (!a) return res.status(404).send(page('Not found', '<p class="pad">Appointment not found.</p>'));
-  const ph = one('SELECT pin_plain_once FROM phones WHERE phone = ?', a.phone);
-  const url = `${req.protocol}://${req.get('host')}/app/#/login?phone=${a.phone}`;
+  if (!a || a.clinic_id !== staff.clinic_id) return res.status(404).send(page('Not found', '<p class="pad">Appointment not found.</p>'));
+  const ph = one('SELECT pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', a.phone, staff.clinic_id);
+  const c = clinicPublic(staff.clinic_id);
+  const slug = one('SELECT slug FROM clinic WHERE id = ?', staff.clinic_id)?.slug;
+  const url = `${req.protocol}://${req.get('host')}/clinic/${slug}/app/#/login?phone=${a.phone}`;
   const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   audit(staff, 'slip.print', 'appointment', a.id);
-  const body = `<main class="slip">${header(clinicPublic())}
+  const body = `<main class="slip">${header(c)}
   <div class="tok"><span>Token</span><b>${esc(a.token_no)}</b></div>
   <p class="who">${esc(a.patient)}</p>
   <p class="when">${esc(a.doctor)}<br>${esc(dayLabel(a.date))} · ${esc(label12(a.time))}</p>
   <div class="qr">${qr}</div>
   <p class="steps">Scan with your phone camera → open → <b>Add to Home screen</b></p>
-  <p class="pin">${ph?.pin_plain_once ? `Your app PIN: <b>${esc(ph.pin_plain_once)}</b>` : (defaultPinIsLast4() ? 'Your app PIN: the last 4 digits of your mobile number. You can change it in the app.' : 'Use your app PIN. Forgot it? Ask the desk.')}</p></main>`;
+  <p class="pin">${ph?.pin_plain_once ? `Your app PIN: <b>${esc(ph.pin_plain_once)}</b>` : (defaultPinIsLast4(staff.clinic_id) ? 'Your app PIN: the last 4 digits of your mobile number. You can change it in the app.' : 'Use your app PIN. Forgot it? Ask the desk.')}</p></main>`;
   res.send(page(`Token ${a.token_no}`, body));
 });
 
@@ -83,9 +85,9 @@ r.get('/print/slip/:id', async (req, res) => {
 r.get('/print/clinic-qr', async (req, res) => {
   const staff = staffFromReq(req);
   if (!staff || staff.role === 'doctor') return res.status(403).send(page('Sign in', '<p class="pad">Front desk sign-in needed.</p>'));
-  const url = `${req.protocol}://${req.get('host')}/c/${clinicQrKey()}`;
+  const url = `${req.protocol}://${req.get('host')}/c/${clinicQrKey(staff.clinic_id)}`;
   const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-  const c = clinicPublic();
+  const c = clinicPublic(staff.clinic_id);
   const body = `<main class="poster" style="text-align:center;padding:40px 24px;font-family:system-ui,sans-serif">${header(c)}
   <h1 style="font-size:40px;margin:28px 0 8px">Scan to check in or book</h1>
   <p style="font-size:22px;margin:0 0 4px">చెక్ ఇన్ లేదా బుక్ చేయడానికి స్కాన్ చేయండి</p>
@@ -93,7 +95,7 @@ r.get('/print/clinic-qr', async (req, res) => {
   <p style="font-size:22px;margin:0 0 24px">ಚೆಕ್ ಇನ್ ಅಥವಾ ಬುಕ್ ಮಾಡಲು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ</p>
   <div style="width:110mm;margin:0 auto">${qr}</div>
   <p style="font-size:18px;margin-top:20px">Open your phone camera and point it at the code. No app store needed.</p></main>`;
-  audit(staff, 'clinic_qr.print', 'clinic', 1);
+  audit(staff, 'clinic_qr.print', 'clinic', staff.clinic_id);
   res.send(page('Clinic QR poster', body));
 });
 

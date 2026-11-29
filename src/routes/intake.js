@@ -40,15 +40,14 @@ const own = (req) => {
 
 // ---------- kiosk device ----------
 r.get('/kiosk/status', (req, res) => {
+  const k = kioskFromReq(req);
+  const clinicId = k?.clinic_id ?? clinicIdFromReq(req);
   res.json({
-    unlocked: !!kioskFromReq(req), clinic: clinicPublic(clinicIdFromReq(req)),
+    unlocked: !!k, clinic: clinicPublic(clinicId),
     voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm },
     languages: LANGS.map((l) => ({ code: l, name: LANG_NAMES[l], pendingReview: !!PENDING_REVIEW[l] })),
-    // NOTE (5.0 priority 1, remaining gap): doctorChoices()/earliestAny() below are not yet
-    // clinic-scoped - a multi-clinic kiosk would currently offer every clinic's doctors. Tracked,
-    // not hidden; see docs/BHARAT_DOCTOR_5.0_MIGRATION_MAP.md.
-    doctors: doctorChoices(),
-    bookingAvailable: !!earliestAny(),
+    doctors: doctorChoices(clinicId),
+    bookingAvailable: !!earliestAny(undefined, clinicId),
   });
 });
 r.post('/kiosk/unlock', wrap((req, res) => {

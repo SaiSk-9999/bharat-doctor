@@ -160,7 +160,7 @@ test('Clinic B cannot see, bill, pay, verify, void or receipt Clinic A’s bill 
   const CLINIC_B = 2;
   run("INSERT INTO clinic (id, name, default_lang, setup_done) VALUES (2, 'Clinic B', 'en-IN', 1)");
   run("INSERT INTO doctors (id, name, slot_minutes, active, clinic_id) VALUES (2, 'Dr. B', 15, 1, 2)");
-  run("INSERT INTO phones (phone, pin_hash) VALUES ('9000000002', 'x')");
+  run("INSERT INTO phones (phone, pin_hash, clinic_id) VALUES ('9000000002', 'x', 2)");
   run("INSERT INTO patients (id, phone, name, lang, created_at, clinic_id) VALUES (2, '9000000002', 'Test Two', 'en-IN', '2026-01-01', 2)");
   const apptB = Number(run("INSERT INTO appointments (doctor_id, patient_id, date, time, token_no, status, source, created_at, clinic_id) VALUES (2, 2, ?, '11:00', 1, 'registered', 'desk', '2026-01-01', 2)", todayISO()).lastInsertRowid);
 

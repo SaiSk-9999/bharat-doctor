@@ -18,7 +18,7 @@ export function notify(patientId, type, key, vars, { data = {}, dedupe = null } 
 
 // Patients who have never opened the app can't see notices: the desk phones them.
 export function needsCall(patientId) {
-  const p = one('SELECT ph.first_login_at FROM patients p JOIN phones ph ON ph.phone = p.phone WHERE p.id = ?', patientId);
+  const p = one('SELECT ph.first_login_at FROM patients p JOIN phones ph ON ph.phone = p.phone AND ph.clinic_id = p.clinic_id WHERE p.id = ?', patientId);
   return !p?.first_login_at;
 }
 

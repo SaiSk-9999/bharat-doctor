@@ -174,6 +174,10 @@ test('8. desk and doctor calendars show the new booking', async () => {
 test('9. next day: patient returns, desk checks in by token, doctor sees the history', async () => {
   setClock(`${TUE}T04:00:00Z`); // 09:30 IST
   assert.equal(todayISO(), TUE);
+  // Staff credentials expire after one shift; next day requires a fresh sign-in.
+  assert.equal((await desk('/api/staff/me')).status, 401);
+  ok(await desk('/api/staff/login', { staffId: 4, pin: '5846' }), 'new shift desk sign-in');
+  ok(await doctor('/api/staff/login', { staffId: 1, pin: '5813' }), 'new shift doctor sign-in');
   const t = ok(await phone('/api/patient/today'), 'today');
   assert.equal(t.appointments[0].id, ctx.visit2.id);
   const f = ok(await desk('/api/checkin/find', { query: String(ctx.visit2.token) }), 'find by token');

@@ -84,12 +84,12 @@ export function nextFree(doctorId, date = todayISO(), fromTime = null, days = HO
   return null;
 }
 
-export const activeDoctors = () => all('SELECT * FROM doctors WHERE active = 1 ORDER BY id');
+export const activeDoctors = (clinicId = 1) => all('SELECT * FROM doctors WHERE active = 1 AND clinic_id = ? ORDER BY id', clinicId);
 
 // "Any doctor": the earliest free slot across active doctors.
-export function earliestAny(date = todayISO()) {
+export function earliestAny(date = todayISO(), clinicId = 1) {
   let best = null;
-  for (const d of activeDoctors()) {
+  for (const d of activeDoctors(clinicId)) {
     const s = nextFree(d.id, date);
     if (s && (!best || s.date < best.date || (s.date === best.date && s.time < best.time))) best = { ...s, doctorId: d.id };
   }
@@ -105,10 +105,14 @@ const nextToken = (doctorId, date) =>
 export function book({ doctorId, patientId, source, date, time, redFlag = null, status = 'registered' }, actor) {
   return tx(() => {
     const today = todayISO();
+    const patient = one('SELECT clinic_id FROM patients WHERE id = ?', patientId);
+    if (!patient || (actor?.clinic_id != null && actor.clinic_id !== patient.clinic_id)) throw new AppError('not_found', 'Patient not found.', 404);
+    const clinicId = patient.clinic_id;
     let dId = doctorId === 'any' || !doctorId ? null : Number(doctorId);
+    if (dId && !one('SELECT 1 FROM doctors WHERE id = ? AND clinic_id = ?', dId, clinicId)) throw new AppError('not_found', 'Doctor not found.', 404);
     let slot = null;
     if (redFlag) {
-      dId = dId || urgentDoctor();
+      dId = dId || urgentDoctor(clinicId);
       slot = { date: today, time: fromMinutes(nowMinutes()) };
     } else if (date && time) {
       if (!dId) throw new AppError('doctor_required', 'Choose a doctor for this slot.');
@@ -117,7 +121,7 @@ export function book({ doctorId, patientId, source, date, time, redFlag = null, 
     } else if (dId) {
       slot = nextFree(dId, today, fromMinutes(nowMinutes()));
     } else {
-      const best = earliestAny(today);
+      const best = earliestAny(today, clinicId);
       if (best) {
         dId = best.doctorId;
         slot = best;
@@ -148,9 +152,9 @@ export function book({ doctorId, patientId, source, date, time, redFlag = null, 
 }
 
 // For a danger sign with no doctor chosen: the doctor who is in today, else the first active one.
-function urgentDoctor() {
+function urgentDoctor(clinicId) {
   const today = todayISO();
-  const docs = activeDoctors();
+  const docs = activeDoctors(clinicId);
   return (docs.find((d) => isWorkingDay(d.id, today) && doctorStatus(d.id, today).status !== 'done_for_today') || docs[0])?.id;
 }
 

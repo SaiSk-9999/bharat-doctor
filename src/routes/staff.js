@@ -38,8 +38,8 @@ function forbidUnlessDoctor(staff, doctorId) {
 }
 const visibleDoctorIds = (staff, requested) => {
   if (staff.role === 'doctor') return [staff.doctor_id];
-  const ids = requested ? String(requested).split(',').map(Number).filter(Boolean) : S.activeDoctors().map((d) => d.id);
-  return ids;
+  const ids = requested ? String(requested).split(',').map(Number).filter(Boolean) : S.activeDoctors(staff.clinic_id).map((d) => d.id);
+  return ids.filter((id) => canActForDoctor(staff, id));
 };
 
 // ---------- public bits for the sign-in screen ----------
@@ -52,7 +52,7 @@ r.get('/public/clinic', (req, res) => {
 
 // ---------- auth ----------
 r.post('/staff/login', wrap((req, res) => {
-  const t = staffLogin(Number(req.body.staffId), String(req.body.pin || ''));
+  const t = staffLogin(Number(req.body.staffId), String(req.body.pin || ''), clinicIdFromReq(req));
   setCookie(res, 'bd_staff', t, 12 * 3600 * 1000);
   const me = one('SELECT id, name, role, doctor_id, must_change_pin FROM staff WHERE id = ?', Number(req.body.staffId));
   res.json({ ok: true, me: { ...me, must_change_pin: !!me.must_change_pin } });
@@ -84,7 +84,8 @@ r.get('/calendar', staffAny, (req, res) => {
 });
 
 r.get('/calendar/week', staffAny, wrap((req, res) => {
-  const doctorId = req.staff.role === 'doctor' ? req.staff.doctor_id : Number(req.query.doctor) || S.activeDoctors()[0]?.id;
+  const doctorId = req.staff.role === 'doctor' ? req.staff.doctor_id : Number(req.query.doctor) || S.activeDoctors(req.staff.clinic_id)[0]?.id;
+  forbidUnlessDoctor(req.staff, doctorId);
   const start = dateParam(req.query.start);
   res.json({ doctorId, start, days: S.weekCounts(doctorId, start).map((d) => ({ ...d, label: dayLabel(d.date) })) });
 }));
@@ -92,6 +93,7 @@ r.get('/calendar/week', staffAny, wrap((req, res) => {
 r.get('/slots', staffAny, (req, res) => {
   const doctorId = Number(req.query.doctor);
   const date = dateParam(req.query.date);
+  forbidUnlessDoctor(req.staff, doctorId);
   const { slots } = S.daySlots(doctorId, date);
   res.json({ date, slots: slots.filter((s) => s.state === 'free').map((s) => ({ time: s.time, label: s.label })) });
 });
@@ -158,12 +160,12 @@ r.post('/appointments', deskOrOwner, wrap((req, res) => {
 
 function apptDetail(id, staff) {
   const a = S.getAppointment(id);
-  if (!a) throw new S.AppError('not_found', 'Appointment not found.', 404);
+  if (!a || a.clinic_id !== staff.clinic_id) throw new S.AppError('not_found', 'Appointment not found.', 404);
   if (staff.role === 'doctor' && a.doctor_id !== staff.doctor_id) throw new S.AppError('forbidden', 'Not your patient.', 403);
   const intake = one('SELECT * FROM intakes WHERE appointment_id = ?', id);
   const vitals = all('SELECT * FROM vitals WHERE appointment_id = ? ORDER BY created_at DESC', id);
   const rx = RX.currentRx(id);
-  const ph = one('SELECT first_login_at, pin_plain_once FROM phones WHERE phone = ?', a.phone);
+  const ph = one('SELECT first_login_at, pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', a.phone, staff.clinic_id);
   return {
     appointment: { ...a, wait: S.waitFor(id) },
     intake: intake && { ...intake, medicines: json(intake.medicines, []), transcript: json(intake.transcript, []), unsure: json(intake.unsure, []) },
@@ -276,7 +278,11 @@ r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({
 }));
 r.put('/rx/:id', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.saveDraft(Number(req.params.id), req.body, req.staff) })));
 r.post('/rx/:id/approve', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.approve(Number(req.params.id), req.staff) })));
-r.get('/rx/:id/issues', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ issues: RX.approvalIssues(RX.shape(one('SELECT * FROM prescriptions WHERE id = ?', Number(req.params.id)))) })));
+r.get('/rx/:id/issues', requireStaff('doctor', 'owner'), wrap((req, res) => {
+  const rx = one('SELECT * FROM prescriptions WHERE id = ?', Number(req.params.id));
+  if (!rx || !canSeePatient(req.staff, rx.patient_id) || !canActForDoctor(req.staff, rx.doctor_id)) throw new S.AppError('not_found', 'Prescription not found.', 404);
+  res.json({ issues: RX.approvalIssues(RX.shape(rx)) });
+}));
 r.post('/rx/:id/play', staffAny, (req, res) => {
   RX.recordPlay(Number(req.params.id), 'desk');
   res.json({ ok: true });
@@ -370,7 +376,7 @@ r.post('/alerts/:id/ack', staffAny, wrap((req, res) => {
 // ---------- owner: today + day summary ----------
 r.get('/owner/overview', requireStaff('owner', 'desk'), (req, res) => {
   const date = dateParam(req.query.date);
-  const docs = S.activeDoctors();
+  const docs = S.activeDoctors(req.staff.clinic_id);
   const perDoctor = docs.map((d) => {
     const rows = all('SELECT status, red_flag, checked_in_at, started_at FROM appointments WHERE doctor_id = ? AND date = ?', d.id, date);
     const c = (s) => rows.filter((x) => x.status === s).length;
@@ -487,14 +493,14 @@ r.get('/audit', ownerOnly, (req, res) => {
 });
 
 // ---------- setup ----------
-r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(req.staff.clinic_id), doctors: listDoctors(req.staff.clinic_id), staff: listStaff(req.staff.clinic_id), otp: otpStatus(), walkinPct: walkinPct() }));
+r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(req.staff.clinic_id), doctors: listDoctors(req.staff.clinic_id), staff: listStaff(req.staff.clinic_id), otp: otpStatus(req.staff.clinic_id), walkinPct: walkinPct(req.staff.clinic_id) }));
 // One-way safety switch: once a clinic holds real patient data, the demo OTP and last-4-digit PINs are refused.
 // Turning it back off is not possible from the app.
 r.post('/setup/real-data', ownerOnly, wrap((req, res) => {
   if (req.body.confirm !== 'REAL DATA') throw new S.AppError('confirm', 'Type REAL DATA to confirm.');
-  run('UPDATE clinic SET real_data = 1 WHERE id = 1');
-  audit(req.staff, 'clinic.real_data_on', 'clinic', 1, null, { real_data: true });
-  res.json({ ok: true, otp: otpStatus() });
+  run('UPDATE clinic SET real_data = 1 WHERE id = ?', req.staff.clinic_id);
+  audit(req.staff, 'clinic.real_data_on', 'clinic', req.staff.clinic_id, null, { real_data: true });
+  res.json({ ok: true, otp: otpStatus(req.staff.clinic_id) });
 }));
 r.put('/setup/clinic', ownerOnly, wrap((req, res) => res.json({ clinic: saveClinic(req.body, req.staff, req.staff.clinic_id) })));
 r.post('/setup/doctors', ownerOnly, wrap((req, res) => res.json({ doctor: saveDoctor(req.body, req.staff, req.staff.clinic_id) })));
@@ -502,7 +508,8 @@ r.post('/setup/staff', ownerOnly, wrap((req, res) => res.json({ id: saveStaff(re
 r.post('/demo/reset', ownerOnly, wrap((req, res) => {
   if (req.body.confirm !== 'RESET') throw new S.AppError('confirm', 'Type RESET to confirm.');
   if (process.env.ALLOW_DEMO_RESET === '0') throw new S.AppError('disabled', 'Demo reset is turned off on this server.', 403);
-  if (otpStatus().realData) throw new S.AppError('real_data', 'This clinic holds real patient data, so demo reset is not allowed.', 403);
+  if (req.staff.clinic_id !== 1 || one('SELECT COUNT(*) AS n FROM clinic').n !== 1) throw new S.AppError('disabled', 'Demo reset is not available on a multi-clinic server.', 403);
+  if (otpStatus(req.staff.clinic_id).realData) throw new S.AppError('real_data', 'This clinic holds real patient data, so demo reset is not allowed.', 403);
   seed();
   emit('reset');
   res.json({ ok: true });

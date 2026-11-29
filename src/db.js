@@ -43,18 +43,23 @@ CREATE TABLE IF NOT EXISTS staff (
 CREATE TABLE IF NOT EXISTS staff_sessions (token TEXT PRIMARY KEY, staff_id INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kiosk_devices (token TEXT PRIMARY KEY, created_by INTEGER, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS phones (
-  phone TEXT PRIMARY KEY, pin_hash TEXT, pin_plain_once TEXT, failed INTEGER NOT NULL DEFAULT 0,
-  locked_until INTEGER NOT NULL DEFAULT 0, first_login_at TEXT
+  phone TEXT NOT NULL, pin_hash TEXT, pin_plain_once TEXT, failed INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0, first_login_at TEXT,
+  clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id),
+  PRIMARY KEY (clinic_id, phone)
 );
 CREATE TABLE IF NOT EXISTS patients (
-  id INTEGER PRIMARY KEY, phone TEXT NOT NULL REFERENCES phones(phone), name TEXT NOT NULL, age INTEGER, gender TEXT,
+  id INTEGER PRIMARY KEY, phone TEXT NOT NULL, name TEXT NOT NULL, age INTEGER, gender TEXT,
   lang TEXT NOT NULL DEFAULT 'en-IN', conditions TEXT, allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
   medicines TEXT NOT NULL DEFAULT '[]', reminder_times TEXT NOT NULL DEFAULT '{"m":"08:00","a":"14:00","n":"21:00"}',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id),
+  FOREIGN KEY (clinic_id, phone) REFERENCES phones(clinic_id, phone)
 );
 CREATE INDEX IF NOT EXISTS patients_phone ON patients(phone);
 CREATE TABLE IF NOT EXISTS patient_sessions (
-  token TEXT PRIMARY KEY, phone TEXT NOT NULL, patient_id INTEGER, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+  token TEXT PRIMARY KEY, phone TEXT NOT NULL, patient_id INTEGER, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)
 );
 CREATE TABLE IF NOT EXISTS handoffs (
   token TEXT PRIMARY KEY, patient_id INTEGER NOT NULL, appointment_id INTEGER, expires_at INTEGER NOT NULL, used_at INTEGER
@@ -141,16 +146,57 @@ if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN m
 // clinic_id scopes the clinic's own operational data: which doctors/staff it has, which
 // appointments and bills belong to it. Existing rows default to clinic 1, so nothing already
 // seeded moves or breaks.
-// Known, explicitly NOT covered by this slice: `phones`/`patients` are still a single global
-// registry keyed by phone number only, not per clinic - two clinics cannot yet each have their
-// own patient under the same phone number, and patient login does not disambiguate by clinic.
-// Fixing that needs its own pass through auth.js/otp.js/the patient routes; tracked, not silently
-// assumed safe. Likewise: consult/rx/vitals/notes/uploads/notices/meds/visits-QR/kiosk/leads/print/
-// exports/SSE are not yet clinic-scoped either - appointments and bills are the first slice.
+// Clinical and operational routes still require their own authorization audit before pilot.
 if (!hasCol('doctors', 'clinic_id')) db.exec('ALTER TABLE doctors ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 if (!hasCol('staff', 'clinic_id')) db.exec('ALTER TABLE staff ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 if (!hasCol('patients', 'clinic_id')) db.exec('ALTER TABLE patients ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 if (!hasCol('appointments', 'clinic_id')) db.exec('ALTER TABLE appointments ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
+// Upgrade a pre-5.0 global phone registry without copying its credentials to another clinic.
+// Keep original patient IDs (clinical tables reference them). Old sessions are revoked because
+// their authentication was not tenant-bound. Other tenants must issue their own PIN or verify OTP.
+if (!hasCol('phones', 'clinic_id')) {
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      CREATE TABLE phones_v5 (
+        phone TEXT NOT NULL, pin_hash TEXT, pin_plain_once TEXT, failed INTEGER NOT NULL DEFAULT 0,
+        locked_until INTEGER NOT NULL DEFAULT 0, first_login_at TEXT,
+        clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id), PRIMARY KEY (clinic_id, phone)
+      );
+      INSERT INTO phones_v5 (phone,pin_hash,pin_plain_once,failed,locked_until,first_login_at,clinic_id)
+        SELECT ph.phone,ph.pin_hash,ph.pin_plain_once,ph.failed,ph.locked_until,ph.first_login_at,1 FROM phones ph
+        WHERE EXISTS (SELECT 1 FROM patients p WHERE p.phone = ph.phone AND p.clinic_id = 1)
+          AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.phone = ph.phone AND p.clinic_id != 1);
+      INSERT OR IGNORE INTO phones_v5 (clinic_id,phone) SELECT DISTINCT clinic_id,phone FROM patients;
+      CREATE TABLE patients_v5 (
+        id INTEGER PRIMARY KEY, phone TEXT NOT NULL, name TEXT NOT NULL, age INTEGER, gender TEXT,
+        lang TEXT NOT NULL DEFAULT 'en-IN', conditions TEXT, allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
+        medicines TEXT NOT NULL DEFAULT '[]', reminder_times TEXT NOT NULL DEFAULT '{"m":"08:00","a":"14:00","n":"21:00"}',
+        created_at TEXT NOT NULL, clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id),
+        FOREIGN KEY (clinic_id, phone) REFERENCES phones(clinic_id,phone)
+      );
+      INSERT INTO patients_v5 (id,phone,name,age,gender,lang,conditions,allergies,allergies_status,medicines,reminder_times,created_at,clinic_id)
+        SELECT id,phone,name,age,gender,lang,conditions,allergies,allergies_status,medicines,reminder_times,created_at,clinic_id FROM patients;
+      DROP TABLE patients;
+      DROP TABLE phones;
+      ALTER TABLE phones_v5 RENAME TO phones;
+      ALTER TABLE patients_v5 RENAME TO patients;
+      CREATE INDEX patients_phone ON patients(phone);
+      DELETE FROM patient_sessions;
+      DELETE FROM handoffs;
+    `);
+    if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Tenant phone migration failed foreign key check');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+if (!hasCol('patient_sessions', 'clinic_id')) db.exec('ALTER TABLE patient_sessions ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id); DELETE FROM patient_sessions;');
+db.exec('CREATE INDEX IF NOT EXISTS patients_clinic_phone ON patients(clinic_id,phone)');
+
 // A unique, URL-safe handle for /clinic/:slug links - discovery/routing only (see src/routes/public.js),
 // never used for authorization by itself. SQLite's ALTER TABLE ADD COLUMN can't carry a UNIQUE
 // constraint directly, so the column and its uniqueness are added as two separate statements.
@@ -221,6 +267,8 @@ export function track(kind, { role = null, intent = null, outcome = null, ms = n
 }
 
 export function wipe() {
+  // OTP challenges now reference clinic, so clear them before deleting clinic rows.
+  if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'otp_challenges'")) run('DELETE FROM otp_challenges');
   for (const t of ['consult_sessions', 'events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
     'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
     'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
