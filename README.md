@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Live prototype** | https://bharat-doctor.onrender.com (free host: the first load can take up to a minute to wake). Sahayak (kiosk) PIN `4444` · Doctor `1111` · Desk `4444` · Patient `9848012345` / `2345` |
-| **Demo video** | *(YouTube link added at submission)* · script: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
+| **Demo video** | [youtu.be/ptpuvGFVUK0](https://youtu.be/ptpuvGFVUK0) (90 s) · script: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
 | **Pitch deck** | [docs/Bharat_Doctor_Pitch_Deck.pdf](docs/Bharat_Doctor_Pitch_Deck.pdf) |
 | **Run locally** | `docker compose up --build` → http://localhost:3000. No keys or `.env` needed |
 
