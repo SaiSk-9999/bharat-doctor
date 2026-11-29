@@ -148,3 +148,32 @@ credential and SQLite upgrade tests, and the full application regression suite. 
 release scope includes a complete endpoint and service audit, durable database and protected
 file storage with restore testing, real OTP and caregiver workflow validation, simplified role
 workspaces, the unified voice experience, and PWA/device and clinical acceptance testing.
+
+## 11. Patient device privacy and SQLite restore rehearsal
+
+Patient records no longer persist to browser local storage. The patient app deletes old
+record keys on startup and clears the active patient view on sign-out or session loss.
+The service worker caches the public shell. Clinical API, print and media responses use
+no-store headers. Staff, patient and kiosk live feeds recheck credentials before delivery
+and on heartbeat. Newly uploaded documents are written with owner-only file permissions;
+a failed database insert removes the file.
+
+With the app stopped, the backup command snapshots SQLite and copies its referenced
+uploads and prescription audio into a new directory. Restore creates a separate data
+directory, verifies SQLite integrity and foreign keys, rewrites media paths and revokes
+sessions, OTP challenges, kiosk devices and one-time handoff and visit codes.
+
+```sh
+node scripts/sqlite-backup.js backup /absolute/data/bharat.db /absolute/new-backup
+node scripts/sqlite-backup.js restore /absolute/new-backup /absolute/new-restored-data
+```
+
+Pass the media root as the optional final backup argument if it differs from the database
+directory. For a rehearsal, point a separate app instance at the restored directory through
+`DATA_DIR` and `DB_FILE`. Keep the original directory for rollback and protect backup
+bundles with the same access controls as the source data. This drill uses fictional data.
+An independent-process booking test verifies that one contender wins a slot and that the
+winning record survives a fresh database connection.
+
+PostgreSQL runtime support, SQLite-to-PostgreSQL migration, durable protected media, caregiver
+delegation, and the remaining production readiness milestones are still pending.

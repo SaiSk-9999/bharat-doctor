@@ -245,8 +245,8 @@ let depth = 0;
 // Runs fn atomically. Nested calls join the outer transaction.
 export function tx(fn) {
   if (depth > 0) return fn();
-  depth++;
   db.exec('BEGIN IMMEDIATE');
+  depth++;
   try {
     const out = fn();
     db.exec('COMMIT');
