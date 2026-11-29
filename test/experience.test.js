@@ -33,7 +33,7 @@ test('isolated real OPD journey, preview, one-time QR, clinician approval, verif
  let out=await a.turn('Book a routine check-up for fictional patient Asha Demo.');
  assert.equal(out.state.appointment,null);assert.equal(out.state.proposed.kind,'booking');
  out=await a.action('confirm');const visit=out.state.appointment;
- assert.ok(visit.token>0);assert.equal(out.state.queue.length,3);
+ assert.ok(visit.token>0);assert.ok(visit.time>='09:00'&&visit.time<='19:00');assert.equal(out.state.queue.length,3);
  assert.equal((await b.get()).queue.length,0);
  const e=one('SELECT * FROM experience_sessions WHERE appointment_id=?',visit.id);
  assert.ok(e.clinic_id!==normal.id);assert.notEqual(e.token_hash,decodeURIComponent(a.jar.bd_experience));
@@ -79,6 +79,8 @@ test('isolated real OPD journey, preview, one-time QR, clinician approval, verif
  await a.action('next');await a.turn('Read my prescription');
  await a.turn('Book my next appointment.');out=await a.action('confirm');
  assert.equal(one('SELECT patient_id FROM appointments WHERE id=?',out.state.revisit.id).patient_id,e.patient_id);
+ assert.ok(out.state.revisit.time>='09:00'&&out.state.revisit.time<'20:00');
+ assert.ok(out.state.revisit.date>=rx.follow_up_date);
  await a.action('next');assert.ok(Object.values((await a.get()).achievement).every(Boolean));
  assert.equal((await b.get()).metrics.collectedPaise,0);
  // Guided session grants no blanket staff workspace access.

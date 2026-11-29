@@ -127,3 +127,14 @@ body.guided{background:radial-gradient(ellipse at 92% 4%,#e0ebff 0%,transparent 
 @media(max-width:780px){.guide-header{padding:12px 15px;gap:10px}.guide-header img{width:135px}.fiction{font-size:8px;padding:6px}.quiet-link{font-size:10px}.guide-main{padding:24px 15px 38px}.intro,.guide-grid{grid-template-columns:1fr;gap:15px}.intro{padding:14px 0}.intro-art{height:auto;padding:24px}.intro-art .orb{width:70px;height:70px;margin:8px 0 24px}.intro-art .orb img{width:42px}.guide-steps{margin-bottom:22px}.guide-step{min-width:99px;font-size:11px}.role-heading{align-items:start;flex-direction:column}.voice-panel{padding:20px}.voice-body{gap:24px;padding:24px 4px}.mic-orb{width:64px;height:64px}.work-panel{padding:17px}.value-card{padding:18px}.achievements{grid-template-columns:1fr 1fr}.guide-foot{padding:12px 15px 24px;flex-wrap:wrap}.rehearsal{white-space:normal}}
 @media(max-width:390px){.guide-header img{width:115px}.fiction{font-size:7px}.quiet-link{max-width:70px}.voice-body{gap:20px}.voice-body h2{font-size:22px}.move-item,.queue-item{font-size:12px;grid-template-columns:1fr auto auto}.achievements{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* On phones, keep every role visible and put results before the value/next step. */
+@media(max-width:780px){
+  .guide-steps{overflow:visible;gap:4px}
+  .guide-step{min-width:0;flex:1;flex-direction:column;gap:4px;padding:7px 0;white-space:normal;text-align:center;font-size:10px;line-height:1.2}
+  .guide-step b{width:23px;height:23px}
+  .guide-voice-column{display:contents}
+  .guide-grid .voice-panel{order:1}
+  .guide-grid .work-panel{order:2}
+  .guide-grid .value-card{order:3;margin-top:0}
+}

@@ -37,9 +37,11 @@ const set = (e, property, val) => {
 const pending = (e, value) => set(e,'pending',value?JSON.stringify(value):null);
 const appt = e => e.appointment_id && S.getAppointment(e.appointment_id,e.clinic_id);
 const nextSlot = e => {
-  // Return visit happens on the next available date, whether a doctor specified follow-up or not.
-  for(let n=1;n<=14;n++){
-    const date=addDaysISO(todayISO(),n);
+  // Prefer the clinician's approved follow-up date, or the next available visit.
+  const follow=RX.currentRx(e.appointment_id).approved?.follow_up_date;
+  const start=[addDaysISO(todayISO(),1),addDaysISO(e.scenario_date,1),follow||''].sort().at(-1);
+  for(let n=0;n<14;n++){
+    const date=addDaysISO(start,n);
     const hit=B.onlineFreeSlots(e.doctor_id,date)[0];
     if(hit && date>e.scenario_date)return {date,time:hit.time};
   }
@@ -93,7 +95,7 @@ export function begin(req,res) {
     const id=clinic.id;
     run("UPDATE clinic SET name='Bharat Doctor Experience Clinic',setup_done=1,default_lang='en-IN',voice_credits=?,walkin_pct=0 WHERE id=?",process.env.EXPERIENCE_LIVE_VOICE==='1'?12:0,id);
     const {date:scenarioDate,time:slotTime}=freshScenario();
-    const d=C.saveDoctor({name:'Dr. Meera (demo)',speciality:'General physician',slot_minutes:10,sessions:Array.from({length:7},(_,weekday)=>({weekday,start:'00:00',end:'23:59'}))},{name:'Experience setup',role:'system',clinic_id:id},id);
+    const d=C.saveDoctor({name:'Dr. Meera (demo)',speciality:'General physician',slot_minutes:10,sessions:Array.from({length:7},(_,weekday)=>({weekday,start:'09:00',end:'20:00'}))},{name:'Experience setup',role:'system',clinic_id:id},id);
     const staff=(name,role,doctorId=null)=>Number(run('INSERT INTO staff (name,role,doctor_id,pin_hash,clinic_id) VALUES (?,?,?,?,?)',name,role,doctorId,A.hashPin(rand()),id).lastInsertRowid);
     const desk=staff('Swathi (demo)','desk'), clinician=staff('Dr. Meera (demo)','doctor',d.id), owner=staff('Clinic owner (demo)','owner');
     run('INSERT INTO experience_sessions (token_hash,clinic_id,doctor_id,desk_id,clinician_id,owner_id,scenario_date,slot_time,expires_at,created_at,ip_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)',key,id,d.id,desk,clinician,owner,scenarioDate,slotTime,Date.now()+TTL,Date.now(),ip);
@@ -116,7 +118,10 @@ export function requireSession(req,res,next) {
 const waitingStatuses=['registered','vitals','waiting'];
 function freshScenario(){
   const now=nowMinutes();
-  return {date:now<=1320?todayISO():addDaysISO(todayISO(),1),time:fromMinutes(now<=1320?Math.ceil((now+10)/10)*10:540)};
+  // A realistic rehearsal uses clinic hours, reserving time for the 30-minute delay
+  // and the optional extra registration. Outside the booking window, use tomorrow.
+  const candidate=Math.max(540,Math.ceil((now+10)/10)*10);
+  return candidate<=1140?{date:todayISO(),time:fromMinutes(candidate)}:{date:addDaysISO(todayISO(),1),time:'09:00'};
 }
 export function metrics(e) {
   const a=all('SELECT status,patient_id,checked_in_at FROM appointments WHERE clinic_id=? AND date=?',e.clinic_id,e.scenario_date);

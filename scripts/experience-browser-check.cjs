@@ -16,6 +16,7 @@ async function verify(browser, mobile) {
   const errors=[];
   p.on('pageerror',e=>errors.push(e.message));
   const shot=async step=>{
+    await p.evaluate(()=>window.scrollTo(0,0));
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2),name+' has horizontal overflow at '+step);
     await p.screenshot({path:path.join(evidence,name+'-'+step+'.png'),fullPage:true,animations:'disabled'});
   };

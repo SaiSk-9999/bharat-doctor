@@ -86,20 +86,21 @@ function value(){
 }
 function complete(){
  const titles={registered:'Patient registered',booked:'Appointment booked',coordinated:'Front desk coordinated arrival',delay:'Delayed calendar rescheduled',documented:'Consultation note saved',approved:'Prescription approved and shared',paid:'Fictional payment verified',owner:'Clinic report viewed',aftercare:'Return visit booked'};
- return stepper()+'<section class="complete-hero"><p class="eyebrow">The connected clinic · journey complete</p><h1>You just experienced an entire clinic visit — connected through voice.</h1><p>One fictional patient record connects registration, the calendar, the clinician, the clinic’s performance and care at home. These are the outcomes actually recorded in your workspace.</p><div class="guide-row"><a class="guide-btn" href="/#register">Register your clinic →</a>'+button('restart','Restart experience','secondary')+'<a class="guide-btn secondary" href="/#demo-section">Explore another role</a></div></section><div class="achievements">'+Object.entries(titles).map(([k,v])=>'<article class="achievement '+(S.achievement[k]?'':'pending')+'"><span>'+ (S.achievement[k]?'✓ Verified in demo records':'Not completed')+'</span><b>'+esc(v)+'</b></article>').join('')+'</div><p class="details-note">These outcomes demonstrate workflows, not clinical effectiveness, guaranteed wait reduction, revenue growth or measured time saved.</p><a class="quiet-link" href="/">Return to homepage</a>';
+ return stepper()+'<section class="complete-hero"><p class="eyebrow">The connected clinic · journey complete</p><h1>You just experienced one connected clinic visit.</h1><p>Voice-first, with text and manual alternatives. One fictional patient record connects registration, the calendar, the clinician, the clinic’s performance and care at home. These are the outcomes actually recorded in your workspace.</p><div class="guide-row"><a class="guide-btn" href="/#register">Register your clinic →</a>'+button('restart','Restart experience','secondary')+'<a class="guide-btn secondary" href="/#demo-section">Explore another role</a></div></section><div class="achievements">'+Object.entries(titles).map(([k,v])=>'<article class="achievement '+(S.achievement[k]?'':'pending')+'"><span>'+ (S.achievement[k]?'✓ Verified in demo records':'Not completed')+'</span><b>'+esc(v)+'</b></article>').join('')+'</div><p class="details-note">These outcomes demonstrate workflows, not clinical effectiveness, guaranteed wait reduction, revenue growth or measured time saved.</p><a class="quiet-link" href="/">Return to homepage</a>';
 }
 function render(){
  if(!S)return;
  if(S.stage==='complete'){root.innerHTML=complete();return;}
  const c=content[S.stage], p={patient:patientPanel,desk:deskPanel,doctor:doctorPanel,owner:ownerPanel,aftercare:aftercarePanel}[S.stage];
- root.innerHTML=stepper()+(error?'<div role="alert" class="guide-error">'+esc(error)+'</div>':'')+'<header class="role-heading"><div><p class="eyebrow">'+esc(c.persona)+'</p><h1>'+esc(c.title)+'</h1><p>'+esc(c.problem)+'</p></div><span class="rehearsal">Fictional rehearsal · '+date(S.scenarioDate)+' IST</span></header><div class="guide-grid"><div>'+voicePanel()+value()+'</div>'+p()+'</div><div class="guide-row"><button class="guide-btn secondary small" data-action="restart">Restart fictional journey</button></div>';
+ root.innerHTML=stepper()+(error?'<div role="alert" class="guide-error">'+esc(error)+'</div>':'')+'<header class="role-heading"><div><p class="eyebrow">'+esc(c.persona)+'</p><h1>'+esc(c.title)+'</h1><p>'+esc(c.problem)+'</p></div><span class="rehearsal">Fictional rehearsal · '+date(S.scenarioDate)+' IST</span></header><div class="guide-grid"><div class="guide-voice-column">'+voicePanel()+value()+'</div>'+p()+'</div><div class="guide-row"><button class="guide-btn secondary small" data-action="restart">Restart fictional journey</button></div>';
  if(busy)root.querySelectorAll('button').forEach(b=>b.disabled=true);
 }
 async function work(fn,read=false){
  if(busy)return;busy=true;error='';render();
+ const prior=S?.stage;
  try{const d=await fn();if(d?.state){S=d.state;reply=d.reply||'';mode=d.mode||'';qr=null;if(read&&reply)speak(reply);}else if(d?.stage){S=d;reply='';mode='';qr=null;}return d;}
  catch(e){error=e.message;return null;}
- finally{busy=false;render();}
+ finally{busy=false;render();if(prior&&S&&prior!==S.stage)window.scrollTo({top:0,behavior:'instant'});}
 }
 async function command(text,browser=false){
  if(!browser)stopVoice();
