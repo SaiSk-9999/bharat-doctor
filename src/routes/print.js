@@ -104,9 +104,9 @@ r.get('/print/export', (req, res) => {
   if (!staff || staff.role === 'doctor') return res.status(403).send(page('Sign in', '<p class="pad">Owner or desk sign-in needed.</p>'));
   const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : todayISO();
   const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : from;
-  const rows = exportRows(from, to);
+  const rows = exportRows(from, to, staff.clinic_id);
   audit(staff, 'export.pdf', 'export', null, null, { from, to, rows: rows.length });
-  const body = `<main class="sheet wide">${header(clinicPublic(), `<b>OPD register</b><br>${esc(dayLabel(from))}${to !== from ? ` – ${esc(dayLabel(to))}` : ''}<br>${rows.length} visits`)}
+  const body = `<main class="sheet wide">${header(clinicPublic(staff.clinic_id), `<b>OPD register</b><br>${esc(dayLabel(from))}${to !== from ? ` – ${esc(dayLabel(to))}` : ''}<br>${rows.length} visits`)}
   <table class="rx ex"><thead><tr><th>Date</th><th>Token</th><th>Doctor</th><th>Patient</th><th>Age</th><th>Phone</th><th>Complaint</th><th>Vitals</th><th>Prescription</th><th>Status</th></tr></thead>
   <tbody>${rows.map((x) => `<tr><td>${esc(x.date)}<br><small>${esc(x.time)}</small></td><td>${esc(x.token)}</td><td>${esc(x.doctor)}</td><td>${esc(x.patient)}</td><td>${esc(x.age)}</td><td>${esc(x.phone)}</td><td>${esc(x.complaint)}</td><td>${esc(x.vitals)}</td><td>${esc(x.rx)}</td><td>${esc(x.status)}</td></tr>`).join('') || '<tr><td colspan="10">No visits in this range.</td></tr>'}</tbody></table>
   <footer class="approved">Exported by ${esc(staff.name)} on ${esc(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}. Contains personal health data: store securely.</footer></main>`;

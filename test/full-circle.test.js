@@ -36,6 +36,7 @@ app.set('trust proxy', true);
 app.use(express.json());
 app.use('/api', staffRoutes);
 app.use('/api/patient', patientRoutes);
+app.use((await import('../src/routes/print.js')).default);
 app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, code: err.code, issues: err.issues }));
 const server = app.listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -234,6 +235,20 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   ]) {
     assert.equal((await staffB(path, body, method)).status, 404, path);
   }
+  const exportsB = await (await staffB(`/api/export?from=${TUE}`)).json();
+  assert.deepEqual(exportsB.rows.map((row) => row.patient), ['Second Clinic Patient']);
+  for (const path of ['/api/export.csv', '/print/export']) {
+    const result = await staffB(`${path}?from=${TUE}`);
+    assert.equal(result.status, 200);
+    const content = await result.text();
+    assert.match(content, /Second Clinic Patient/);
+    assert.doesNotMatch(content, /Test Meena/);
+    if (path === '/print/export') assert.match(content, /Second Test Clinic/);
+  }
+  const exportsA = ok(await desk(`/api/export?from=${TUE}`), 'Clinic A export');
+  assert.ok(exportsA.rows.some((row) => row.patient === 'Test Meena'));
+  assert.ok(exportsA.rows.every((row) => row.patient !== 'Second Clinic Patient'));
+
   const listB = await (await staffB('/api/vitals/next')).json();
   assert.deepEqual([...listB.pending, ...listB.done].map((row) => row.id), [idB]);
   const listA = ok(await desk('/api/vitals/next'), 'Clinic A vitals worklist');

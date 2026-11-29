@@ -449,7 +449,7 @@ r.get('/export.csv', requireStaff('owner', 'desk'), wrap((req, res) => {
   const from = dateParam(req.query.from);
   const to = dateParam(req.query.to || from);
   if (to < from) throw new S.AppError('bad_range', 'The end date is before the start date.');
-  const rows = exportRows(from, to);
+  const rows = exportRows(from, to, req.staff.clinic_id);
   audit(req.staff, 'export.csv', 'export', null, null, { from, to, rows: rows.length });
   const head = ['Date', 'Token', 'Doctor', 'Patient', 'Age', 'Phone', 'Complaint', 'Vitals', 'Prescription', 'Status'];
   // Neutralise spreadsheet formulas (= + - @ at the start of a cell).
@@ -463,12 +463,13 @@ r.get('/export', requireStaff('owner', 'desk'), wrap((req, res) => {
   const from = dateParam(req.query.from);
   const to = dateParam(req.query.to || from);
   if (to < from) throw new S.AppError('bad_range', 'The end date is before the start date.');
-  res.json({ from, to, rows: exportRows(from, to) });
+  res.json({ from, to, rows: exportRows(from, to, req.staff.clinic_id) });
 }));
-export function exportRows(from, to) {
+export function exportRows(from, to, clinicId) {
   return all(`SELECT a.*, p.name AS patient, p.age, p.phone, d.name AS doctor, i.complaint FROM appointments a
-     JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id LEFT JOIN intakes i ON i.appointment_id = a.id
-     WHERE a.date >= ? AND a.date <= ? ORDER BY a.date, d.id, a.time`, from, to).map((a) => {
+     JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+     JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id LEFT JOIN intakes i ON i.appointment_id = a.id
+     WHERE a.clinic_id = ? AND a.date >= ? AND a.date <= ? ORDER BY a.date, d.id, a.time`, clinicId, from, to).map((a) => {
     const v = one('SELECT * FROM vitals WHERE appointment_id = ? ORDER BY created_at DESC LIMIT 1', a.id);
     const rx = one("SELECT items FROM prescriptions WHERE appointment_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1", a.id);
     return {
