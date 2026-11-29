@@ -177,3 +177,19 @@ winning record survives a fresh database connection.
 
 PostgreSQL runtime support, SQLite-to-PostgreSQL migration, durable protected media, caregiver
 delegation, and the remaining production readiness milestones are still pending.
+
+## 12. Legacy clinic upgrade and scheduling isolation
+
+Existing SQLite clinic registries with the original single-clinic CHECK are rebuilt in
+a transaction. Clinic IDs, settings, QR keys, indexes and referenced records survive.
+The migration checks foreign keys and is safe to rerun. For rollback, restore the
+pre-upgrade SQLite backup into a separate data directory.
+
+Scheduling mutations use the actor's clinic when loading an appointment or block.
+Appointment details, queue, and wait calculations reject legacy records whose linked
+patient or doctor belongs to another clinic. Such records remain in the database for
+reconciliation. The suite verifies a reopened legacy SQLite file, second-clinic
+provisioning, and cross-clinic scheduling denials. All 143 regression tests passed.
+
+Milestone 1 remains open for the remaining endpoint audit, PostgreSQL runtime and
+migration, durable media, caregiver permissions, and staging verification.

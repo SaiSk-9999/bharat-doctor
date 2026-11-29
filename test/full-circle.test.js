@@ -238,6 +238,26 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.equal((await staffB(`/api/appointments/${idB}/reschedule`, { doctorId: 1, date: TUE, time: '10:15' })).status, 404);
   assert.equal(one('SELECT doctor_id FROM appointments WHERE id = ?', idB).doctor_id, docB.id);
 
+  const schedule = await import('../src/schedule.js');
+  const clinicA = { role: 'owner', clinic_id: 1 };
+  assert.throws(() => schedule.setStatus(idB, 'waiting', clinicA), { code: 'not_found' });
+  assert.throws(() => schedule.blockRange({ doctorId: docB.id, date: TUE, start: '11:00', end: '11:30', reason: 'break' }, clinicA), { code: 'no_doctor' });
+  const { blockId } = schedule.blockRange({ doctorId: docB.id, date: TUE, start: '11:00', end: '11:30', reason: 'break' }, actor);
+  assert.equal((await doctor(`/api/blocks/${blockId}`, undefined, 'DELETE')).status, 404);
+  assert.throws(() => schedule.unblock(blockId, clinicA), { code: 'not_found' });
+  assert.equal((await staffB(`/api/blocks/${blockId}`, undefined, 'DELETE')).status, 200);
+
+  const mismatched = Number(run(`INSERT INTO appointments
+    (doctor_id, patient_id, date, time, token_no, status, source, created_at, clinic_id)
+    VALUES (?, ?, ?, '12:15', 999, 'registered', 'desk', ?, ?)`,
+    docB.id, patientA, TUE, new Date().toISOString(), clinicB.id).lastInsertRowid);
+  assert.equal(schedule.getAppointment(mismatched, clinicB.id), null);
+  assert.equal(schedule.waitFor(mismatched), null);
+  assert.ok(schedule.queue(docB.id, TUE).active.every((row) => row.id !== mismatched));
+  const { findByToken } = await import('../src/visits.js');
+  assert.deepEqual(findByToken('999', null, clinicB.id), []);
+  run('DELETE FROM appointments WHERE id = ?', mismatched);
+
   const overviewB = await (await staffB(`/api/owner/overview?date=${TUE}`)).json();
   assert.equal(overviewB.summary.total, 1);
   assert.deepEqual(overviewB.perDoctor.map((entry) => entry.doctor.id), [docB.id]);

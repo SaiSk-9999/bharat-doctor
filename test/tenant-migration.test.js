@@ -44,3 +44,47 @@ test('old phone registry migrates atomically; shared credentials and sessions ar
     assert.equal(again.status,0,again.stderr);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
+
+test('legacy single-clinic databases can provision another clinic after restart', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-clinic-upgrade-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'legacy.db');
+  const fixture = new DatabaseSync(file);
+  fixture.exec(`
+    CREATE TABLE clinic (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      name TEXT NOT NULL, address TEXT, logo TEXT, languages TEXT NOT NULL DEFAULT '[]',
+      default_lang TEXT NOT NULL DEFAULT 'en-IN', setup_done INTEGER NOT NULL DEFAULT 0,
+      real_data INTEGER NOT NULL DEFAULT 0, slug TEXT, qr_key TEXT
+    );
+    CREATE UNIQUE INDEX clinic_slug ON clinic(slug);
+    INSERT INTO clinic (id, name, real_data, slug, qr_key) VALUES (1, 'Legacy clinic', 1, 'legacy-clinic', 'fixture-qr');
+    CREATE TABLE clinic_link (clinic_id INTEGER NOT NULL REFERENCES clinic(id));
+    INSERT INTO clinic_link VALUES (1);
+  `);
+  fixture.close();
+  const run = (script) => spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: { ...process.env, DATA_DIR: dir, DB_FILE: file }, encoding: 'utf8',
+  });
+  const migrated = run(`
+    import { db } from './src/db.js';
+    import { createClinic } from './src/clinic.js';
+    createClinic('Second Clinic', { name: 'Synthetic founder', role: 'founder' });
+    db.close();
+  `);
+  assert.equal(migrated.status, 0, migrated.stderr);
+  const restarted = run(`
+    import { db, all } from './src/db.js';
+    console.log(JSON.stringify({ clinics: all('SELECT * FROM clinic ORDER BY id'),
+      links: all('SELECT * FROM clinic_link'), errors: all('PRAGMA foreign_key_check') }));
+    db.close();
+  `);
+  assert.equal(restarted.status, 0, restarted.stderr);
+  const { clinics, links, errors } = JSON.parse(restarted.stdout);
+  assert.deepEqual(clinics.map((clinic) => clinic.id), [1, 2]);
+  assert.equal(clinics[0].real_data, 1);
+  assert.equal(clinics[0].slug, 'legacy-clinic');
+  assert.equal(clinics[0].qr_key, 'fixture-qr');
+  assert.deepEqual(links, [{ clinic_id: 1 }]);
+  assert.deepEqual(errors, []);
+});

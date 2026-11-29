@@ -80,7 +80,10 @@ export function checkInByCode(payload, actor) {
 export function findByToken(token, doctorId = null, clinicId = 1) {
   const n = Number(String(token).replace(/\D/g, ''));
   if (!Number.isInteger(n) || n < 1) throw new AppError('bad_token', 'Type a token number.', 400);
-  const rows = all(`SELECT a.id FROM appointments a WHERE a.clinic_id = ? AND a.date = ? AND a.token_no = ? AND a.status NOT IN ('cancelled','done','no_show')
+  const rows = all(`SELECT a.id FROM appointments a
+    JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+    JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id
+    WHERE a.clinic_id = ? AND a.date = ? AND a.token_no = ? AND a.status NOT IN ('cancelled','done','no_show')
     ${doctorId ? 'AND a.doctor_id = ?' : ''} ORDER BY a.doctor_id`, clinicId, todayISO(), n, ...(doctorId ? [Number(doctorId)] : []));
   return rows.map((r) => {
     const a = getAppointment(r.id, clinicId);

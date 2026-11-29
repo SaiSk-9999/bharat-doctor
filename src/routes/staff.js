@@ -117,7 +117,8 @@ r.post('/blocks', staffAny, wrap((req, res) => {
   res.json(S.blockRange({ ...req.body, doctorId: Number(req.body.doctorId) }, req.staff));
 }));
 r.delete('/blocks/:id', staffAny, wrap((req, res) => {
-  const b = one('SELECT * FROM blocks WHERE id = ?', Number(req.params.id));
+  const b = one(`SELECT b.* FROM blocks b JOIN doctors d ON d.id = b.doctor_id
+    WHERE b.id = ? AND d.clinic_id = ?`, Number(req.params.id), req.staff.clinic_id);
   if (!b) throw new S.AppError('not_found', 'Block not found.', 404);
   forbidUnlessDoctor(req.staff, b.doctor_id);
   S.unblock(b.id, req.staff);

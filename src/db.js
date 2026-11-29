@@ -132,6 +132,30 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 `);
 
+// SQLite cannot remove the original single-clinic constraint with ALTER TABLE.
+const clinicSchema = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'clinic'");
+const singleClinicCheck = /\s+CHECK\s*\(\s*id\s*=\s*1\s*\)/i;
+if (singleClinicCheck.test(clinicSchema.get().sql)) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const legacyClinicSql = clinicSchema.get().sql;
+    if (singleClinicCheck.test(legacyClinicSql)) {
+      const dependentSql = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name = 'clinic' AND type IN ('index','trigger') AND sql IS NOT NULL").all();
+      db.exec(legacyClinicSql.replace(/^CREATE TABLE clinic\b/i, 'CREATE TABLE clinic_upgrade').replace(singleClinicCheck, ''));
+      db.exec('INSERT INTO clinic_upgrade SELECT * FROM clinic; DROP TABLE clinic; ALTER TABLE clinic_upgrade RENAME TO clinic;');
+      for (const entry of dependentSql) db.exec(entry.sql);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Clinic migration failed foreign key check');
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
 // Additive migrations for databases created before a column existed.
 const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
 if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEXT');
@@ -140,9 +164,6 @@ if (!hasCol('clinic', 'real_data')) db.exec('ALTER TABLE clinic ADD COLUMN real_
 if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 0');
 
 // ---------- Multi-clinic foundation (5.0 priority 1, first slice) ----------
-// `clinic` is now a real tenant registry (its old CHECK(id=1) is gone above - on a FRESH database
-// only; an existing physical .db file keeps the old constraint until it is rebuilt, since SQLite
-// can't drop a CHECK via ALTER TABLE. Flagging that honestly rather than pretending otherwise).
 // clinic_id scopes the clinic's own operational data: which doctors/staff it has, which
 // appointments and bills belong to it. Existing rows default to clinic 1, so nothing already
 // seeded moves or breaks.

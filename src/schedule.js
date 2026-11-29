@@ -172,7 +172,8 @@ function checkBookable(doctorId, date, time) {
 export function getAppointment(id, clinicId = null) {
   const a = one(
     `SELECT a.*, p.name AS patient, p.phone, p.age, p.gender, p.lang, d.name AS doctor
-     FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id WHERE a.id = ? AND (? IS NULL OR a.clinic_id = ?)`, id, clinicId, clinicId);
+     FROM appointments a JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+     JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id WHERE a.id = ? AND (? IS NULL OR a.clinic_id = ?)`, id, clinicId, clinicId);
   if (!a) return null;
   return { ...a, moved_from: json(a.moved_from), label: label12(a.time) };
 }
@@ -182,15 +183,15 @@ export function blockRange({ doctorId, date, start, end, reason }, actor) {
   if (!REASONS.includes(reason)) throw new AppError('bad_reason', 'Pick a reason.');
   if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start >= end) throw new AppError('bad_range', 'The end time must be after the start time.');
   const doc = doctorRow(doctorId);
-  if (!doc) throw new AppError('no_doctor', 'Doctor not found.', 404);
+  if (!doc || doc.clinic_id !== (actor?.clinic_id ?? 1)) throw new AppError('no_doctor', 'Doctor not found.', 404);
   return tx(() => {
     const r = run('INSERT INTO blocks (doctor_id, date, start, end, reason, created_by, created_at) VALUES (?,?,?,?,?,?,?)',
       doctorId, date, start, end, reason, actor?.id ?? null, nowISO());
     const blockId = Number(r.lastInsertRowid);
     const affected = all(
       `SELECT a.*, p.name AS patient, p.lang FROM appointments a JOIN patients p ON p.id = a.patient_id
-       WHERE a.doctor_id = ? AND a.date = ? AND a.time >= ? AND a.time < ? AND a.status IN (${MOVABLE.map(() => '?').join(',')})
-       ORDER BY a.time, a.token_no`, doctorId, date, start, end, ...MOVABLE);
+       WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND a.doctor_id = ? AND a.date = ? AND a.time >= ? AND a.time < ? AND a.status IN (${MOVABLE.map(() => '?').join(',')})
+       ORDER BY a.time, a.token_no`, doc.clinic_id, doctorId, date, start, end, ...MOVABLE);
     const urgentKept = affected.filter((a) => a.red_flag);
     const toMove = affected.filter((a) => !a.red_flag);
 
@@ -254,7 +255,8 @@ export function blockRange({ doctorId, date, start, end, reason }, actor) {
 }
 
 export function unblock(blockId, actor) {
-  const b = one('SELECT * FROM blocks WHERE id = ? AND removed_at IS NULL', blockId);
+  const b = one(`SELECT b.* FROM blocks b JOIN doctors d ON d.id = b.doctor_id
+    WHERE b.id = ? AND b.removed_at IS NULL AND d.clinic_id = ?`, blockId, actor?.clinic_id ?? 1);
   if (!b) throw new AppError('not_found', 'Block not found.', 404);
   run('UPDATE blocks SET removed_at = ? WHERE id = ?', nowISO(), blockId);
   audit(actor, 'block.remove', 'block', blockId, b, null);
@@ -310,7 +312,7 @@ export function reschedule(id, { date, time, doctorId }, actor, { byPatient = fa
 
 // Staff flag an existing appointment as urgent (rules or a person decided; never AI alone).
 export function markUrgent(id, flag, actor) {
-  const a = getAppointment(id);
+  const a = getAppointment(id, actor?.clinic_id ?? 1);
   if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
   if (a.red_flag) return a;
   run('UPDATE appointments SET red_flag = ?, checked_in_at = COALESCE(checked_in_at, ?) WHERE id = ?', String(flag || 'urgent').slice(0, 60), nowISO(), id);
@@ -324,9 +326,11 @@ export function markUrgent(id, flag, actor) {
 // an open visit today, it is flagged urgent at once so it rises to the top of the doctor's queue.
 // Unlike markUrgent this does NOT check them in: they may not be at the clinic yet.
 export function flagTodayUrgent(patientId, flag, actorName) {
-  const a = one(`SELECT id FROM appointments WHERE patient_id = ? AND date = ? AND status NOT IN ('done','cancelled','no_show') AND red_flag IS NULL ORDER BY time LIMIT 1`, patientId, todayISO());
+  const a = one(`SELECT a.id FROM appointments a JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+    JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id WHERE a.patient_id = ? AND a.date = ? AND status NOT IN ('done','cancelled','no_show') AND red_flag IS NULL ORDER BY time LIMIT 1`, patientId, todayISO());
   if (!a) return null;
   const appt = getAppointment(a.id);
+  if (!appt) return null;
   run('UPDATE appointments SET red_flag = ? WHERE id = ?', String(flag || 'urgent').slice(0, 60), a.id);
   audit({ name: actorName, role: 'patient' }, 'appointment.urgent', 'appointment', a.id, { red_flag: null }, { red_flag: flag, via: 'patient app' });
   emitBoth('appointments', { doctorId: appt.doctor_id, date: appt.date }, [patientId], appt.clinic_id);
@@ -335,7 +339,7 @@ export function flagTodayUrgent(patientId, flag, actorName) {
 
 // Undo a false alarm. Audited; the doctor's alert history keeps the original.
 export function clearUrgent(id, actor) {
-  const a = getAppointment(id);
+  const a = getAppointment(id, actor?.clinic_id ?? 1);
   if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
   if (!a.red_flag) return a;
   run('UPDATE appointments SET red_flag = NULL WHERE id = ?', id);
@@ -366,7 +370,7 @@ export function confirmMove(id, patientId) {
 export function setStatus(id, status, actor) {
   const ALLOWED = [...FLOW, 'no_show'];
   if (!ALLOWED.includes(status)) throw new AppError('bad_status', 'Unknown status.');
-  const a = getAppointment(id);
+  const a = getAppointment(id, actor?.clinic_id ?? 1);
   if (!a) throw new AppError('not_found', 'Appointment not found.', 404);
   const sets = ['status = ?'];
   const vals = [status];
@@ -423,12 +427,13 @@ export function queue(doctorId, date = todayISO()) {
   const doc = doctorRow(doctorId);
   const rows = all(
     `SELECT a.*, p.name AS patient, p.age, p.gender, p.lang, p.phone, i.complaint, i.duration,
-       (SELECT COUNT(*) FROM appointments x WHERE x.patient_id = a.patient_id AND x.status = 'done' AND x.date < a.date) AS past_visits,
+       (SELECT COUNT(*) FROM appointments x WHERE x.patient_id = a.patient_id AND x.clinic_id = a.clinic_id AND x.status = 'done' AND x.date < a.date) AS past_visits,
        (SELECT COUNT(*) FROM uploads u WHERE u.patient_id = a.patient_id AND u.opened_at IS NULL) AS new_uploads,
        (SELECT r.id FROM prescriptions r WHERE r.appointment_id = a.id AND r.status = 'approved' LIMIT 1) AS rx_id,
        (SELECT COUNT(*) FROM vitals v WHERE v.appointment_id = a.id) AS has_vitals
-     FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN intakes i ON i.appointment_id = a.id
-     WHERE a.doctor_id = ? AND a.date = ? ORDER BY a.time`, doctorId, date);
+     FROM appointments a JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+     LEFT JOIN intakes i ON i.appointment_id = a.id
+     WHERE a.clinic_id = ? AND a.doctor_id = ? AND a.date = ? ORDER BY a.time`, doc.clinic_id, doctorId, date);
   const active = rows.filter((r) => IN_QUEUE.includes(r.status)).sort(ORDER);
   const rest = rows.filter((r) => !IN_QUEUE.includes(r.status)).sort((a, b) => a.time.localeCompare(b.time));
   const avg = avgConsultMinutes(doctorId, date) ?? doc.slot_minutes;
@@ -462,7 +467,9 @@ export function queue(doctorId, date = todayISO()) {
 }
 
 export function waitFor(appointmentId) {
-  const a = one('SELECT doctor_id, date FROM appointments WHERE id = ?', appointmentId);
+  const a = one(`SELECT a.doctor_id, a.date FROM appointments a
+    JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id
+    JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id WHERE a.id = ?`, appointmentId);
   if (!a) return null;
   const q = queue(a.doctor_id, a.date);
   const row = q.active.find((r) => r.id === appointmentId);
