@@ -192,3 +192,53 @@ test('9. next day: patient returns, desk checks in by token, doctor sees the his
   assert.equal(c.lastRx.id, ctx.rxId);
   assert.ok(c.followUps.some((x) => x.due === TUE && x.state === 'on_time'));
 });
+
+test('staff clinical routes keep two clinics’ records isolated', async () => {
+  const { createClinic, saveDoctor, saveStaff } = await import('../src/clinic.js');
+  const { registerVisit } = await import('../src/patients.js');
+  const { checkIn } = await import('../src/schedule.js');
+  const clinicB = createClinic('Second Test Clinic', { name: 'Fixture founder' });
+  const owner = { name: 'Fixture owner', role: 'owner', clinic_id: clinicB.id };
+  const docB = saveDoctor({ name: 'Second Clinic Doctor', sessions: [{ weekday: 2, start: '09:00', end: '13:00' }] }, owner, clinicB.id);
+  const staffId = saveStaff({ name: 'Second Clinic Owner', role: 'owner', doctor_id: docB.id, pin: '5835' }, owner, clinicB.id);
+  run('UPDATE staff SET must_change_pin = 0 WHERE id = ?', staffId);
+  const actor = { ...owner, id: staffId, doctor_id: docB.id };
+  const visitB = registerVisit({ phone: '9988776655', name: 'Second Clinic Patient', doctorId: docB.id, date: TUE, time: '10:00' }, actor);
+  checkIn(visitB.appointment.id, actor);
+  const idB = visitB.appointment.id;
+  const idA = ctx.visit2.id;
+  const patientA = one('SELECT patient_id FROM appointments WHERE id = ?', idA).patient_id;
+  const uploadId = Number(run("INSERT INTO uploads (patient_id, kind, title, source, created_at) VALUES (?, 'report', 'Synthetic report', 'patient', ?)", patientA, new Date().toISOString()).lastInsertRowid);
+  run('INSERT INTO staff_sessions (token, staff_id, created_at) VALUES (?, ?, ?)', 'circle-clinic-b', staffId, Date.now());
+  const staffB = (path, body, method = body ? 'POST' : 'GET') => fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', cookie: 'bd_staff=circle-clinic-b' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  ok(await doctor(`/api/consult/${idA}`), 'owner can read their own consultation');
+  assert.equal((await staffB(`/api/consult/${idB}`)).status, 200);
+  assert.equal((await doctor(`/api/consult/${idB}`)).status, 404);
+  for (const [path, body, method] of [
+    [`/api/appointments/${idA}`],
+    [`/api/consult/${idA}`],
+    [`/api/consult/${idA}/notes`, { text: 'Unexpected note' }],
+    [`/api/consult/${idA}/recording`, { patientConsent: true }],
+    [`/api/consult/${idA}/rx/draft`, {}],
+    [`/api/appointments/${idA}/vitals`, { weight: 60 }],
+    [`/api/rx/${ctx.rxId}/issues`],
+    [`/api/rx/${ctx.rxId}`, { items: [] }, 'PUT'],
+    [`/api/rx/${ctx.rxId}/approve`, {}],
+    [`/api/rx/${ctx.rxId}/play`, {}],
+    [`/api/uploads/${uploadId}/open`, {}],
+  ]) {
+    assert.equal((await staffB(path, body, method)).status, 404, path);
+  }
+  const listB = await (await staffB('/api/vitals/next')).json();
+  assert.deepEqual([...listB.pending, ...listB.done].map((row) => row.id), [idB]);
+  const listA = ok(await desk('/api/vitals/next'), 'Clinic A vitals worklist');
+  assert.ok([...listA.pending, ...listA.done].every((row) => row.id !== idB));
+  assert.equal(one("SELECT 1 FROM notes WHERE text = 'Unexpected note'"), undefined);
+  assert.equal(one('SELECT opened_at FROM uploads WHERE id = ?', uploadId).opened_at, null);
+  ok(await doctor(`/api/uploads/${uploadId}/open`, {}), 'owner can mark their own upload opened');
+});

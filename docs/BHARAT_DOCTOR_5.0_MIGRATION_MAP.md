@@ -113,3 +113,18 @@ itself doesn't yet disambiguate by clinic); the database is still SQLite.
 - Staff sign-in matches the routed clinic, staff credentials expire server-side after 12 hours, and owner/desk/doctor permissions check the doctor's/patient's own clinic. Appointment detail, prescription issue checks, calendar/slots, kiosk doctor options, manual and patient/voice booking doctor selection, and printed token/clinic QR access have additional clinic boundaries. A multi-clinic server refuses the globally destructive demo reset.
 - Tests: 136/136, including actual two-clinic HTTP adversarial cases and a legacy SQLite file migration/restart with linked records. No provider keys or real patient records used.
 - **Still a release blocker:** finish the endpoint-by-endpoint tenant audit (consult, Rx, notes/vitals, reports, media, patient updates/notices, QR verification, SSE, voice actions, analytics, call lists, audit/export, leads), fix old physical clinic-table CHECK constraints and cross-clinic legacy inconsistencies, implement managed durable Postgres and tested backups, stronger authentication/real OTP and caregiver authorization. Validate provider cost, device/PWA and voice safety with fictional data before staging. Do not enable real clinic onboarding or deploy this branch to the existing demo solely because these tests pass. UI simplification and unified voice orchestrator remain pending.
+
+## 9. Staff clinical access checks
+
+Staff appointment detail and consultation routes now use the authenticated staff member’s clinic
+when opening a visit. Recording sessions and staff prescription actions check clinic ownership
+through the appointment. The vitals worklist is filtered by clinic, and the vitals write service
+checks that the patient and visit belong together in that clinic. Staff access to uploaded files,
+upload-open tracking, and prescription media now inherits the clinic check in patient authorization.
+
+The HTTP regression uses two synthetic clinics. It checks same-clinic access, cross-clinic
+rejections for the tested clinical routes, and clinic-specific vitals worklists. The full suite
+passed 137 tests after consolidation. This slice requires no database migration and can be rolled back by reverting
+the code change.
+
+Remaining patient and staff access paths, exports, QR, SSE, and durable persistence remain open. The production demo was outside the test environment.

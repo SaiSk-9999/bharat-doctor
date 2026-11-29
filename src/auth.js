@@ -121,9 +121,12 @@ export function canActForDoctor(staff, doctorId) {
 
 // Doctors see only patients who have (had) an appointment with them.
 export function canSeePatient(staff, patientId) {
-  if (!one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, staff.clinic_id ?? 1)) return false;
-  if (staff.role !== 'doctor') return true;
-  return !!one('SELECT 1 FROM appointments WHERE patient_id = ? AND doctor_id = ? LIMIT 1', patientId, staff.doctor_id);
+  const clinicId = staff.clinic_id ?? 1;
+  if (staff.role !== 'doctor') {
+    return !!one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, clinicId);
+  }
+  return !!one(`SELECT 1 FROM appointments a JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+    WHERE a.patient_id = ? AND a.doctor_id = ? AND a.clinic_id = ? LIMIT 1`, patientId, staff.doctor_id, clinicId);
 }
 
 // ---------- kiosk ----------

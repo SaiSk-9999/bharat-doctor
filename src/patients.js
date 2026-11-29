@@ -77,6 +77,10 @@ export function addVitals(patientId, appointmentId, v, source, actor) {
   };
   if (Object.values(vals).every((x) => x == null)) return null;
   if ((vals.bp_sys == null) !== (vals.bp_dia == null)) throw new AppError('bp_incomplete', 'Enter both blood pressure numbers (top and bottom), or leave both empty.');
+  const clinicId = actor?.clinic_id ?? 1;
+  const patient = one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, clinicId);
+  const visit = appointmentId == null || one('SELECT 1 FROM appointments WHERE id = ? AND patient_id = ? AND clinic_id = ?', appointmentId, patientId, clinicId);
+  if (!patient || !visit) throw new AppError('not_found', 'Visit or patient not found.', 404);
   const r = run('INSERT INTO vitals (patient_id, appointment_id, bp_sys, bp_dia, sugar, weight, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
     patientId, appointmentId, vals.bp_sys, vals.bp_dia, vals.sugar, vals.weight, source, actor?.name || source, nowISO());
   audit(actor, 'vitals.add', 'vitals', Number(r.lastInsertRowid), null, vals);
@@ -101,10 +105,10 @@ export function registerVisit(input, actor) {
       const byDoctor = Number(input.doctorId) > 0 ? Number(input.doctorId) : null;
       const open = pidExisting && (input.date
         ? one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-            WHERE a.patient_id = ? AND a.date = ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')`, pidExisting, input.date, byDoctor, byDoctor)
+            WHERE a.patient_id = ? AND a.clinic_id = ? AND a.date = ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')`, pidExisting, clinicId, input.date, byDoctor, byDoctor)
         : one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-            WHERE a.patient_id = ? AND a.date >= ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')
-            ORDER BY a.date, a.time`, pidExisting, today, byDoctor, byDoctor));
+            WHERE a.patient_id = ? AND a.clinic_id = ? AND a.date >= ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')
+            ORDER BY a.date, a.time`, pidExisting, clinicId, today, byDoctor, byDoctor));
       if (open) {
         const when = open.date === today ? 'today' : new Date(`${open.date}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
         throw new AppError('duplicate', `${input.name} already has token ${open.token_no} with ${open.doctor} at ${label12(open.time)} ${when === 'today' ? 'today' : `on ${when}`}. Open that appointment, or book again deliberately.`, 409, { existing: open });

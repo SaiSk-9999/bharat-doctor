@@ -169,10 +169,10 @@ function checkBookable(doctorId, date, time) {
   if (s.state === 'past') throw new AppError('slot_past', 'This time has already passed.', 409);
 }
 
-export function getAppointment(id) {
+export function getAppointment(id, clinicId = null) {
   const a = one(
     `SELECT a.*, p.name AS patient, p.phone, p.age, p.gender, p.lang, d.name AS doctor
-     FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id WHERE a.id = ?`, id);
+     FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id WHERE a.id = ? AND (? IS NULL OR a.clinic_id = ?)`, id, clinicId, clinicId);
   if (!a) return null;
   return { ...a, moved_from: json(a.moved_from), label: label12(a.time) };
 }
