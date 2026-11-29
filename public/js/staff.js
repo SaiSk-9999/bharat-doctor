@@ -1,13 +1,16 @@
 // Staff workspace shell: sign-in, role navigation, live updates, alerts.
-import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy } from './core.js';
+import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
+import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy, overlay } from './core.js';
 
 export const app = { me: null, clinic: null, voice: {}, doctors: [], today: todayIST(), online: true, alerts: [], calls: 0, view: null, ctx: {} };
 const root = $('#root');
 
 const VIEWS = {
   opd: { label: 'OPD Command Center', icon: 'home', load: () => import('./opd.js') },
-  vitals: { label: 'Vitals Mode', icon: 'heart', load: () => import('./vitals.js') },
+  vitals: { label: 'Vitals', icon: 'heart', load: () => import('./vitals.js') },
   today: { label: 'Today', icon: 'gauge', load: () => import('./owner.js') },
+  patients: { label: 'Patients', icon: 'user', load: () => import('./patients.js') },
+  billing: { label: 'Billing', icon: 'file', load: () => import('./billing-workspace.js') },
   calendar: { label: 'Calendar', icon: 'calendar', load: () => import('./calendar.js') },
   queue: { label: 'Queue', icon: 'queue', load: () => import('./queue.js') },
   consult: { label: 'Consultations', icon: 'stethoscope', load: () => import('./consult.js') },
@@ -17,9 +20,27 @@ const VIEWS = {
   setup: { label: 'Clinic setup', icon: 'settings', load: () => import('./setup.js') },
 };
 const NAV = {
-  owner: ['today', 'opd', 'calendar', 'vitals', 'consult', 'queue', 'calls', 'export', 'audit', 'setup'],
-  desk: ['opd', 'calendar', 'vitals', 'queue', 'calls', 'export'],
+  owner: ['today', 'patients', 'billing', 'opd', 'calendar', 'vitals', 'consult', 'queue', 'calls', 'export', 'audit', 'setup'],
+  desk: ['opd', 'patients', 'billing', 'calendar', 'vitals', 'queue', 'calls', 'export'],
   doctor: ['consult', 'calendar'],
+};
+const PRIMARY = { owner: ['today', 'patients', 'billing'], desk: ['opd', 'patients', 'billing'], doctor: ['consult', 'calendar'] };
+const GROUPS = [['Workspace', ['today','opd','patients','consult','queue','calendar','vitals','calls','billing']], ['Management', ['export','audit','setup']]];
+const roleTitle = role => ({ owner: 'Clinic owner', doctor: 'Doctor', desk: 'Front desk' })[role];
+export function refreshVoiceBadges() {
+  const paused = app.voice.status === 'credits_exhausted';
+  $$('[data-voice-status]').forEach(el => { el.textContent = paused ? 'Paused' : app.voice.stt ? 'Ready' : 'Text'; el.dataset.state = paused ? 'paused' : app.voice.stt ? 'ready' : 'fallback'; });
+  $$('[data-voice-balance]').forEach(el => { el.textContent = app.voice.metered ? (app.voice.remaining + ' voice credits remaining') : ''; el.hidden = !app.voice.metered; });
+  $$('[data-voice-action]').forEach(el => { el.innerHTML = paused ? 'View availability' : app.voice.stt ? 'Tap to speak' : 'Tap to ask'; });
+}
+export async function refreshVoiceStatus() {
+  try { app.voice = await api('/api/voice/status'); refreshVoiceBadges(); } catch { /* keep last-known state */ }
+  return app.voice;
+}
+const ASSISTANT_STARTERS = {
+  desk: 'Register a patient, check the queue or update an appointment.',
+  doctor: 'Find a patient, review their history or draft a prescription.',
+  owner: 'Review collection totals, check waiting patients or manage the day.',
 };
 const HOME = { owner: 'today', desk: 'opd', doctor: 'consult' };
 const allowed = (name) => NAV[app.me.role].includes(name) && (name !== 'consult' || app.me.doctor_id);
@@ -96,12 +117,12 @@ async function signIn() {
     <div class="signin">
       <section class="signin-brand">
         <div>
-          <div class="mark">${clinic.logo ? raw(`<img src="${esc(clinic.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`) : initials(clinic.name)}</div>
+          <div class="signin-product">${brandLockup()}</div><div class="mark">${clinic.logo ? raw(`<img src="${esc(clinic.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`) : initials(clinic.name)}</div>
           <h1>${clinic.name}</h1>
           <p class="lede">${clinic.address || ''}</p>
           <ul>
-            <li>${ic('mic')}<span>Patients tell their story once, with Sahayak, the waiting-room voice check-in.</span></li>
-            <li>${ic('stethoscope')}<span>Doctors see what changed in 10 seconds.</span></li>
+            <li>${ic('mic')}<span>Patients tell their story once, in their own language.</span></li>
+            <li>${ic('stethoscope')}<span>Doctors see the patient’s history before the consultation.</span></li>
             <li>${ic('volume')}<span>Elders hear their prescription in their own language.</span></li>
           </ul>
         </div>
@@ -114,7 +135,7 @@ async function signIn() {
             <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${roleColor(s.role)}">${initials(s.name)}</span>
             <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
           ${data.demo ? html`<details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
-          <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open Sahayak</a> · Patient? <a href="/app">Open the patient app</a></p>`
+          <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open check-in</a> · Patient? <a href="/app">Open the patient app</a></p>`
         : html`
           <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
           <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px;background:${roleColor(who.role)}">${initials(who.name)}</span>
@@ -180,30 +201,50 @@ async function signIn() {
 // ---------- Shell ----------
 function shell() {
   const nav = NAV[app.me.role].filter(allowed);
+  const desktopLink = name => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${app.me.role === 'desk' && name === 'opd' ? 'Today’s OPD' : VIEWS[name].label}</span>${name === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`;
+  const groups = () => GROUPS.map(([label, names]) => {
+    const items = names.filter(name => nav.includes(name));
+    return items.length ? html`<div class="rail-section"><div class="rail-label">${label}</div>${items.map(desktopLink)}</div>` : '';
+  });
+  const canOpenKiosk = app.me.role !== 'doctor';
+  const kioskLink = () => canOpenKiosk ? html`<a class="nav-a" href="/clinic/${app.clinic.slug}/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Waiting-room check-in</span></a>` : '';
+  const assistantLink = () => html`<button type="button" class="rail-assistant" data-act="assistant" aria-haspopup="dialog"><span class="rail-agent-icon">${brandMark()}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span><span class="voice-status" data-voice-status></span></button>`;
+  const mobileLinks = PRIMARY[app.me.role].filter(allowed).slice(0,2).map(desktopLink);
   mount(root, html`
-    <div class="shell">
+    <div class="shell" data-role="${app.me.role}">
       <nav class="rail" aria-label="Main">
+        <a class="rail-product" href="/" aria-label="Bharat Doctor home">${brandLockup()}</a>
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
-          <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
+          <div class="grow"><b>${app.clinic.name}</b><span>${roleTitle(app.me.role)} workspace</span></div></div>
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
-        ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
+        ${assistantLink()}
+        <div class="rail-scroll">${groups()}${kioskLink()}</div>
+        ${app.me.role === 'owner' ? html`<div class="rail-balance" data-voice-balance hidden></div>` : ''}
         <div class="sep"></div>
-        ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open Sahayak</span></a>` : ''}
         <div class="me"><span class="avatar sm" style="background:${roleColor(app.me.role)}">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
       </nav>
       <div class="main">
         <header class="topbar">
-          <div class="grow" style="min-width:0"><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
+          <button type="button" class="btn ghost icon mobile-menu" data-act="menu" aria-label="Open all clinic tools">${ic('queue')}</button>
+          <div class="grow" style="min-width:0"><div class="workspace-kicker">${roleTitle(app.me.role)} workspace</div><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
           <div id="cmd" class="cmd-host"></div>
-          <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live</span></span>
+          <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live clinic</span></span>
           ${app.me.role !== 'doctor' ? html`<button class="btn primary sm hide-desktop" data-act="register" id="reg-top">${ic('userPlus', 's')}<span class="hide-sm">Register</span></button>` : ''}
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
         </header>
         <div class="alerts" id="alerts" aria-live="assertive"></div>
+        <section class="assistant-home" id="assistant-home" aria-label="Bharat Doctor assistant" hidden>
+          <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
+            <span class="assistant-card-icon">${brandMark()}${voiceWave()}</span>
+            <span class="assistant-card-copy"><small>VOICE WORKSPACE</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
+            <span class="assistant-card-action" data-voice-action></span>
+          </button>
+
+        </section>
         <main class="content" id="view" tabindex="-1"></main>
       </div>
-      <nav class="mobile-nav" aria-label="Main">${nav.slice(0, 5).map((n) => html`<a href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label.split(' ')[0]}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}</nav>
+      <nav class="mobile-nav" aria-label="Main">${mobileLinks}<button class="nav-a mobile-agent" data-act="assistant" aria-haspopup="dialog">${ic('mic')}<span>Bharat Doctor</span></button><button class="nav-a nav-more" data-act="menu">${ic('queue')}<span>All tools</span></button></nav>
     </div>`);
   const mq = matchMedia('(min-width: 1025px)');
   const fixTop = () => { $('#reg-top')?.classList.toggle('hidden', mq.matches); $('#logout-top')?.classList.toggle('hidden', mq.matches); };
@@ -211,6 +252,16 @@ function shell() {
   fixTop();
 
   delegate(root, {
+    menu: () => {
+      const dlg = overlay('modal', html`<div class="drawer-h"><h2 class="grow">Clinic workspace</h2><button class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
+        <nav class="modal-b stack mobile-tool-list" aria-label="All clinic tools">
+          <button class="rail-assistant" data-assistant-menu><span class="rail-agent-icon">${brandMark()}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span></button>
+          ${groups()}${kioskLink()}
+        </nav>`, { label: 'All clinic tools' });
+      dlg.el.querySelector('[data-assistant-menu]').addEventListener('click', () => { dlg.close(); import('./command.js').then(m => m.openCommand(true)); });
+      dlg.el.querySelectorAll('a').forEach(a => a.setAttribute('data-close',''));
+    },
+    assistant: () => import('./command.js').then((m) => m.openCommand(true)),
     register: () => openRegister(),
     logout: async () => {
       await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
@@ -226,6 +277,7 @@ function shell() {
 
   window.addEventListener('hashchange', route);
   import('./command.js').then((m) => m.mountCommandBar($('#cmd')));
+  refreshVoiceBadges();
   route();
   loadAlerts();
   loadCalls();
@@ -253,7 +305,10 @@ async function route() {
     current?.destroy?.();
     el.innerHTML = '<div class="skel" style="height:120px"></div>';
   }
+  const assistantHome = $('#assistant-home');
+  if (assistantHome) assistantHome.hidden = target !== HOME[app.me.role] || rest.length > 0;
   app.view = target;
+  el.dataset.view = target;
   app.ctx = {};
   const mod = (await VIEWS[target].load()).default;
   current = mod;
@@ -272,6 +327,7 @@ export function setTitle(title, sub = '') {
 
 const refreshView = debounce((evt) => current?.onChange?.(evt), 200);
 async function onLive(evt) {
+  if (evt.type === 'voiceCredits' || evt.type === 'resync') refreshVoiceStatus();
   if (evt.type === 'reset') return location.reload();
   if (evt.type === 'alert' || evt.type === 'resync') loadAlerts(evt);
   if (evt.type === 'calls' || evt.type === 'resync' || evt.type === 'appointments') loadCalls();
@@ -315,8 +371,8 @@ export async function openRegister(prefill = {}) {
   const mod = await import('./register.js');
   mod.openRegister(prefill);
 }
-export async function openAppointment(id) {
+export async function openAppointment(id, options) {
   const mod = await import('./appointment.js');
-  mod.openAppointment(id);
+  mod.openAppointment(id, options);
 }
 export { toast, confirmDialog, busy, dateLabel };

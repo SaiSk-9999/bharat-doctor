@@ -1,0 +1,68 @@
+name: Experience Mode release check
+on:
+  push:
+    branches: [v5-experience-mode, v5-cinematic-landing]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verified-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Regression suite with disposable PostgreSQL
+        env:
+          BHARAT_MIGRATION_DATABASE_URL: postgresql://fixture:fixture-only@127.0.0.1:5432/fixture
+        run: |
+          mkdir -p "$RUNNER_TEMP/bd-npm"
+          tar -xzf vendor/npm-cache.tar.gz -C "$RUNNER_TEMP/bd-npm"
+          npm ci --omit=dev --offline --cache "$RUNNER_TEMP/bd-npm" --no-audit --no-fund
+          npm test
+      - name: Install isolated browser test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bd-browser" --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/bd-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exact keyless Docker startup and browser acceptance
+        env:
+          SARVAM_API_KEY: ''
+          LLM_API_KEY: ''
+          DEMO_MODE: '1'
+          EXPERIENCE_LIVE_VOICE: '0'
+        run: |
+          mkdir -p "$RUNNER_TEMP/experience-qa"
+          test ! -e .env
+          trap 'docker compose down' EXIT
+          docker compose up > "$RUNNER_TEMP/experience-qa/docker.log" 2>&1 &
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:3000/healthz >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/healthz
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/bd-browser/node_modules/playwright" BD_QA_DIR="$RUNNER_TEMP/experience-qa" node scripts/experience-browser-check.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fictional-experience-qa
+          path: ${{ runner.temp }}/experience-qa/
+          retention-days: 7
+          if-no-files-found: ignore

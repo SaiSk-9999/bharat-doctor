@@ -11,13 +11,14 @@ if (!hasCol('clinic', 'walkin_pct')) db.exec('ALTER TABLE clinic ADD COLUMN walk
 
 export const HORIZON = 14;
 export const MAX_OPEN_APP_BOOKINGS = 3;
-export const walkinPct = () => { const v = one('SELECT walkin_pct FROM clinic WHERE id = 1')?.walkin_pct; return Number.isInteger(v) ? v : 40; };
+export const walkinPct = (clinicId = 1) => { const v = one('SELECT walkin_pct FROM clinic WHERE id = ?', clinicId)?.walkin_pct; return Number.isInteger(v) ? v : 40; };
 export function setWalkinPct(pct, actor) {
   const n = Number(pct);
   if (!Number.isInteger(n) || n < 0 || n > 80) throw new S.AppError('bad_walkin', 'The walk-in share must be between 0 and 80%.');
-  const before = walkinPct();
-  run('UPDATE clinic SET walkin_pct = ? WHERE id = 1', n);
-  audit(actor, 'clinic.walkin_pct', 'clinic', 1, { walkin_pct: before }, { walkin_pct: n });
+  const clinicId = actor?.clinic_id ?? 1;
+  const before = walkinPct(clinicId);
+  run('UPDATE clinic SET walkin_pct = ? WHERE id = ?', n, clinicId);
+  audit(actor, 'clinic.walkin_pct', 'clinic', clinicId, { walkin_pct: before }, { walkin_pct: n });
   return n;
 }
 
@@ -26,7 +27,7 @@ export function onlineFreeSlots(doctorId, date) {
   const { slots } = S.daySlots(doctorId, date);
   const sessions = all('SELECT start, "end" FROM sessions WHERE doctor_id = ? AND weekday = ? ORDER BY start', doctorId, weekdayOf(date));
   const online = all("SELECT time FROM appointments WHERE doctor_id = ? AND date = ? AND source = 'app' AND status != 'cancelled'", doctorId, date);
-  const pct = walkinPct();
+  const pct = walkinPct(one('SELECT clinic_id FROM doctors WHERE id = ?', doctorId)?.clinic_id);
   const open = sessions.map((s) => {
     const inS = (t) => t >= s.start && t < s.end;
     const total = slots.filter((x) => inS(x.time)).length;
@@ -49,8 +50,9 @@ export function onlineDays(doctorId, days = HORIZON) {
 
 // Book from the patient's phone (calendar tap or confirmed voice proposal).
 export function bookFromApp(patientId, { doctorId, date, time, reason = '', via = 'calendar' }) {
-  const p = one('SELECT name, lang FROM patients WHERE id = ?', patientId);
+  const p = one('SELECT name, lang, clinic_id FROM patients WHERE id = ?', patientId);
   const dId = Number(doctorId);
+  if (!p || !one('SELECT 1 FROM doctors WHERE id = ? AND clinic_id = ? AND active = 1', dId, p.clinic_id)) throw new S.AppError('not_found', 'Doctor not found.', 404);
   const today = todayISO();
   if (all("SELECT id FROM appointments WHERE patient_id = ? AND date >= ? AND status IN ('registered','vitals','waiting') AND source = 'app'", patientId, today).length >= MAX_OPEN_APP_BOOKINGS) {
     throw new S.AppError('too_many_bookings', `You already have ${MAX_OPEN_APP_BOOKINGS} upcoming bookings. Cancel one first, or call the clinic.`, 409);
@@ -71,7 +73,7 @@ export function cancelFromApp(patientId, appointmentId) {
   const a = S.getAppointment(Number(appointmentId));
   if (!a || a.patient_id !== patientId) throw new S.AppError('not_found', 'Not found.', 404);
   if (a.checked_in_at || !['registered', 'vitals', 'waiting'].includes(a.status)) throw new S.AppError('cannot_cancel', 'This visit can’t be cancelled from the app now. Please tell the front desk.', 409);
-  return S.cancel(a.id, 'Cancelled by the patient in the app', { name: `${a.patient} (patient app)`, role: 'patient' });
+  return S.cancel(a.id, 'Cancelled by the patient in the app', { name: `${a.patient} (patient app)`, role: 'patient', clinic_id: a.clinic_id });
 }
 
 // ---------- Sahayak voice booking: understand doctor / day / part of day, then propose real free slots ----------
@@ -100,7 +102,8 @@ export function parseBookingRequest(text, patientId) {
   const s = String(text || '').toLowerCase();
   const today = todayISO();
   // Doctor: a word of an active doctor's name (not "Dr"), else the patient's last doctor, else the first active doctor.
-  const docs = S.activeDoctors();
+  const clinicId = one('SELECT clinic_id FROM patients WHERE id = ?', patientId)?.clinic_id;
+  const docs = clinicId ? S.activeDoctors(clinicId) : [];
   let doctor = docs.find((d) => d.name.toLowerCase().replace(/^dr\.?\s*/, '').split(/\s+/).filter((w) => w.length >= 3).some((w) => new RegExp(`\\b${w}\\b`).test(s)));
   let doctorFrom = doctor ? 'named' : null;
   if (!doctor) {

@@ -22,18 +22,19 @@ setInterval(() => {
 export const getSession = (id) => sessions.get(id);
 export const endSession = (id) => sessions.delete(id);
 
-const doctorsToday = () => {
+const doctorsToday = (clinicId = 1) => {
   const today = todayISO();
-  const docs = activeDoctors();
+  const docs = activeDoctors(clinicId);
   const working = docs.filter((d) => isWorkingDay(d.id, today));
   return (working.length ? working : docs).map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
 };
 
-export function startSession(mode, lang) {
-  const clinic = clinicRow();
+export function startSession(mode, lang, clinicId = 1) {
+  const clinic = clinicRow(clinicId);
   const s = {
     id: crypto.randomUUID(),
     mode, // 'kiosk' | 'desk'
+    clinicId, // carried through to the registerVisit() actor at the end of the conversation
     lang: LANGS.includes(lang) ? lang : clinic.default_lang,
     langChosen: LANGS.includes(lang),
     step: 'consent',
@@ -70,7 +71,7 @@ export function view(s, reply, extra = {}) {
     unsure: s.unsure,
     typeMode: !!s.typeMode,
     people: s.step === 'person' ? (s.people || []).map((p) => ({ id: p.id, name: p.name })) : undefined,
-    doctors: s.step === 'doctor' ? doctorsToday() : undefined,
+    doctors: s.step === 'doctor' ? doctorsToday(s.clinicId) : undefined,
     lastDoctor: s.step === 'sameDoctor' ? s.lastDoctor : undefined,
     options: s.pending?.options,
     ...extra,
@@ -106,7 +107,7 @@ export async function turn(s, input) {
     if (flag) return urgent(s, flag);
     if (wantsHuman(text)) {
       s.helped = true;
-      staffAlert('kiosk_help', 'warning', `${s.mode === 'kiosk' ? 'Waiting-room kiosk' : 'Desk voice'}: patient asked for help.`, { session: s.id });
+      staffAlert('kiosk_help', 'warning', `${s.mode === 'kiosk' ? 'Waiting-room kiosk' : 'Desk voice'}: patient asked for help.`, { session: s.id }, null, s.clinicId);
       return view(s, say(s, 'help'), { helpRequested: true });
     }
     if (asksAdvice(text)) return view(s, say(s, 'advice', {}, { repeat: true }));
@@ -117,7 +118,7 @@ export async function turn(s, input) {
   } catch (err) {
     if (err instanceof AppError) {
       // Hand the patient (and what they told us) to a person instead of leaving them stuck.
-      if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', `Waiting-room kiosk: ${err.code === 'no_slot' || err.code === 'no_doctor' ? 'no free slot' : 'could not book'} for ${s.fields.name || 'a patient'}${s.fields.complaint ? ` (${s.fields.complaint})` : ''}. Please help them at the desk.`, { session: s.id, code: err.code });
+      if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', `Waiting-room kiosk: ${err.code === 'no_slot' || err.code === 'no_doctor' ? 'no free slot' : 'could not book'} for ${s.fields.name || 'a patient'}${s.fields.complaint ? ` (${s.fields.complaint})` : ''}. Please help them at the desk.`, { session: s.id, code: err.code }, null, s.clinicId);
       return view(s, say(s, 'goToDesk'), { error: err.message, code: err.code });
     }
     throw err;
@@ -140,7 +141,7 @@ async function ask(s, step) {
     case 'medsConfirm': return view(s, say(s, 'medsConfirm', { meds: (s.fields.medicines || []).map((m) => m.name).join(', ') }));
     case 'sameDoctor': return view(s, say(s, 'sameDoctor', { doctor: s.lastDoctor.name }));
     case 'doctor': {
-      const docs = doctorsToday();
+      const docs = doctorsToday(s.clinicId);
       return view(s, say(s, 'doctor', { doctors: docs.map((d) => d.name).join(', ') }));
     }
     case 'readback': {
@@ -187,7 +188,7 @@ function nextStep(s) {
   if (!s.medsAsked && !s.medsConfirmed) return 'medicines';
   if (!s.allergiesAsked && !s.medsConfirmed) return 'allergies';
   if (!f.doctorId) {
-    const docs = doctorsToday();
+    const docs = doctorsToday(s.clinicId);
     if (docs.length === 1) f.doctorId = docs[0].id;
     else if (s.lastDoctor && !s.sameDoctorAsked && docs.some((d) => d.id === s.lastDoctor.id)) return 'sameDoctor';
     else return 'doctor';
@@ -199,14 +200,14 @@ function unclear(s) {
   s.fails[s.step] = (s.fails[s.step] || 0) + 1;
   if (s.fails[s.step] >= FAIL_TO_TYPE) {
     s.typeMode = true;
-    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step });
+    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Bharat Doctor (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step }, null, s.clinicId);
     return view(s, say(s, 'typeInstead'), { helpSuggested: true });
   }
   return view(s, say(s, 'noisy'));
 }
 
 async function handle(s, text, value) {
-  const ctx = { lang: s.lang, doctors: doctorsToday(), people: s.people, options: s.pending?.options };
+  const ctx = { lang: s.lang, doctors: doctorsToday(s.clinicId), people: s.people, options: s.pending?.options };
   const f = s.fields;
 
   switch (s.step) {
@@ -346,7 +347,7 @@ async function handle(s, text, value) {
     case 'doctor': {
       let pick = value;
       if (pick == null && text) pick = (await understand('doctor', text, ctx)).value;
-      const docs = doctorsToday();
+      const docs = doctorsToday(s.clinicId);
       if (pick === 'any') f.doctorId = 'any';
       else if (docs.some((d) => String(d.id) === String(pick))) f.doctorId = Number(pick);
       else return unclear(s);
@@ -415,7 +416,7 @@ function urgent(s, flag) {
   if (s.mode === 'kiosk') {
     try {
       if (validPhone(f.phone) && (f.name || f.patientId)) {
-        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Sahayak (voice check-in)', role: 'kiosk' }).appointment;
+        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId }).appointment;
       }
     } catch (err) {
       console.warn('[intake] urgent booking failed:', err.message);
@@ -424,7 +425,7 @@ function urgent(s, flag) {
   const who = f.name ? f.name : 'name not known yet';
   staffAlert('urgent', 'critical',
     `URGENT ${s.mode === 'kiosk' ? 'at the waiting-room kiosk' : 'at the desk'}: ${flag}. Patient: ${who}${f.phone ? `, phone ending ${f.phone.slice(-4)}` : ''}. Go to them now.`,
-    { session: s.id, appointmentId: appointment?.id || null, flag }, appointment?.doctor_id || null);
+    { session: s.id, appointmentId: appointment?.id || null, flag }, appointment?.doctor_id || null, s.clinicId);
   return view(s, say(s, 'urgent'), { redFlag: flag, appointmentId: appointment?.id || null });
 }
 
@@ -446,8 +447,8 @@ function finalize(s) {
     s.outcome = 'filled';
     return view(s, null, { form: visitInput(s) });
   }
-  const { appointment } = registerVisit(visitInput(s), { name: 'Sahayak (voice check-in)', role: 'kiosk' });
-  track('intake', { role: 'kiosk', outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
+  const { appointment } = registerVisit(visitInput(s), { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
+  track('intake', { role: 'kiosk', clinicId: s.clinicId, outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
   const handoff = createHandoff(appointment.patient_id, appointment.id);
   s.done = true;
   s.outcome = 'booked';

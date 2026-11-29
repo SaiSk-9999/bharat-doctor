@@ -65,8 +65,8 @@ export async function ask(patientId, text) {
   if (flag) {
     record(patientId, 'unwell', said, L, flag);
     const todays = flagTodayUrgent(patientId, flag, `${p.name} (patient app)`);
-    staffAlert('urgent_update', 'critical', `Patient ${p.name} reported a danger sign in the app (${flag}): “${said.slice(0, 120)}”.${todays ? ` Today's token ${todays.token_no} with ${todays.doctor} is now marked URGENT.` : ''} Please call them.`, { patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null);
-    track('ask', { role: 'patient', intent: 'update.unwell', outcome: 'urgent', ms: Date.now() - t0 });
+    staffAlert('urgent_update', 'critical', `Patient ${p.name} reported a danger sign in the app (${flag}): “${said.slice(0, 120)}”.${todays ? ` Today's token ${todays.token_no} with ${todays.doctor} is now marked URGENT.` : ''} Please call them.`, { patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null, p.clinic_id);
+    track('ask', { role: 'patient', clinicId: p.clinic_id, intent: 'update.unwell', outcome: 'urgent', ms: Date.now() - t0 });
     return { status: 'urgent', intent: 'update.unwell', text: say('urgent').replace(/front desk|फ्रंट डेस्क|ముందు డెస్క్|ಮುಂಭಾಗದ ಡೆಸ್ಕ್/, (m) => m), urgent: true };
   }
   // Questions about their own approved schedule ("which medicine tonight?") are answered from records;
@@ -137,15 +137,15 @@ export async function ask(patientId, text) {
     case 'update.unwell': record(patientId, 'unwell', said, L); out = { status: 'recorded', text: say('a_noted') }; break;
     default: out = { status: 'unknown', text: say('a_help') };
   }
-  track('ask', { role: 'patient', intent: intent || 'unknown', outcome: out.status, ms: Date.now() - t0 });
+  track('ask', { role: 'patient', clinicId: p.clinic_id, intent: intent || 'unknown', outcome: out.status, ms: Date.now() - t0 });
   return { intent, ...out };
 }
 
 // A patient-reported update: original words, source and time, for the doctor at the next visit.
 function record(patientId, kind, text, lang, flag = null) {
-  const p = one('SELECT name FROM patients WHERE id = ?', patientId);
+  const p = one('SELECT name, clinic_id FROM patients WHERE id = ?', patientId);
   run('INSERT INTO patient_updates (patient_id, kind, text, lang, red_flag, created_by, created_at) VALUES (?,?,?,?,?,?,?)', patientId, kind, text, lang, flag, `${p.name} (patient app)`, nowISO());
-  emit('updates', { patientId });
+  emit('updates', { patientId }, { staff: true, clinicId: p.clinic_id });
 }
 
 export const patientUpdates = (patientId, since = null) =>

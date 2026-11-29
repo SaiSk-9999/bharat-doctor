@@ -13,6 +13,35 @@ import * as CS from '../src/consult.js';
 import { todayISO } from '../src/time.js';
 
 seed();
+// Date-independent fixture (Bharat Doctor 5.0 Phase 0): the seed only creates "today's" demo
+// appointments for doctors who actually work that real-world weekday, so several tests below
+// (which assume an open appointment for doctor 1 or 2 today) used to fail only on days those
+// doctors don't work. Guarantee one regardless of the calendar date, without touching the
+// demo's own weekday schedules.
+function ensureOpenToday(doctorId) {
+  const T = todayISO();
+  if (one("SELECT 1 FROM appointments WHERE doctor_id = ? AND date = ? AND status IN ('registered','waiting','with_doctor')", doctorId, T)) return;
+  const patientId = one('SELECT id FROM patients ORDER BY id LIMIT 1').id;
+  const nextId = (one('SELECT MAX(id) AS m FROM appointments').m || 0) + 1000 + doctorId;
+  run(`INSERT INTO appointments (id, doctor_id, patient_id, date, time, token_no, status, source, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`, nextId, doctorId, patientId, T, '09:00', 90 + doctorId, 'registered', 'desk', new Date().toISOString());
+}
+ensureOpenToday(1);
+ensureOpenToday(2);
+// POST-008 needs token 1 itself to be ambiguous across doctors today (same root cause as
+// voice.test.js's "ambiguous tokens ask which patient" - the seed's weekday schedules).
+(function ensureAmbiguousToken1() {
+  const T = todayISO();
+  const withToken1 = all("SELECT doctor_id FROM appointments WHERE date = ? AND token_no = 1 AND status IN ('registered','waiting','with_doctor')", T);
+  if (withToken1.length >= 2) return;
+  const need = [1, 2].filter((d) => !withToken1.some((r) => r.doctor_id === d));
+  const patients = all('SELECT id FROM patients ORDER BY id LIMIT 2');
+  need.forEach((doctorId, i) => {
+    const nextId = (one('SELECT MAX(id) AS m FROM appointments').m || 0) + 1;
+    run(`INSERT INTO appointments (id, doctor_id, patient_id, date, time, token_no, status, source, created_at)
+         VALUES (?,?,?,?,?,1,?,?,?)`, nextId, doctorId, patients[i % patients.length].id, T, `07:0${i}`, 'registered', 'desk', new Date().toISOString());
+  });
+})();
 const staff = (id) => one('SELECT id, name, role, doctor_id FROM staff WHERE id = ?', id);
 const OWNER = staff(1); // Dr. Rao (owner + doctor)
 const FATIMA = staff(2);

@@ -103,8 +103,10 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 .date-strip button b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .date-strip button[aria-selected='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
 .date-strip button:disabled { opacity: .45; }
-.ask-fab { position: fixed; z-index: 31; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; background: var(--primary); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 12px 28px rgba(23, 99, 220, .35); }
-.ask-fab .i { width: 24px; height: 24px; }
+.patient-assistant { align-self: start; }
+.patient-notices { position: relative; min-width: 44px; min-height: 44px; }
+.patient-notices .dot { position: absolute; inset: 0 0 auto auto; background: var(--critical); color: white; border-radius: 999px; font-size: 11px; padding: 0 4px; }
+.patient-notices[aria-current='page'] { background: var(--primary-soft); color: var(--primary-ink); }
 body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 
 /* Talking prescription: large target for elders, honest state line, progress + time, replay and speed. */

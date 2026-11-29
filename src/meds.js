@@ -104,7 +104,7 @@ export function adherence(patientId, sinceDays = 30) {
     taken += one('SELECT COUNT(*) AS n FROM dose_logs WHERE rx_id = ? AND item = ? AND date >= ? AND date <= ?', it.rxId, it.idx, from, today).n;
   }
   // No app use and nothing marked: we have no data, which is not the same as 0%.
-  const usesApp = one('SELECT ph.first_login_at FROM phones ph JOIN patients p ON p.phone = ph.phone WHERE p.id = ?', patientId)?.first_login_at;
+  const usesApp = one('SELECT ph.first_login_at FROM phones ph JOIN patients p ON p.phone = ph.phone AND p.clinic_id = ph.clinic_id WHERE p.id = ?', patientId)?.first_login_at;
   if (!usesApp && !taken) return null;
   return scheduled ? { percent: Math.round((Math.min(taken, scheduled) / scheduled) * 100), taken, scheduled } : null;
 }

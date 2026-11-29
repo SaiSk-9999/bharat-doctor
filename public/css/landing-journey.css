@@ -1,0 +1,36 @@
+/* Original before/after preview and deliberate, unobtrusive guided-demo invitation. */
+.landing .transformation{display:grid;grid-template-columns:.85fr 1.15fr;gap:35px;align-items:center;padding:76px 0}
+.transform-copy .h{font-size:clamp(32px,4vw,46px);letter-spacing:-.035em;line-height:1.09}
+.transform-copy .lead{font-size:16px;margin:12px 0 20px}
+.transform-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0 22px}
+.transform-tabs button{border:1px solid #cfdbed;border-radius:100px;padding:10px 14px;background:#fff;color:#37577d;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.transform-tabs button[aria-pressed=true]{background:#135bd8;color:#fff;border-color:#135bd8}
+.transform-scenes{display:grid;grid-template-columns:minmax(0,1fr) 25px minmax(0,1fr);align-items:stretch;gap:9px}
+.transform-before,.transform-after{display:flex;flex-direction:column;min-height:320px;border-radius:22px;padding:22px;border:1px solid #dce4f1}
+.transform-before{background:#edf1f6;color:#52647d}
+.transform-after{background:linear-gradient(155deg,#e7f0ff,#fff);color:#132d53;border-color:#bdd6fa;box-shadow:0 10px 28px #173c7410}
+.scene-label{font-size:10px;font-weight:800;letter-spacing:.1em}
+.scene-icon{font-size:37px;margin:24px 0 15px;height:44px;display:flex;align-items:center}
+.transform-scenes h3{font-size:22px;line-height:1.14;letter-spacing:-.025em;margin:0 0 10px}
+.transform-scenes p{font-size:14px;line-height:1.45;opacity:.85;margin:0 0 18px}
+.scene-lines{margin-top:auto;display:grid;gap:7px}
+.scene-lines i{background:#d2dce7;border-radius:4px;height:6px;width:95%}
+.scene-lines i:nth-child(2){width:75%}.scene-lines i:nth-child(3){width:48%}
+.transform-bridge{display:grid;place-items:center;color:#135bd8}
+.transform-bridge span{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:white;border:1px solid #c7d9f3;font-size:20px;position:relative;z-index:1}
+.scene-status{margin-top:auto;display:flex;color:#0d6c52;font-size:12px;gap:8px;align-items:center;background:#e3f4ec;border-radius:10px;padding:11px 9px}
+.scene-status span{font-size:16px}
+.journey-invite{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:80;display:grid;gap:10px;justify-items:end}
+.invite-orb{border:1px solid #d5e5ff;border-radius:100px;background:linear-gradient(140deg,#12366b,#145cce);box-shadow:0 10px 35px #16376855;color:white;padding:9px 15px 9px 9px;display:flex;align-items:center;gap:10px;text-align:left;font:inherit;cursor:pointer;transition:transform .2s}
+.invite-orb:hover{transform:translateY(-3px)}
+.invite-orb img{width:44px;height:44px;padding:8px;object-fit:contain;background:white;border-radius:50%;box-shadow:0 0 0 4px #ffffff20}
+.invite-orb span{font-size:12px;font-weight:750;line-height:1.2}
+.invite-card{position:relative;width:min(330px,calc(100vw - 32px));padding:23px;border:1px solid #c8daf3;border-radius:21px;background:white;box-shadow:0 15px 60px #10264c38}
+.invite-card small{font-weight:800;color:#135bd8;font-size:10px;letter-spacing:.1em}
+.invite-card h3{font-size:22px;line-height:1.18;letter-spacing:-.02em;margin:9px 0}
+.invite-card p{font-size:14px;color:#51647a;margin:0 0 15px}
+.invite-close{position:absolute;right:12px;top:8px;background:none;border:0;font-size:24px;cursor:pointer;color:#51647a}
+.invite-secondary{display:block;text-align:center;width:100%;margin:7px 0 0;padding:8px 0;background:none;border:0;cursor:pointer;color:#3e587a;text-decoration:none;font-size:13px;font-weight:650}
+@media(max-width:850px){.landing .transformation{grid-template-columns:1fr;padding:45px 0;gap:20px}}
+@media(max-width:480px){.transform-scenes{grid-template-columns:1fr;gap:9px}.transform-before,.transform-after{min-height:185px;padding:17px}.transform-scenes h3{font-size:19px}.scene-icon{margin:12px 0 6px;height:38px}.transform-bridge span{transform:rotate(90deg)}.invite-orb{padding:8px}.invite-orb img{width:40px;height:40px}.invite-orb span{display:none}.landing footer{padding-bottom:90px}}
+@media(prefers-reduced-motion:reduce){.invite-orb{transition:none}}

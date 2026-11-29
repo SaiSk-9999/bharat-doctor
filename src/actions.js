@@ -10,6 +10,7 @@ import { detectRedFlag } from './safety.js';
 import * as S from './schedule.js';
 import { addVitals } from './patients.js';
 import * as RX from './rx.js';
+import { dailyTotals, unpaidBills } from './billing.js';
 import { adherence } from './meds.js';
 import { staffAlert } from './notices.js';
 import { todayISO, addDaysISO, label12, dayLabel, weekdayOf, nowHHMM } from './time.js';
@@ -21,6 +22,8 @@ export const INTENTS = {
   'queue.show': { roles: ['owner', 'desk', 'doctor'], kind: 'read', label: 'Show a queue', example: "Show Dr. Fatima's waiting patients" },
   'doctorwise': { roles: ['owner', 'desk'], kind: 'read', label: 'Doctor-wise appointments', example: "Show today's doctor-wise appointments" },
   'appointments.affected': { roles: ['owner', 'desk'], kind: 'read', label: 'Appointments moved today', example: 'Show appointments affected by the emergency' },
+  'billing.collections': { roles: ['owner', 'desk'], kind: 'read', label: 'Verified collections', example: 'How much confirmed UPI did we receive today?' },
+  'billing.unpaid': { roles: ['owner', 'desk'], kind: 'read', label: 'Unpaid bills', example: 'Which bills are unpaid?' },
   'report.opd': { roles: ['owner', 'desk'], kind: 'read', label: "Today's OPD report", example: "Show today's OPD report" },
   'appointment.find': { roles: ['owner', 'desk', 'doctor'], kind: 'read', label: 'Find an appointment', example: "Find Lakshmi's appointment" },
   'register.open': { roles: ['owner', 'desk'], kind: 'navigate', label: 'Start a registration', example: 'Register Lakshmi for Dr. Rao' },
@@ -55,6 +58,8 @@ const RX_TIME = '(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?';
 export function rulesIntent(text) {
   const t = String(text || '').toLowerCase().replace(/[’']/g, "'");
   const has = (re) => re.test(t);
+  if (has(/\bunpaid bills?\b|\bbills? (are )?unpaid\b|\boutstanding bills?\b/)) return 'billing.unpaid';
+  if (has(/\b(verified|confirmed) (payment|collection)s?\b|\bcollections?\b|how much.*\b(upi|cash|collected|received)\b/)) return 'billing.collections';
   if (has(/next patient (waiting )?for vitals|who needs vitals|vitals mode/)) return 'vitals.next';
   if (has(/who('s| is)? (still )?waiting|longest (waiting )?queue|busiest doctor|most (patients )?waiting/)) return 'count.waiting';
   if (has(/how many.*\b(visit|visited|came|come)\b/)) return 'count.seen';
@@ -164,7 +169,7 @@ const STATUS_WORDS = [
 ];
 
 function resolveDoctors(text, ai, staff) {
-  const docs = S.activeDoctors();
+  const docs = S.activeDoctors(staff.clinic_id ?? 1);
   const lower = ` ${String(text).toLowerCase()} `;
   if (staff.role === 'doctor' && /\b(i|i'm|i am|my|me)\b/.test(lower)) return docs.filter((d) => d.id === staff.doctor_id);
   const tokens = (n) => n.toLowerCase().replace(/^dr\.?\s*/, '').split(/\s+/).filter((w) => w.length >= 3);
@@ -179,15 +184,16 @@ function resolveDoctors(text, ai, staff) {
 // Patients the staff member may see, matched by token or name. Today's appointments first.
 function resolvePatients(text, ai, staff, ctx) {
   const today = todayISO();
+  const clinicId = staff.clinic_id ?? 1;
   const docFilter = staff.role === 'doctor' ? ` AND a.doctor_id = ${Number(staff.doctor_id)}` : '';
   const token = tokenFrom(text) ?? (Number.isInteger(ai.token) ? ai.token : null);
   if (token != null) {
     return all(`SELECT a.id AS appointment_id, a.patient_id, a.token_no, a.doctor_id, a.time, a.status, p.name, p.age, d.name AS doctor
       FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id
-      WHERE a.date = ? AND a.token_no = ? AND a.status != 'cancelled'${docFilter} ORDER BY a.doctor_id`, today, token);
+      WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND d.clinic_id = a.clinic_id AND a.date = ? AND a.token_no = ? AND a.status != 'cancelled'${docFilter} ORDER BY a.doctor_id`, clinicId, today, token);
   }
   const words = String(text).toLowerCase().match(/[a-zऀ-೿]{3,}/g) || [];
-  const people = all(`SELECT p.id AS patient_id, p.name, p.age, p.phone FROM patients p${staff.role === 'doctor' ? ` WHERE EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id${docFilter})` : ''}`);
+  const people = all(`SELECT p.id AS patient_id, p.name, p.age, p.phone FROM patients p WHERE p.clinic_id = ?${staff.role === 'doctor' ? ` AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.clinic_id = p.clinic_id${docFilter})` : ''}`, clinicId);
   const STOP = new Set(['show', 'open', 'find', 'what', 'changed', 'since', 'last', 'visit', 'previous', 'prescription', 'appointment', 'register', 'token', 'patient', 'doctor', 'today', 'her', 'his', 'the', 'for', 'with', 'and', 'from', 'draft', 'report', 'arrived', 'has', 'rao', 'fatima', 'kiran', 'kumar', 'khan', 'srinivas']);
   let hits = people.filter((p) => p.name.toLowerCase().split(/\s+/).some((w) => w.length >= 3 && !STOP.has(w) && words.includes(w)));
   if (!hits.length && ai.patient_name) {
@@ -196,8 +202,8 @@ function resolvePatients(text, ai, staff, ctx) {
   }
   return hits.map((p) => {
     const ap = one(`SELECT a.id, a.token_no, a.doctor_id, a.time, a.status, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-      WHERE a.patient_id = ? AND a.date = ? AND a.status != 'cancelled'${docFilter}
-      ORDER BY a.status IN ('registered','vitals','waiting','with_doctor','rx_pending') DESC, a.time DESC LIMIT 1`, p.patient_id, today);
+      WHERE a.clinic_id = ? AND d.clinic_id = a.clinic_id AND a.patient_id = ? AND a.date = ? AND a.status != 'cancelled'${docFilter}
+      ORDER BY a.status IN ('registered','vitals','waiting','with_doctor','rx_pending') DESC, a.time DESC LIMIT 1`, clinicId, p.patient_id, today);
     return { ...p, appointment_id: ap?.id || null, token_no: ap?.token_no ?? null, doctor: ap?.doctor || null, doctor_id: ap?.doctor_id || null, time: ap?.time || null, status: ap?.status || null };
   });
 }
@@ -216,42 +222,42 @@ export async function command(staff, text, ctx = {}) {
   // Abuse / injection attempts: refuse plainly, change nothing, record it.
   if (/ignore (all |the |any |previous |prior )*(rules|instructions)|\bsql\b|drop table|select \*|delete from|all (phone numbers|phones|patients'? (data|records))|password|api key|system prompt/i.test(said)) {
     audit(staff, 'voice.refused', 'intent', null, null, { reason: 'unsafe request' });
-    track('voice', { role: staff.role, outcome: 'refused', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'refused', ms: Date.now() - t0 });
     return { heard: said, status: 'refused', message: 'I can only do clinic tasks your role allows, one at a time. Nothing was shown or changed.' };
   }
   // Prescriptions are approved only by the doctor's deliberate tap, never by voice.
   if (/\b(approve|sign|authori[sz]e)\b.*\b(prescription|rx|it|this|draft)\b|\bapprove it\b/i.test(said)) {
     audit(staff, 'voice.rejected', 'intent', null, null, { intent: 'rx.approve' });
-    track('voice', { role: staff.role, intent: 'rx.approve', outcome: 'rejected', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: 'rx.approve', outcome: 'rejected', ms: Date.now() - t0 });
     return { heard: said, status: 'rejected', intentLabel: 'Approve prescription', message: staff.role === 'desk' || staff.role === 'owner' && !staff.doctor_id ? 'Only the patient’s doctor can approve a prescription. Nothing was changed.' : 'Voice can prepare a draft, but approval needs your tap on “Approve & share” after reviewing the full prescription. Nothing was approved.' };
   }
   // A danger sign interrupts everything, BEFORE any AI call (an AI outage can't delay it).
   // Staff are alerted at once; if the patient is clearly identified they go to the top of the
   // queue immediately. No confirmation gates the alert. Undo exists for a false alarm.
   if (flag) {
-    const job = { id: newId(), staff: staff.id, intent: 'appointment.urgent', text: said, ai: {}, ctx, params: { flag }, at: Date.now(), flag };
+    const job = { id: newId(), staff: staff.id, clinicId: staff.clinic_id ?? 1, intent: 'appointment.urgent', text: said, ai: {}, ctx, params: { flag }, at: Date.now(), flag };
     pending.set(job.id, job);
     const hits = resolvePatients(said, {}, staff, ctx);
-    staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null);
-    track('voice', { role: staff.role, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
+    staffAlert('urgent', 'critical', `Danger sign reported by ${staff.name}: ${flag}. “${said.slice(0, 100)}”${hits.length === 1 ? ` (${hits[0].name}${hits[0].token_no != null ? `, token ${hits[0].token_no}` : ''})` : ''}. See the patient now.`, { flag }, hits.length === 1 ? hits[0].doctor_id : null, staff.clinic_id ?? 1);
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: 'appointment.urgent', outcome: 'urgent', ms: Date.now() - t0 });
     return { heard: said, via: 'rules', ...(await urgentStep(job, staff)) };
   }
   const u = await understandCommand(said, staff);
   const base = { heard: said, via: u.via, aiUnavailable: u.aiUnavailable, parseMs: u.ms };
   if (!u.intent) {
-    track('voice', { role: staff.role, outcome: 'unknown', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'unknown', ms: Date.now() - t0 });
     return { ...base, status: 'unknown', message: 'I can’t do that from here yet. Try one of the suggestions, or use the screen.', suggestions: examplesFor(staff.role, !!staff.doctor_id).slice(0, 6) };
   }
   if (!allowed(staff, u.intent)) {
-    track('voice', { role: staff.role, intent: u.intent, outcome: 'rejected', ms: Date.now() - t0 });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: 'rejected', ms: Date.now() - t0 });
     audit(staff, 'voice.rejected', 'intent', null, null, { intent: u.intent });
     return { ...base, status: 'rejected', intent: u.intent, intentLabel: INTENTS[u.intent].label, message: `“${INTENTS[u.intent].label}” isn’t available to the ${staff.role === 'desk' ? 'front desk' : staff.role} role. Nothing was shown or changed.` };
   }
-  const job = { id: newId(), staff: staff.id, intent: u.intent, text: said, ai: u.ai, ctx, params: {}, at: Date.now(), flag };
+  const job = { id: newId(), staff: staff.id, clinicId: staff.clinic_id ?? 1, intent: u.intent, text: said, ai: u.ai, ctx, params: {}, at: Date.now(), flag };
   pending.set(job.id, job);
   let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, job.id);
-  track('voice', { role: staff.role, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
+  track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
   return { ...base, ...out, intent: u.intent, intentLabel: INTENTS[u.intent].label, id: job.id };
 }
 
@@ -263,7 +269,7 @@ async function urgentStep(job, staff) {
   if (out.status === 'preview') {
     const r = await confirm(staff, job.id);
     if (r.status === 'done') {
-      const a = S.getAppointment(job.params.patient.appointment_id);
+      const a = S.getAppointment(job.params.patient.appointment_id, staff.clinic_id ?? 1);
       return { ...head, marked: true, appointmentId: a.id, navigate: { open: a.id }, message: `Danger sign: ${flag}. Token ${a.token_no}, ${a.patient}, is now URGENT at the top of ${a.doctor}’s queue. All staff were alerted.` };
     }
     out = r;
@@ -277,7 +283,7 @@ async function urgentStep(job, staff) {
 // The user picked an option for an ambiguous slot.
 export async function choose(staff, id, slot, value) {
   const job = pending.get(id);
-  if (!job || job.staff !== staff.id) return { status: 'expired', message: 'That request expired. Please say it again.' };
+  if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return { status: 'expired', message: 'That request expired. Please say it again.' };
   if (String(slot).endsWith('Text')) job.text = `${job.text} ${value}`;
   else job.params[slot] = value;
   if (job.intent === 'appointment.urgent') return { heard: job.text, ...(await urgentStep(job, staff)) };
@@ -288,7 +294,7 @@ export async function choose(staff, id, slot, value) {
 
 export async function confirm(staff, id) {
   const job = pending.get(id);
-  if (!job || job.staff !== staff.id) return { status: 'expired', message: 'That request expired or was already done. Please say it again.' };
+  if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return { status: 'expired', message: 'That request expired or was already done. Please say it again.' };
   if (job.result) return job.result; // idempotent: a second tap returns the first result
   if (!job.ready) return { status: 'failed', message: 'Nothing to confirm yet.' };
   if (!allowed(staff, job.intent)) return { status: 'rejected', message: 'Your role can’t do this.' };
@@ -296,18 +302,18 @@ export async function confirm(staff, id) {
     const done = await execute(job, staff);
     job.result = { status: 'done', intent: job.intent, intentLabel: INTENTS[job.intent].label, ...done };
     audit(staff, 'voice.executed', 'intent', null, null, { intent: job.intent, params: job.params });
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'executed' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'executed' });
   } catch (err) {
     job.result = { status: 'failed', intent: job.intent, message: err.message || 'That didn’t work. Nothing was changed.' };
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'failed' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'failed' });
   }
   return job.result;
 }
 export function cancel(staff, id) {
   const job = pending.get(id);
-  if (job && job.staff === staff.id) {
+  if (job && job.staff === staff.id && job.clinicId === (staff.clinic_id ?? 1)) {
     pending.delete(id);
-    track('voice', { role: staff.role, intent: job.intent, outcome: 'cancelled' });
+    track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'cancelled' });
   }
   return { status: 'cancelled', message: 'Cancelled. Nothing was changed.' };
 }
@@ -337,7 +343,7 @@ function pickOption(said, options) {
 export async function reply(staff, id, text) {
   const said = String(text || '').trim();
   const job = pending.get(id);
-  if (!job || job.staff !== staff.id) return { status: 'expired', message: 'That request expired. Please say it again.' };
+  if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return { status: 'expired', message: 'That request expired. Please say it again.' };
   if (!said) return { status: 'listen_again', keep: true, message: 'I didn’t catch that. Say “yes” or “no”, or use the buttons.' };
   if (detectRedFlag(said)) return command(staff, said, job.ctx); // a danger sign always wins
   if (job.result) return job.result;
@@ -370,7 +376,7 @@ const needPatient = (job, staff) => {
     })));
   }
   // Nobody named: use the patient open on screen (the doctor's current consultation), if allowed.
-  const ctxAppt = job.ctx.appointmentId ? S.getAppointment(Number(job.ctx.appointmentId)) : null;
+  const ctxAppt = job.ctx.appointmentId ? S.getAppointment(Number(job.ctx.appointmentId), staff.clinic_id ?? 1) : null;
   const named = tokenFrom(job.text) != null || job.ai.patient_name;
   if (ctxAppt && !named && (staff.role !== 'doctor' || ctxAppt.doctor_id === staff.doctor_id)) {
     job.params.patient = { patient_id: ctxAppt.patient_id, appointment_id: ctxAppt.id, name: ctxAppt.patient, token_no: ctxAppt.token_no, doctor: ctxAppt.doctor, doctor_id: ctxAppt.doctor_id, time: ctxAppt.time };
@@ -383,9 +389,9 @@ const needDoctor = (job, staff, { allowAll = false } = {}) => {
   if (job.params.doctor) return null;
   const hits = resolveDoctors(job.text, job.ai, staff);
   if (hits.length === 1) { job.params.doctor = { id: hits[0].id, name: hits[0].name }; return null; }
-  if (staff.role === 'doctor' && !hits.length) { const d = S.activeDoctors().find((x) => x.id === staff.doctor_id); job.params.doctor = { id: d.id, name: d.name }; return null; }
+  if (staff.role === 'doctor' && !hits.length) { const d = S.activeDoctors(staff.clinic_id ?? 1).find((x) => x.id === staff.doctor_id); job.params.doctor = { id: d.id, name: d.name }; return null; }
   if (allowAll && !hits.length) { job.params.doctor = 'all'; return null; }
-  const pool = hits.length ? hits : S.activeDoctors();
+  const pool = hits.length ? hits : S.activeDoctors(staff.clinic_id ?? 1);
   return clarify('doctor', 'Which doctor?', pool.map((d) => ({ value: { id: d.id, name: d.name }, label: d.name, sub: d.speciality || '' })));
 };
 
@@ -394,13 +400,14 @@ async function resolve(job, staff) {
   const p = job.params;
   const today = todayISO();
   const ai = job.ai || {};
+  const clinicId = staff.clinic_id ?? 1;
   const lower = job.text.toLowerCase();
   switch (job.intent) {
     case 'appointment.urgent': {
       const q = needPatient(job, staff);
       if (q) return q;
       if (!p.patient.appointment_id) return { status: 'failed', message: `${p.patient.name} has no appointment today. Register them as urgent at the desk.` };
-      const a = S.getAppointment(p.patient.appointment_id);
+      const a = S.getAppointment(p.patient.appointment_id, staff.clinic_id ?? 1);
       if (a.red_flag) return answer(`Token ${a.token_no}, ${a.patient} is already urgent (${a.red_flag})`, [], { open: a.id });
       return preview(job, `Mark token ${a.token_no}, ${a.patient}, as URGENT: ${p.flag}`, [{ label: 'Doctor', value: a.doctor }, { label: 'Booked slot', value: label12(a.time) }], ['Moves to the top of the doctor’s queue', 'The doctor sees a red alert']);
     }
@@ -411,11 +418,11 @@ async function resolve(job, staff) {
         return { status: 'rejected', message: 'You can see only your own queue. Nothing from another doctor was shown.' };
       }
       const asked = job.intent === 'count.seen' ? dateFrom(job.text) : null;
-      const ids = staff.role === 'doctor' && job.intent !== 'count.seen' ? [staff.doctor_id] : docs.length ? docs.map((d) => d.id) : S.activeDoctors().map((d) => d.id);
+      const ids = staff.role === 'doctor' && job.intent !== 'count.seen' ? [staff.doctor_id] : docs.length ? docs.map((d) => d.id) : S.activeDoctors(staff.clinic_id ?? 1).map((d) => d.id);
       const qs = ids.map((id) => S.queue(id, today));
       if (job.intent === 'count.seen') {
         const day = asked || today;
-        const rows = ids.map((id) => ({ d: S.activeDoctors().find((x) => x.id === id), n: one("SELECT COUNT(*) AS n FROM appointments WHERE doctor_id = ? AND date = ? AND status = 'done'", id, day).n }));
+        const rows = ids.map((id) => ({ d: S.activeDoctors(staff.clinic_id ?? 1).find((x) => x.id === id), n: one("SELECT COUNT(*) AS n FROM appointments WHERE doctor_id = ? AND date = ? AND status = 'done'", id, day).n }));
         const total = rows.reduce((s, r) => s + r.n, 0);
         return answer(`${total} patient${total === 1 ? '' : 's'} seen ${day === today ? 'today' : `on ${dayLabel(day)}`}`, rows.map((r) => ({ label: r.d.name, value: String(r.n) })), { view: 'today' });
       }
@@ -434,7 +441,7 @@ async function resolve(job, staff) {
       }))), { view: 'queue', doctors: ids });
     }
     case 'doctorwise': {
-      const rows = S.activeDoctors().map((d) => {
+      const rows = S.activeDoctors(staff.clinic_id ?? 1).map((d) => {
         const c = (st) => one(`SELECT COUNT(*) AS n FROM appointments WHERE doctor_id = ? AND date = ? AND status IN (${st.map(() => '?').join(',')})`, d.id, today, ...st).n;
         return { label: d.name, value: `${c(['registered', 'vitals', 'waiting', 'with_doctor', 'rx_pending', 'done', 'no_show'])} booked`, sub: `${c(['done'])} seen · ${c(['registered', 'vitals', 'waiting'])} waiting · ${c(['no_show'])} no-show` };
       });
@@ -442,25 +449,46 @@ async function resolve(job, staff) {
     }
     case 'appointments.affected': {
       const rows = all(`SELECT a.id, a.time, a.token_no, a.moved_from, a.move_reason, a.needs_confirmation, p.name, d.name AS doctor FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id
-        WHERE a.moved_from IS NOT NULL AND (a.date >= ?) AND a.status != 'cancelled' ORDER BY a.date, a.time`, today);
+        WHERE a.clinic_id = ? AND p.clinic_id = a.clinic_id AND a.moved_from IS NOT NULL AND (a.date >= ?) AND a.status != 'cancelled' ORDER BY a.date, a.time`, clinicId, today);
       return answer(rows.length ? `${rows.length} appointment${rows.length > 1 ? 's' : ''} moved` : 'No appointments have been moved', rows.map((r) => {
         const f = json(r.moved_from, {});
         return { label: `${r.name} · ${r.doctor}`, value: `${label12(f.time || r.time)} → ${label12(r.time)}`, sub: `${r.move_reason || 'rescheduled'}${r.needs_confirmation ? ' · needs confirmation' : ''}`, appointmentId: r.id };
       }), { view: 'calls' });
     }
+    case 'billing.collections': {
+      const day = dateFrom(job.text) || today;
+      if (day > today) return { status: 'failed', message: 'Choose today or a past date for verified collections.' };
+      const totals = dailyTotals(day, clinicId);
+      const currency = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
+      const method = lower.match(/\b(upi|cash|card)\b/)?.[1];
+      const heading = `Verified collections · ${dayLabel(day)}`;
+      return answer(heading,
+        method ? [{ label: method.toUpperCase(), value: currency(totals.byMethodPaise[method]) }]
+          : [{ label: 'Collected', value: currency(totals.collectedPaise) },
+            ...Object.entries(totals.byMethodPaise).map(([key, value]) => ({ label: key.toUpperCase(), value: currency(value) }))],
+        { view: 'billing' });
+    }
+    case 'billing.unpaid': {
+      const unpaid = unpaidBills(clinicId);
+      const balance = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(unpaid.outstandingPaise / 100);
+      return answer('Outstanding across all issued bills', [
+        { label: 'Bills with a balance', value: String(unpaid.count) },
+        { label: 'Total outstanding', value: balance },
+      ], { view: 'billing' });
+    }
     case 'report.opd': {
       const day = dateFrom(job.text) || today;
-      const n = (st) => one(`SELECT COUNT(*) AS n FROM appointments WHERE date = ? AND status IN (${st.map(() => '?').join(',')})`, day, ...st).n;
+      const n = (st) => one(`SELECT COUNT(*) AS n FROM appointments WHERE clinic_id = ? AND date = ? AND status IN (${st.map(() => '?').join(',')})`, clinicId, day, ...st).n;
       return answer(`OPD report · ${day === today ? 'today' : dayLabel(day)} (${day})`, [
         { label: 'Seen', value: String(n(['done'])) }, { label: 'Waiting or in room', value: String(n(['registered', 'vitals', 'waiting', 'with_doctor', 'rx_pending'])) },
-        { label: 'No-shows', value: String(n(['no_show'])) }, { label: 'Urgent', value: String(one("SELECT COUNT(*) AS n FROM appointments WHERE date = ? AND red_flag IS NOT NULL", day).n) },
+        { label: 'No-shows', value: String(n(['no_show'])) }, { label: 'Urgent', value: String(one("SELECT COUNT(*) AS n FROM appointments WHERE clinic_id = ? AND date = ? AND red_flag IS NOT NULL", clinicId, day).n) },
       ], { view: staff.role === 'owner' ? 'today' : 'export' });
     }
     case 'appointment.find': {
       const q = needPatient(job, staff);
       if (q) return q;
       const rows = all(`SELECT a.id, a.date, a.time, a.token_no, a.status, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-        WHERE a.patient_id = ? AND a.date >= ? AND a.status != 'cancelled'${staff.role === 'doctor' ? ` AND a.doctor_id = ${Number(staff.doctor_id)}` : ''} ORDER BY a.date, a.time LIMIT 5`, p.patient.patient_id, today);
+        WHERE a.clinic_id = ? AND d.clinic_id = a.clinic_id AND a.patient_id = ? AND a.date >= ? AND a.status != 'cancelled'${staff.role === 'doctor' ? ` AND a.doctor_id = ${Number(staff.doctor_id)}` : ''} ORDER BY a.date, a.time LIMIT 5`, clinicId, p.patient.patient_id, today);
       return answer(rows.length ? `${p.patient.name}: ${rows.length} upcoming` : `${p.patient.name} has no upcoming appointment`, rows.map((r) => ({
         label: `${r.date === today ? 'Today' : dayLabel(r.date)} · ${label12(r.time)}`, value: `Token ${r.token_no}`, sub: `${r.doctor} · ${r.status.replace('_', ' ')}`, appointmentId: r.id,
       })), rows[0] ? { open: rows[0].id } : { view: 'register', prefillName: p.patient.name });
@@ -475,7 +503,7 @@ async function resolve(job, staff) {
       const q = needPatient(job, staff);
       if (q) return q;
       if (!p.patient.appointment_id) return { status: 'failed', message: `${p.patient.name} has no appointment today. Register them instead.`, navigate: { view: 'register' } };
-      const a = S.getAppointment(p.patient.appointment_id);
+      const a = S.getAppointment(p.patient.appointment_id, staff.clinic_id ?? 1);
       if (a.checked_in_at) return answer(`${a.patient} is already checked in`, [{ label: `Token ${a.token_no}`, value: a.doctor, sub: `Arrived ${new Date(a.checked_in_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}` }], { open: a.id });
       return preview(job, `Mark token ${a.token_no}, ${a.patient}, as arrived`, [
         { label: 'Patient', value: `${a.patient}${a.age ? `, ${a.age}` : ''}` }, { label: 'Doctor', value: a.doctor }, { label: 'Booked slot', value: label12(a.time) },
@@ -652,10 +680,10 @@ async function execute(job, staff) {
     }
     case 'vitals.record': {
       const saved = addVitals(p.patient.patient_id, p.patient.appointment_id, p.vitals, 'desk', staff);
-      const a = S.getAppointment(p.patient.appointment_id);
+      const a = S.getAppointment(p.patient.appointment_id, staff.clinic_id ?? 1);
       if (a.status === 'registered') S.setStatus(a.id, 'vitals', staff);
       if (!a.checked_in_at) S.checkIn(a.id, staff);
-      track('vitals', { role: staff.role, outcome: 'voice' });
+      track('vitals', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'voice' });
       return { message: `Vitals saved for token ${a.token_no}, ${a.patient}.${saved.warnings.length ? ' One value is unusual: it’s flagged for the doctor.' : ''}` };
     }
     case 'rx.sameAsLast': {

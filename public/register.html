@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Register your clinic · Bharat Doctor</title>
+  <meta name="description" content="Bharat Doctor connects the waiting room, front desk, doctor and patient by voice, in Telugu, Hindi, Kannada and English. Register your clinic or try the demo.">
+  <meta name="theme-color" content="#090f1d">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/marketing.css">
+  <link rel="stylesheet" href="/css/relay.css">
+</head>
+<body class="landing landing-registration">
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Bharat Doctor home"><img src="/icons/bharat-doctor-symbol.png" alt="" width="40" height="26"><b>Bharat Doctor</b></a>
+      <nav aria-label="Sections">
+        <a class="opt" href="/#story" id="nav-demo">Experience</a>
+        <a class="opt" href="/explore#faq">FAQ</a>
+        <a class="opt" href="/app">Patient app</a>
+        <a href="/staff">Sign in</a>
+      </nav>
+      <a class="relay-outline cta" href="/">Back to home <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="wrap">
+      <section id="register" aria-labelledby="reg-h">
+        <div class="reg">
+          <div class="register-copy">
+            <a class="reg-back" href="/">← Back to Bharat Doctor</a>
+            <span class="relay-eyebrow"><span></span> FOUNDING CLINICS</span>
+            <h1 class="reg-title" id="reg-h">Register your clinic.</h1>
+            <p class="lead">Tell us about your clinic. Our team will contact you personally, show you Bharat Doctor and set it up with you.</p>
+            <ul class="why">
+              <li>Registering does not create an account or start anything automatically.</li>
+              <li>We contact you on the channel you choose: a call, WhatsApp or email.</li>
+              <li>Please don't include any patient information.</li>
+            </ul>
+          </div>
+          <div id="reg-box">
+            <form class="card" id="reg-form" novalidate>
+              <div class="reg-form-heading"><span class="kicker">Clinic details</span><h2>Tell us about your practice.</h2><p class="muted small">Fields marked * are required.</p></div>
+              <div class="two">
+                <div class="f"><label for="clinic_name">Clinic name <span class="req">*</span></label><input class="input" id="clinic_name" name="clinic_name" autocomplete="organization" maxlength="120" required><span class="err" id="e-clinic_name"></span></div>
+                <div class="f"><label for="contact_name">Doctor or owner name <span class="req">*</span></label><input class="input" id="contact_name" name="contact_name" autocomplete="name" maxlength="80" required><span class="err" id="e-contact_name"></span></div>
+              </div>
+              <div class="f"><label for="mobile">Mobile number (WhatsApp preferred) <span class="req">*</span></label><input class="input" id="mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="10-digit mobile number" maxlength="16" required><span class="err" id="e-mobile"></span></div>
+              <div class="two">
+                <div class="f"><label for="city">City <span class="req">*</span></label><input class="input" id="city" name="city" autocomplete="address-level2" maxlength="60" required><span class="err" id="e-city"></span></div>
+                <div class="f"><label for="locality">Area or locality <span class="req">*</span></label><input class="input" id="locality" name="locality" autocomplete="address-level3" maxlength="80" required><span class="err" id="e-locality"></span></div>
+              </div>
+              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Number of doctors <span class="req">*</span></legend>
+                <div class="opts"><label><input type="radio" name="doctors" value="1">1</label><label><input type="radio" name="doctors" value="2-3">2–3</label><label><input type="radio" name="doctors" value="4-6">4–6</label><label><input type="radio" name="doctors" value="7+">7+</label></div><span class="err" id="e-doctors"></span></fieldset>
+              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Patients per day, approximately <span class="req">*</span></legend>
+                <div class="opts"><label><input type="radio" name="daily_patients" value="<30">Under 30</label><label><input type="radio" name="daily_patients" value="30-60">30–60</label><label><input type="radio" name="daily_patients" value="60-100">60–100</label><label><input type="radio" name="daily_patients" value="100+">100+</label></div><span class="err" id="e-daily_patients"></span></fieldset>
+              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">How should we contact you? <span class="req">*</span></legend>
+                <div class="opts"><label><input type="radio" name="contact_pref" value="call">Phone call</label><label><input type="radio" name="contact_pref" value="whatsapp">WhatsApp</label><label><input type="radio" name="contact_pref" value="email">Email</label></div><span class="err" id="e-contact_pref"></span></fieldset>
+              <div class="f"><label for="email">Email <span class="muted small" id="email-hint">(optional)</span></label><input class="input" id="email" name="email" type="email" autocomplete="email" maxlength="120"><span class="err" id="e-email"></span></div>
+              <details class="more"><summary>Add more details (optional)</summary>
+                <div class="grid">
+                  <div class="two">
+                    <div class="f"><label for="specialty">Specialty</label><input class="input" id="specialty" name="specialty" maxlength="80" placeholder="e.g. General medicine, Paediatrics"></div>
+                    <div class="f"><label for="current_software">Current software</label><input class="input" id="current_software" name="current_software" maxlength="80" placeholder="None, paper, or the software's name"></div>
+                  </div>
+                  <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Languages your patients speak</legend>
+                    <div class="opts"><label><input type="checkbox" name="languages" value="te">Telugu</label><label><input type="checkbox" name="languages" value="hi">Hindi</label><label><input type="checkbox" name="languages" value="kn">Kannada</label><label><input type="checkbox" name="languages" value="en">English</label><label><input type="checkbox" name="languages" value="ta">Tamil</label><label><input type="checkbox" name="languages" value="ur">Urdu</label><label><input type="checkbox" name="languages" value="other">Other</label></div></fieldset>
+                  <div class="f"><label for="best_time">Best time to call</label><input class="input" id="best_time" name="best_time" maxlength="60" placeholder="e.g. weekdays after 2 PM"></div>
+                  <div class="f"><label for="message">Message</label><textarea class="input" id="message" name="message" rows="3" maxlength="500" placeholder="Anything you'd like us to know (no patient information, please)"></textarea></div>
+                </div>
+              </details>
+              <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+              <div class="f"><label class="consent"><input type="checkbox" id="consent" name="consent"><span>I agree that the Bharat Doctor team may contact me about my registration. <span class="req">*</span></span></label><span class="err" id="e-consent"></span></div>
+              <div class="banner critical" id="reg-err" hidden></div>
+              <button class="btn primary lg block" type="submit" id="reg-submit">Register my clinic</button>
+            </form>
+          </div>
+        </div>
+      </section>
+  </main>
+  <footer><div class="wrap"><span>© Bharat Doctor</span><a href="/explore#faq">Safety &amp; FAQ</a><a href="/">Return to the experience</a></div></footer>
+  <script type="module" src="/js/clinic-registration.js"></script>
+</body>
+</html>

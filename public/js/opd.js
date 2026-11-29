@@ -38,7 +38,7 @@ async function draw(quiet) {
   const help = data.alerts.filter((a) => a.type === 'kiosk_help' || a.type === 'urgent_update');
   const t = data.tasks;
   mount(el, html`<div class="opd">
-    <div class="opd-top">
+    <div class="opd-top"><div class="dashboard-heading"><div><span class="section-kicker">TODAY’S VISITS</span><h2>Patient flow</h2></div><span class="small muted">From arrival to consultation</span></div>
       <div class="kpis opd-kpis">
         ${kpi('Expected', lane.expected.length, 'booked, not arrived')}${kpi('Needs vitals', lane.vitals.length, 'arrived')}${kpi('Ready for doctor', lane.ready.length, '')}
         ${kpi('With doctor', lane.room.length, '')}${kpi('Done', lane.done.length, 'today')}${kpi('Urgent', urgent.length, '', urgent.length ? 'alert' : '')}
@@ -60,7 +60,7 @@ async function draw(quiet) {
         <select id="od-${q.doctor.id}" class="status-select ${DOC_STATUS[st?.status]?.cls || ''}" data-doc="${q.doctor.id}">${[['not_arrived', 'Not arrived'], ['arrived', 'In clinic'], ['running_late:15', 'Late 15 min'], ['running_late:30', 'Late 30 min'], ['running_late:60', 'Late 60 min'], ['break', 'On a break'], ['emergency', 'Emergency'], ['done_for_today', 'Done for today']]
           .map(([v, l]) => html`<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`)}</select></div>`;
     })}</section>
-    <div class="opd-main">
+    <div class="dashboard-heading opd-board-heading"><div><span class="section-kicker">LIVE WORKLIST</span><h2>Manage the queue</h2></div></div><div class="opd-main">
       <div class="lanes">
         ${laneCol('Expected today', 'clock', lane.expected, (r) => html`${late15(r) ? html`<span class="badge amber">15+ min late</span><button class="btn sm" data-act="noshow" data-id="${r.id}">No-show?</button>` : ''}<button class="btn sm primary" data-act="checkin" data-id="${r.id}">${ic('check', 's')} Arrived</button>`, 'Booked patients who haven’t arrived. Check them in when they reach the desk.')}
         ${laneCol('Needs vitals', 'heart', lane.vitals, (r) => html`<a class="btn sm soft" href="#/vitals/${r.id}">${ic('heart', 's')} Vitals</a>`, 'Arrived. Take BP, sugar and weight.')}
@@ -80,7 +80,7 @@ async function draw(quiet) {
         ${urgent.length ? html`<section class="card" style="border-color:var(--critical-line)"><div class="card-h" style="color:var(--critical)">${ic('alert')}<h3>Urgent now</h3></div>
           ${urgent.map((r) => html`<button class="opd-task" data-act="open" data-id="${r.id}"><span class="tok urgent">${r.token_no}</span><span class="grow"><b>${r.patient}</b><span>${r.red_flag} · ${r.doctor.name}</span></span></button>`)}</section>` : ''}
         <section class="card"><div class="card-h">${ic('bell')}<h3 class="grow">Needs a person</h3></div>
-          ${help.map((a) => html`<div class="opd-task"><span class="tok" style="background:var(--caution)">${ic('help', 's')}</span><span class="grow"><b>${a.type === 'kiosk_help' ? 'Sahayak help' : 'Patient report'}</b><span>${a.message}</span></span><button class="btn ghost sm" data-act="ack" data-id="${a.id}">Done</button></div>`)}
+          ${help.map((a) => html`<div class="opd-task"><span class="tok" style="background:var(--caution)">${ic('help', 's')}</span><span class="grow"><b>${a.type === 'kiosk_help' ? 'Kiosk help' : 'Patient report'}</b><span>${a.message}</span></span><button class="btn ghost sm" data-act="ack" data-id="${a.id}">Done</button></div>`)}
           ${t.calls ? html`<a class="opd-task" href="#/calls"><span class="tok" style="background:var(--caution)">${ic('phone', 's')}</span><span class="grow"><b>${t.calls} patient${t.calls > 1 ? 's' : ''} to phone</b><span>Booking changed; not on the app</span></span>${ic('chevR', 's')}</a>` : ''}
           ${t.needsConfirmation.map((x) => html`<button class="opd-task" data-act="open" data-id="${x.id}"><span class="tok">${x.token_no}</span><span class="grow"><b>${x.name}: confirm new day</b><span>${x.doctor} · ${dateLabel(x.date)} ${x.label}</span></span></button>`)}
           ${t.updates.map((u) => html`<div class="opd-task"><span class="tok" style="background:${u.red_flag ? 'var(--critical)' : 'var(--violet)'}">${ic('smartphone', 's')}</span><span class="grow"><b>${u.name}</b><span>“${u.text}” · ${ago(u.created_at)}</span></span></div>`)}
@@ -103,7 +103,7 @@ function laneCol(title, icon, rows, action, hint) {
   return html`<section class="lane" aria-label="${title}"><div class="lane-h">${ic(icon, 's')}<b>${title}</b><span class="badge outline num">${rows.length}</span></div>
     <div class="lane-b">${rows.length ? rows.map((r) => html`<div class="lane-card ${r.red_flag ? 'urgent' : ''}">
       <button class="lane-main" data-act="open" data-id="${r.id}"><span class="tok ${r.red_flag ? 'urgent' : ''}">${r.token_no}</span>
-        <span class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${r.patient}</b><span class="xs muted ellipsis" style="display:block">${r.doctor.name.replace('Dr. ', 'Dr ')} · ${r.label}${r.source === 'kiosk' ? ' · Sahayak' : r.source === 'app' ? ' · app' : ''}</span>
+        <span class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${r.patient}</b><span class="xs muted ellipsis" style="display:block">${r.doctor.name.replace('Dr. ', 'Dr ')} · ${r.label}${r.source === 'kiosk' ? ' · kiosk' : r.source === 'app' ? ' · app' : ''}</span>
         ${r.red_flag ? html`<span class="badge solid-red" style="margin-top:4px">${r.red_flag}</span>` : r.complaint ? html`<span class="xs ellipsis" style="display:block;color:var(--ink-2)">${r.complaint}</span>` : ''}</span></button>
       <div class="lane-act">${action(r)}</div></div>`) : html`<p class="xs faint" style="padding:8px 4px">${hint || 'None'}</p>`}</div></section>`;
 }

@@ -5,12 +5,15 @@ import { createRecorder } from './voice.js';
 import { app, openAppointment } from './staff.js';
 
 const DRAFT_KEY = 'bd_reg_draft';
-const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; } };
-const writeDraft = (d) => { try { d ? sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...d, savedAt: Date.now() })) : sessionStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } };
+// Keep an unfinished form only in the active staff page's memory.
+try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* storage disabled */ }
+let draftInMemory = null;
+const readDraft = () => draftInMemory;
+const writeDraft = (draft) => { draftInMemory = draft ? { ...draft, savedAt: Date.now() } : null; };
 
 export function openRegister(prefill = {}) {
   // An unfinished registration (drawer closed, interrupted) can be resumed: offered before starting fresh.
-  const draft = !prefill.resume && readDraft();
+  const draft = !prefill.patientId && !prefill.resume && readDraft();
   if (draft && (draft.f.phone || draft.f.name || draft.f.complaint) && Date.now() - draft.savedAt < 2 * 3600 * 1000) {
     const { el: m, close } = overlay('modal', html`<div class="modal-b"><h2>Resume registration?</h2><p class="muted">You started registering <b>${draft.f.name || 'a patient'}</b>${draft.f.phone ? html` (phone ending ${draft.f.phone.slice(-4)})` : ''} and didn’t save it.</p></div>
       <div class="modal-f"><button class="btn" data-x="discard">Discard</button><button class="btn primary" data-x="resume" autofocus>Resume</button></div>`, { label: 'Resume registration' });
@@ -19,11 +22,11 @@ export function openRegister(prefill = {}) {
     return;
   }
   const f = {
-    phone: '', patientId: null, name: '', age: '', gender: '', lang: app.clinic.defaultLang || 'te-IN',
+    phone: prefill.patient?.phone || '', noPhone: !!prefill.patientId && !prefill.patient?.phone, patientId: prefill.patientId || null, name: prefill.patientName || '', age: prefill.patient?.age ?? '', gender: prefill.patient?.gender || '', lang: prefill.patient?.lang || app.clinic.defaultLang || 'te-IN',
     doctorId: prefill.doctorId || 'any', date: prefill.date || null, time: prefill.time || null,
-    complaint: '', duration: '', medicines: [], allergiesMode: 'unknown', allergies: '', vitalsText: '', vitals: {},
+    complaint: '', duration: '', medicines: (prefill.patient?.medicines || []).map(m => typeof m === 'string' ? m : m.name), allergiesMode: prefill.patient?.allergies_status || 'unknown', allergies: prefill.patient?.allergies || '', vitalsText: '', vitals: {},
   };
-  const st = { people: null, chosen: false, flag: null, errors: {}, done: null, voice: null, newPerson: false };
+  const st = { people: null, chosen: !!prefill.patientId, flag: null, errors: {}, done: null, voice: null, newPerson: false };
   if (prefill.resume) { Object.assign(f, prefill.resume.f); Object.assign(st, { chosen: prefill.resume.chosen, newPerson: prefill.resume.newPerson, people: prefill.resume.people }); }
   const saveDraft = () => { if (!st.done) writeDraft({ f, chosen: st.chosen, newPerson: st.newPerson, people: st.people }); };
   const { el, close } = overlay('drawer', html`<div class="drawer-h"><h2 class="grow">New registration</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
@@ -31,7 +34,16 @@ export function openRegister(prefill = {}) {
 
   const lookup = debounce(async () => {
     if (!/^[6-9]\d{9}$/.test(f.phone)) { st.people = null; draw(); return; }
-    try { st.people = (await api(`/api/patients/lookup?phone=${f.phone}`)).people; } catch (err) { toastError(err); st.people = []; }
+    const phone = f.phone;
+    try {
+      const { people } = await api(`/api/patients/lookup?phone=${phone}`);
+      if (f.noPhone || f.phone !== phone) return;
+      st.people = people;
+    } catch (err) {
+      if (f.noPhone || f.phone !== phone) return;
+      toastError(err);
+      st.people = [];
+    }
     st.chosen = false;
     st.newPerson = !st.people.length;
     draw();
@@ -56,14 +68,15 @@ export function openRegister(prefill = {}) {
   function draw() {
     if (st.done) return drawDone();
     const docs = app.doctors.filter((d) => d.active);
-    const showForm = st.chosen || st.newPerson;
+    const showForm = st.chosen || st.newPerson || f.noPhone;
     const slotLabel = f.time ? `${time12(f.time)}, ${dateLabel(f.date)}` : null;
     mount($('#rg', el), html`<div class="stack" style="gap:16px">
       ${app.voice.stt ? html`<div id="voice-slot">${st.voice ? '' : html`<button class="btn soft block" data-act="voiceStart">${ic('mic')} Let the patient speak instead (voice intake)</button>`}</div>`
         : html`<p class="xs faint">${ic('mic', 's')} Voice intake needs the speech key. Typing works fully.</p>`}
-      <div class="field"><label for="r-phone">Mobile number</label>
-        <input id="r-phone" class="input reg-phone" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="98480 12345" value="${f.phone}" aria-describedby="r-phone-h">
+      ${f.noPhone ? html`<div class="row wrap"><span class="muted grow">No mobile number. Give the patient a printed token.</span>${!f.patientId ? html`<button class="btn" data-act="addPhone">Use a mobile number</button>` : ''}</div>` : html`<div class="field"><label for="r-phone">Mobile number</label>
+        <input id="r-phone" class="input reg-phone" inputmode="numeric" autocomplete="off" maxlength="10" ${prefill.patientId ? 'readonly' : ''} placeholder="Enter mobile number" value="${f.phone}" aria-describedby="r-phone-h">
         <span class="hint" id="r-phone-h">The number links the family's records and the patient app.</span>${st.errors.phone ? html`<span class="err">${st.errors.phone}</span>` : ''}</div>
+      ${prefill.patientId ? '' : html`<div><button class="btn" data-act="skipPhone">Continue without a mobile number</button></div>`}`}
       ${st.people?.length ? html`<div class="stack" style="gap:8px"><div class="section-t">${st.people.length > 1 ? 'Who is the patient?' : 'Returning patient'}</div><div class="person-pick">
         ${st.people.map((p) => html`<button class="person" data-act="choose" data-id="${p.id}" aria-pressed="${f.patientId === p.id}"><span class="avatar">${p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
           <span class="grow"><b>${p.name}</b> <span class="muted small">${p.age ? `${p.age} y` : ''}</span><br><span class="small muted">${p.lastVisit ? `Last visit ${dateLabel(p.lastVisit.date)} with ${p.lastVisit.doctor}` : 'No visits yet'}${p.visits ? ` · ${p.visits} visit${p.visits > 1 ? 's' : ''}` : ''}</span></span>
@@ -112,7 +125,7 @@ export function openRegister(prefill = {}) {
       <div style="font-size:17px"><b>${a.patient}</b> with ${a.doctor}</div>
       <div class="muted num">${a.date === app.today ? 'Today' : dateLabel(a.date)} · ${a.label}</div>
       ${a.red_flag ? html`<div class="redflag">${ic('alert')} Urgent: ${a.red_flag}. The doctor has been alerted.</div>` : ''}
-      ${printablePin ? html`<div class="pin-box">${ic('lock', 's')} App PIN for this family <b>${printablePin}</b></div><p class="small muted" style="max-width:420px">Print the slip: it has a QR code to install the patient app. The PIN is printed on it, never put in the link.</p>` : html`<p class="small muted">This family already has an app PIN.</p>`}
+      ${!a.phone ? html`<p class="small muted">Print a token slip for the patient.</p>` : printablePin ? html`<div class="pin-box">${ic('lock', 's')} App PIN for this family <b>${printablePin}</b></div><p class="small muted" style="max-width:420px">Print the slip: it has a QR code to install the patient app. The PIN is printed on it, never put in the link.</p>` : html`<p class="small muted">This family already has an app PIN.</p>`}
     </div>`);
     mount($('#rg-f', el), html`<button class="btn" data-act="another">${ic('userPlus')} Register another</button><a class="btn" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer')} Print slip</a><button class="btn primary" data-act="openIt">Open appointment</button>`);
   }
@@ -148,6 +161,14 @@ export function openRegister(prefill = {}) {
   }, 200);
 
   delegate(el, {
+    skipPhone: () => {
+      Object.assign(f, { phone: '', noPhone: true, patientId: null });
+      Object.assign(st, { people: null, chosen: false, newPerson: true });
+      delete st.errors.phone;
+      draw();
+      $('#r-name', el)?.focus();
+    },
+    addPhone: () => { f.noPhone = false; st.newPerson = false; draw(); $('#r-phone', el)?.focus(); },
     choose: (b) => choose(st.people.find((p) => p.id === Number(b.dataset.id))),
     newPerson: () => { Object.assign(f, { patientId: null, name: '', age: '', gender: '', medicines: [], allergiesMode: 'unknown', allergies: '' }); st.chosen = false; st.newPerson = true; draw(); $('#r-name', el)?.focus(); },
     gender: (b) => { f.gender = f.gender === b.dataset.v ? '' : b.dataset.v; draw(); },
@@ -169,7 +190,7 @@ export function openRegister(prefill = {}) {
 
   async function save() {
     st.errors = {};
-    if (!/^[6-9]\d{9}$/.test(f.phone)) st.errors.phone = 'Enter a valid 10-digit mobile number.';
+    if (!f.noPhone && !/^[6-9]\d{9}$/.test(f.phone)) st.errors.phone = 'Enter a valid 10-digit mobile number.';
     if (!f.name.trim()) st.errors.name = 'Enter the patient’s name.';
     if (!f.complaint.trim()) st.errors.complaint = 'Write the problem in a few words.';
     if (Object.keys(st.errors).length) { draw(); $('.invalid, .err', el)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
@@ -177,7 +198,7 @@ export function openRegister(prefill = {}) {
     if (pending) f.medicines.push(pending);
     try {
       st.done = await api('/api/appointments', { method: 'POST', body: {
-        patientId: f.patientId, phone: f.phone, name: f.name.trim(), age: f.age ? Number(f.age) : null, gender: f.gender || null, lang: f.lang,
+        patientId: f.patientId, phone: f.noPhone ? null : f.phone, name: f.name.trim(), age: f.age ? Number(f.age) : null, gender: f.gender || null, lang: f.lang,
         doctorId: f.doctorId, date: f.time ? f.date : undefined, time: f.time || undefined,
         complaint: f.complaint.trim(), duration: f.duration.trim() || null,
         medicines: st.chosen ? undefined : f.medicines,

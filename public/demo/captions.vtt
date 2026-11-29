@@ -1,0 +1,28 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:07.000
+Bharat Doctor links the front desk, doctor, and patient in one outpatient visit.
+
+00:00:07.000 --> 00:00:15.000
+At the kiosk, patients can type their answers. Optional speech providers enable microphone input and spoken replies.
+
+00:00:15.000 --> 00:00:23.000
+Asha books a slot, checks in with a single-use visit code, and has her vitals recorded at the desk.
+
+00:00:23.000 --> 00:00:31.000
+The assistant answers supported requests using the signed-in clinic. No provider key is required for this typed example.
+
+00:00:31.000 --> 00:00:39.000
+The clinician reviews the visit and can prepare a draft with consent. The desk and another doctor cannot approve the prescription.
+
+00:00:39.000 --> 00:00:47.000
+The front desk records the fictional U P I payment. A different staff member verifies it before it counts as paid.
+
+00:00:47.000 --> 00:00:55.000
+The patient sees the approved instructions in Records. Text is available without keys, with read aloud when the device supports it.
+
+00:00:55.000 --> 00:01:02.000
+Asha books another appointment. The patient and the clinic can both see the next visit.
+
+00:01:02.000 --> 00:01:09.000
+Start from a fresh clone with Docker Compose up. No environment file or API keys are needed.

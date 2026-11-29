@@ -10,10 +10,13 @@ import { todayISO, label12 } from './time.js';
 export const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || ''));
 
 // Family members on one phone: names only (no clinical details) for public identification.
-export const peopleOnPhone = (phone) => all('SELECT id, name, age FROM patients WHERE phone = ? ORDER BY id', phone);
+// clinicId scopes this to the desk's own clinic - the same phone number used at two different
+// clinics must not mix
+// one clinic's family list into another's.
+export const peopleOnPhone = (phone, clinicId = 1) => all('SELECT id, name, age FROM patients WHERE phone = ? AND clinic_id = ? ORDER BY id', phone, clinicId);
 
-export function patientCard(id) {
-  const p = one('SELECT * FROM patients WHERE id = ?', id);
+export function patientCard(id, clinicId = 1) {
+  const p = one('SELECT * FROM patients WHERE id = ? AND clinic_id = ?', id, clinicId);
   if (!p) return null;
   const last = one(`SELECT a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
     WHERE a.patient_id = ? AND a.status = 'done' ORDER BY a.date DESC, a.time DESC LIMIT 1`, id);
@@ -36,17 +39,23 @@ export function medList(input) {
 
 export function savePatient(f0, actor) {
   let f = f0;
-  if (!validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
+  // clinicId is always the acting staff/kiosk's own clinic (actor.clinic_id), never a value from
+  // the form itself - see src/intake.js and src/routes/staff.js for how actor carries it.
+  const clinicId = actor?.clinic_id ?? 1;
+  const withoutPhone = !String(f.phone ?? '').trim() && ['desk', 'owner'].includes(actor?.role);
+  if (!withoutPhone && !validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
+  if (withoutPhone) f = { ...f, phone: null };
   if (!String(f.name || '').trim()) throw new AppError('name_required', 'Enter the patient’s name.');
-  ensurePhone(f.phone);
-  // Same phone + same name is the same person: never create a duplicate record.
-  if (!f.id) {
-    const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', f.phone, String(f.name));
+  // Same phone + same name, in the SAME clinic, is the same person: never create a duplicate
+  // record. The same phone+name at a different clinic has independent credentials and records.
+  if (!f.id && f.phone) {
+    const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', f.phone, String(f.name), clinicId);
     if (same) f = { ...f, id: same.id };
   }
   const meds = f.medicines !== undefined ? JSON.stringify(medList(f.medicines)) : undefined;
   if (f.id) {
-    const before = one('SELECT * FROM patients WHERE id = ?', f.id);
+    // Scoped by clinic_id - updating another clinic's patient by guessing their id reads as "not found".
+    const before = one('SELECT * FROM patients WHERE id = ? AND clinic_id = ?', f.id, clinicId);
     if (!before) throw new AppError('not_found', 'Patient not found.', 404);
     run(`UPDATE patients SET name = ?, age = ?, gender = ?, lang = ?, medicines = COALESCE(?, medicines),
          allergies = COALESCE(?, allergies), allergies_status = COALESCE(?, allergies_status) WHERE id = ?`,
@@ -54,10 +63,11 @@ export function savePatient(f0, actor) {
       f.allergies ?? null, f.allergies_status ?? null, f.id);
     return f.id;
   }
-  const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+  if (f.phone) ensurePhone(f.phone, clinicId);
+  const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at, clinic_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
     f.phone, String(f.name).trim(), f.age ?? null, f.gender || null, f.lang || 'en-IN', meds ?? '[]',
-    f.allergies ?? null, f.allergies_status || 'unknown', nowISO());
+    f.allergies ?? null, f.allergies_status || 'unknown', nowISO(), clinicId);
   const id = Number(r.lastInsertRowid);
   audit(actor, 'patient.create', 'patient', id, null, { name: f.name, source: f.source });
   return id;
@@ -69,10 +79,14 @@ export function addVitals(patientId, appointmentId, v, source, actor) {
   };
   if (Object.values(vals).every((x) => x == null)) return null;
   if ((vals.bp_sys == null) !== (vals.bp_dia == null)) throw new AppError('bp_incomplete', 'Enter both blood pressure numbers (top and bottom), or leave both empty.');
+  const clinicId = actor?.clinic_id ?? 1;
+  const patient = one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, clinicId);
+  const visit = appointmentId == null || one('SELECT 1 FROM appointments WHERE id = ? AND patient_id = ? AND clinic_id = ?', appointmentId, patientId, clinicId);
+  if (!patient || !visit) throw new AppError('not_found', 'Visit or patient not found.', 404);
   const r = run('INSERT INTO vitals (patient_id, appointment_id, bp_sys, bp_dia, sugar, weight, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
     patientId, appointmentId, vals.bp_sys, vals.bp_dia, vals.sugar, vals.weight, source, actor?.name || source, nowISO());
   audit(actor, 'vitals.add', 'vitals', Number(r.lastInsertRowid), null, vals);
-  emit('appointments', {});
+  emit('appointments', {}, { staff: true, clinicId });
   return { ...vals, warnings: vitalWarnings(vals) };
 }
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -80,21 +94,23 @@ const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null 
 // One path for every registration. Returns the appointment, plus a printable PIN
 // the first time a phone number is registered (for the desk slip).
 export function registerVisit(input, actor) {
+  const clinicId = actor?.clinic_id ?? 1;
   return tx(() => {
     const source = input.source || 'desk';
+    if (input.patientId && !one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', input.patientId, clinicId)) throw new AppError('not_found', 'Patient not found.', 404);
     // One open visit per person per day: a repeated submit returns the existing token instead.
-    if (!input.allowDuplicate && !input.redFlag && validPhone(input.phone)) {
-      const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', input.phone, String(input.name || ''))?.id;
+    if (!input.allowDuplicate && !input.redFlag && (input.patientId || validPhone(input.phone))) {
+      const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', input.phone, String(input.name || ''), clinicId)?.id;
       // A dated booking checks that day; an undated one ("earliest slot") checks any upcoming open visit
       // with the same doctor, because the earliest slot may fall on a later day.
       const today = todayISO();
       const byDoctor = Number(input.doctorId) > 0 ? Number(input.doctorId) : null;
       const open = pidExisting && (input.date
         ? one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-            WHERE a.patient_id = ? AND a.date = ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')`, pidExisting, input.date, byDoctor, byDoctor)
+            WHERE a.patient_id = ? AND a.clinic_id = ? AND a.date = ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')`, pidExisting, clinicId, input.date, byDoctor, byDoctor)
         : one(`SELECT a.id, a.token_no, a.time, a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-            WHERE a.patient_id = ? AND a.date >= ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')
-            ORDER BY a.date, a.time`, pidExisting, today, byDoctor, byDoctor));
+            WHERE a.patient_id = ? AND a.clinic_id = ? AND a.date >= ? AND (? IS NULL OR a.doctor_id = ?) AND a.status IN ('registered','vitals','waiting','with_doctor','rx_pending')
+            ORDER BY a.date, a.time`, pidExisting, clinicId, today, byDoctor, byDoctor));
       if (open) {
         const when = open.date === today ? 'today' : new Date(`${open.date}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
         throw new AppError('duplicate', `${input.name} already has token ${open.token_no} with ${open.doctor} at ${label12(open.time)} ${when === 'today' ? 'today' : `on ${when}`}. Open that appointment, or book again deliberately.`, 409, { existing: open });
@@ -119,6 +135,6 @@ export function registerVisit(input, actor) {
     let vitals = null;
     if (input.vitals) vitals = addVitals(patientId, appt.id, input.vitals, 'desk', actor);
     const phone = one('SELECT phone FROM patients WHERE id = ?', patientId).phone;
-    return { appointment: appt, patientId, vitals, printablePin: takePrintablePin(phone) };
+    return { appointment: appt, patientId, vitals, printablePin: phone ? takePrintablePin(phone, clinicId) : null };
   });
 }

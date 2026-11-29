@@ -5,273 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Bharat Doctor · Voice-first clinic software for India</title>
   <meta name="description" content="Bharat Doctor connects the waiting room, front desk, doctor and patient by voice, in Telugu, Hindi, Kannada and English. Register your clinic or try the demo.">
-  <meta name="theme-color" content="#1763DC">
-  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#090f1d">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/base.css">
-  <style>
-    [hidden] { display: none !important; }
-    html { scroll-behavior: smooth; scroll-padding-top: 76px; }
-    body { background: radial-gradient(1000px 520px at 85% -10%, #E3EEFD 0%, var(--canvas) 60%); }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-    .top { position: sticky; top: 0; z-index: var(--z-nav); background: rgba(247, 249, 252, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line-2); }
-    .top .wrap { display: flex; align-items: center; gap: 18px; height: 64px; }
-    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
-    .brand img { width: 34px; height: 34px; }
-    .brand b { font-size: 17px; }
-    .top nav { display: flex; gap: 4px; margin-left: auto; }
-    .top nav a { padding: 8px 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
-    .top nav a:hover { background: var(--line-2); color: var(--ink); }
-    .top .cta { margin-left: 4px; }
-    section { padding: 56px 0; }
-    .kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--primary); }
-    h2.h { font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -0.02em; line-height: 1.15; margin: 8px 0 10px; }
-    .lead { font-size: 17px; color: var(--ink-2); max-width: 680px; }
-    .hero { padding: 64px 0 40px; display: grid; gap: 16px; max-width: 800px; }
-    .hero h1 { font-size: clamp(36px, 5.4vw, 58px); letter-spacing: -0.035em; line-height: 1.04; }
-    .hero h1 span { color: var(--primary); }
-    .hero p { font-size: 18px; color: var(--ink-2); max-width: 660px; }
-    .hero .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
-    .te { font-family: 'Noto Sans Telugu', var(--font); font-size: 15px; color: var(--ink-3); }
-    .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
-    .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
-    .tile .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-ink); }
-    .tile .ic .i { width: 22px; height: 22px; }
-    .tile h3 { font-size: 18px; }
-    .tile p, .tile li { color: var(--ink-2); font-size: 15px; }
-    .tile .was { font-size: 14px; color: var(--ink-3); }
-    .tile .now { font-weight: 600; color: var(--ink); }
-    .steps { counter-reset: s; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 24px; }
-    .steps li { list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; font-size: 14px; color: var(--ink-2); }
-    .steps li::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700; margin-bottom: 10px; }
-    .steps b { display: block; color: var(--ink); margin-bottom: 4px; }
-    .film { margin-top: 24px; position: relative; aspect-ratio: 16 / 9; max-width: 860px; border-radius: 18px; overflow: hidden; background: linear-gradient(135deg, #0F2A5C, #1763DC); border: 0; width: 100%; cursor: pointer; color: #fff; display: grid; place-items: center; }
-    .film .play { display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; }
-    .film .play span.c { width: 76px; height: 76px; border-radius: 50%; background: rgba(255,255,255,0.18); display: grid; place-items: center; }
-    .film .play .i { width: 34px; height: 34px; }
-    .film small { font-weight: 500; opacity: 0.85; font-size: 13px; }
-    .film iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-    .demo-banner { display: flex; gap: 10px; align-items: center; background: var(--caution-soft); border: 1px solid var(--caution-line); color: var(--caution); padding: 12px 14px; border-radius: 12px; font-weight: 600; margin-top: 18px; }
-    .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin-top: 18px; }
-    .role { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-    .role h3 { font-size: 17px; display: flex; align-items: center; gap: 8px; }
-    .role h3 .i { color: var(--primary); }
-    .cred { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; }
-    .cred dt { color: var(--ink-3); }
-    .cred dd { margin: 0; font-family: var(--mono); font-weight: 700; letter-spacing: 0.04em; }
-    .role ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; color: var(--ink-2); }
-    .role .btn { margin-top: auto; }
-    .trust { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 28px; margin-top: 20px; }
-    .trust div { display: flex; gap: 12px; }
-    .trust .i { color: var(--success); flex: none; margin-top: 2px; }
-    .trust p { color: var(--ink-2); font-size: 15px; }
-    .reg { display: grid; grid-template-columns: 1fr 1.3fr; gap: 32px; align-items: start; }
-    .reg .why li { color: var(--ink-2); margin-bottom: 8px; }
-    form.card { padding: 22px; display: grid; gap: 14px; }
-    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .f { display: grid; gap: 6px; }
-    .f > label, .f > .lbl { font-weight: 600; font-size: 14px; }
-    .f .req { color: var(--critical); }
-    .f .err { color: var(--critical); font-size: 13px; min-height: 0; }
-    .f .err:empty { display: none; }
-    .opts { display: flex; flex-wrap: wrap; gap: 8px; }
-    .opts label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 7px 14px; cursor: pointer; font-size: 14px; background: var(--surface); }
-    .opts input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-    .opts label:has(input:checked) { background: var(--primary); border-color: var(--primary); color: #fff; }
-    .opts label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-    details.more { border-top: 1px solid var(--line-2); padding-top: 12px; }
-    details.more summary { cursor: pointer; font-weight: 600; color: var(--primary-ink); }
-    details.more[open] summary { margin-bottom: 14px; }
-    details.more .grid { display: grid; gap: 14px; }
-    .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
-    .consent input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
-    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-    .done { text-align: center; padding: 32px 22px; display: grid; gap: 10px; justify-items: center; }
-    .done .i { width: 44px; height: 44px; color: var(--success); }
-    .done .ref { font-family: var(--mono); font-size: 26px; font-weight: 800; letter-spacing: 0.06em; background: var(--primary-soft); color: var(--primary-ink); padding: 8px 16px; border-radius: 12px; }
-    .faq details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; margin-top: 10px; }
-    .faq summary { cursor: pointer; font-weight: 600; }
-    .faq p { color: var(--ink-2); margin-top: 8px; }
-    footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 13px; color: var(--ink-3); }
-    footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
-    footer a { color: var(--ink-2); }
-    @media (max-width: 900px) {
-      .cols, .reg, .trust { grid-template-columns: 1fr; }
-      .steps { grid-template-columns: 1fr 1fr; }
-      .top nav a.opt { display: none; }
-      section { padding: 40px 0; }
-    }
-    @media (max-width: 560px) { .two, .steps { grid-template-columns: 1fr; } .top nav { display: none; } }
-  </style>
+  <link rel="stylesheet" href="/css/marketing.css">
+  <link rel="stylesheet" href="/css/relay.css">
+  <link rel="stylesheet" href="/css/phone-hardware.css">
 </head>
-<body>
+<body class="landing landing-home">
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="/"><img src="/icons/icon.svg" alt=""><b>Bharat Doctor</b></a>
+      <a class="brand" href="/" aria-label="Bharat Doctor home"><img src="/icons/bharat-doctor-symbol.png" alt="" width="40" height="26"><b>Bharat Doctor</b></a>
       <nav aria-label="Sections">
-        <a class="opt" href="#product">Product</a>
-        <a class="opt" href="#how">How it works</a>
-        <a href="#demo-section" id="nav-demo">Demo</a>
-        <a class="opt" href="#faq">FAQ</a>
+        <a class="opt" href="#story" id="nav-demo">Experience</a>
+        <a class="opt" href="/explore#faq">FAQ</a>
+        <a class="opt" href="/app">Patient app</a>
         <a href="/staff">Sign in</a>
       </nav>
-      <a class="btn primary sm cta" href="#register">Register your clinic</a>
+      <a class="btn primary sm cta" href="/register">Register your clinic <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
   <main>
     <div class="wrap">
-      <section class="hero" aria-labelledby="hero-h">
-        <span class="kicker">Voice-first clinic software · Built for India</span>
-        <h1 id="hero-h">Patients tell their story <span>once.</span> The whole clinic hears it.</h1>
-        <p>Bharat Doctor connects the waiting room, the front desk, the doctor and the patient's phone by voice, in Telugu, Hindi, Kannada and English. It runs on the phones and computers your clinic already has.</p>
-        <span class="te">మీ సమస్య ఒక్కసారి చెప్పండి · अपनी बात एक बार बताइए · ನಿಮ್ಮ ಕಥೆ ಒಮ್ಮೆ ಹೇಳಿ</span>
-        <div class="actions">
-          <a class="btn primary lg" href="#register">Register your clinic</a>
-          <a class="btn lg" href="#demo-section" id="hero-demo">Try the demo</a>
-          <a class="btn ghost lg" href="#film" id="hero-film"><span data-i="play"></span>Watch the 90-second film</a>
+      <section class="relay-hero" aria-labelledby="hero-h">
+        <div class="relay-hero-copy">
+          <div class="relay-eyebrow"><span></span> THE HUMAN RELAY · BUILT FOR INDIA</div>
+          <h1 id="hero-h">Healthcare.<br><em>In your voice.</em></h1>
+          <p>Patients speak. Clinics remember.<br>Doctors decide. Care continues.</p>
+          <div class="relay-hero-actions"><a class="relay-primary" id="hero-demo" href="#story">Experience one clinic visit <span aria-hidden="true">↓</span></a><a class="relay-outline" href="/register">Register your clinic</a></div>
+          <div class="relay-languages">తెలుగు <span>·</span> हिन्दी <span>·</span> ಕನ್ನಡ <span>·</span> English</div>
         </div>
-      </section>
-
-      <section id="product" aria-labelledby="product-h">
-        <span class="kicker">What changes in your OPD</span>
-        <h2 class="h" id="product-h">One story, carried from the waiting room to the patient's home</h2>
-        <div class="cols">
-          <article class="tile"><span class="ic" data-i="users"></span><h3>For the front desk</h3>
-            <p class="was">Today: the same questions at the counter, a paper register, phone calls to shift the queue.</p>
-            <p class="now">With Bharat Doctor: the patient's complaint is already on screen. Run the day by voice; every change is previewed and a person confirms it.</p></article>
-          <article class="tile"><span class="ic" data-i="stethoscope"></span><h3>For the doctor</h3>
-            <p class="was">Today: re-asking history, writing the prescription by hand.</p>
-            <p class="now">With Bharat Doctor: a 10-second summary before the patient sits down. With consent, the conversation becomes notes; AI drafts the prescription, and only the doctor approves it.</p></article>
-          <article class="tile"><span class="ic" data-i="smartphone"></span><h3>For the patient</h3>
-            <p class="was">Today: a token slip, a long wait, a prescription they can't read.</p>
-            <p class="now">With Bharat Doctor: describe the problem in their own language, see the live queue, and hear the approved prescription read aloud at home.</p></article>
+        <div class="relay-hero-art" aria-label="Illustration of the Bharat Doctor assistant on a mobile phone">
+          <div class="hero-orbit orbit-a"></div><div class="hero-orbit orbit-b"></div>
+          <div class="relay-hero-phone bd-handset"><span class="bd-device-switch" aria-hidden="true"></span><span class="bd-volume-up" aria-hidden="true"></span><span class="bd-volume-down" aria-hidden="true"></span><span class="bd-power" aria-hidden="true"></span><div class="bd-display"><div class="bd-status" aria-hidden="true"><span class="bd-time">9:41</span><div class="phone-island"><i></i></div><div class="bd-indicators"><svg viewBox="0 0 19 12" width="15" height="10" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 18 13" width="14" height="11" aria-hidden="true"><path d="M1 3.5a12 12 0 0 1 16 0M4 6.5a7.5 7.5 0 0 1 10 0M7 9.5a3 3 0 0 1 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="12" r="1"/></svg><svg viewBox="0 0 25 13" width="20" height="11" aria-hidden="true"><rect x="0.8" y="0.8" width="21" height="11.4" rx="3" fill="none" stroke="currentColor" opacity=".65" stroke-width="1.4"/><rect x="3" y="3" width="16.6" height="7" rx="1.2"/><path d="M23 4.5h1v4h-1z" opacity=".65"/></svg></div></div><div class="bd-hero-content"><div class="hero-phone-head"><img src="/icons/bharat-doctor-symbol.png" alt=""> Bharat Doctor</div><p>Good morning.</p><h2>How can I<br>help you today?</h2><div class="relay-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="hero-phone-mic" aria-hidden="true"><span data-i="mic"></span></div><small>Speak in your language.</small></div><div class="relay-phone-footer" aria-hidden="true"></div></div></div>
+          <div class="hero-tag hero-tag-one"><span>✓</span><div>Appointment<br><b>Confirmed</b></div></div><div class="hero-tag hero-tag-two"><span>✓</span><div>Prescription<br><b>Doctor reviewed</b></div></div>
         </div>
+        <a class="relay-scroll" href="#story">SCROLL TO HELP THE PEOPLE OF ONE CLINIC <span>↓</span></a>
       </section>
-
-      <section id="how" aria-labelledby="how-h">
-        <span class="kicker">How it works</span>
-        <h2 class="h" id="how-h">Five steps, no new hardware</h2>
-        <ol class="steps">
-          <li><b>Sahayak check-in</b>The patient speaks to Sahayak on their phone or the clinic's screen and gets a token.</li>
-          <li><b>Front desk</b>The desk sees the summary, checks the patient in and manages the queue by voice.</li>
-          <li><b>Doctor</b>The doctor reads the summary and, with consent, records the consultation as notes.</li>
-          <li><b>Prescription</b>AI drafts it and flags anything missing. The doctor fills the gaps and approves.</li>
-          <li><b>At home</b>The patient reads or listens to the prescription and books the next visit.</li>
-        </ol>
+      <section class="relay-intro" id="story" aria-labelledby="story-title">
+        <div class="relay-eyebrow"><span></span> A DAY IN A CLINIC</div>
+        <h2 id="story-title">One visit.<br>Five human moments.</h2>
+        <p>Meet Asha. Follow her story through the clinic, from her first token to her next visit.</p>
+        <div class="relay-modebar"><span class="relay-mode"><i></i><b id="relay-mode-label">Scroll to watch</b></span><button class="relay-outline relay-live-toggle" id="relay-live" type="button" hidden>Try it live with your voice</button><small id="relay-mode-note">Illustrative journey · fictional people and records · AI-generated scenes</small></div>
       </section>
-
-      <section id="film" aria-labelledby="film-h">
-        <span class="kicker">The film</span>
-        <h2 class="h" id="film-h">See a real OPD visit in 90 seconds</h2>
-        <p class="lead">Every product screen in the film is the real app with fictional demo data.</p>
-        <button class="film" id="film-btn" type="button" aria-label="Play the 90-second Bharat Doctor film (loads YouTube)">
-          <span class="play"><span class="c" data-i="play"></span>Play the 90-second film<small>Loads the video from YouTube when you press play</small></span>
-        </button>
-      </section>
-
-      <section id="demo-section" aria-labelledby="demo-h" hidden>
-        <span class="kicker">Try the demo</span>
-        <h2 class="h" id="demo-h">Explore every side of the clinic</h2>
-        <p class="lead">"Rao Family Clinic" is a demo clinic with made-up patients, kept apart from real clinics. Sign in to any role with the PIN on its card. Open two roles in two tabs to see changes arrive live.</p>
-        <div class="demo-banner" role="note"><span data-i="alert"></span>Demo clinic: fictional data. Do not enter real patient information.</div>
-        <div class="roles">
-          <article class="role"><h3><span data-i="mic"></span>Sahayak check-in</h3>
-            <dl class="cred"><dt>Unlock PIN</dt><dd>4444</dd><dt>Say you are</dt><dd>Lakshmi</dd></dl>
-            <ol><li>Unlock the device with the PIN.</li><li>Tap <i>Tap and speak</i> and describe a problem in any of the four languages.</li><li>Get a token and a QR code for the phone.</li></ol>
-            <a class="btn soft block" href="/kiosk" target="_blank" rel="noopener">Open Sahayak</a></article>
-          <article class="role"><h3><span data-i="smartphone"></span>Patient</h3>
-            <dl class="cred"><dt>Mobile</dt><dd>9848012345</dd><dt>PIN</dt><dd>2345</dd></dl>
-            <ol><li>See the token and live queue position.</li><li>Open the last prescription and play its voice note.</li><li>Book or reschedule an appointment.</li></ol>
-            <a class="btn soft block" href="/app" target="_blank" rel="noopener">Open the patient app</a></article>
-          <article class="role"><h3><span data-i="users"></span>Front desk</h3>
-            <dl class="cred"><dt>Sign in as</dt><dd>Swathi</dd><dt>PIN</dt><dd>4444</dd></dl>
-            <ol><li>Check in the waiting patients and watch the queue.</li><li>Say "Dr. Rao is 30 minutes late" and confirm the preview.</li><li>Block a doctor's hour and see patients move in order.</li></ol>
-            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the front desk</a></article>
-          <article class="role"><h3><span data-i="stethoscope"></span>Doctor</h3>
-            <dl class="cred"><dt>Sign in as</dt><dd>Dr. Fatima</dd><dt>PIN</dt><dd>2222</dd></dl>
-            <ol><li>Open a waiting patient and read the summary.</li><li>Record with consent, or dictate "Paracetamol 650, 1-0-1, 3 days".</li><li>Fill any flagged gap and approve the prescription.</li></ol>
-            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the doctor workspace</a></article>
-          <article class="role"><h3><span data-i="gauge"></span>Clinic owner</h3>
-            <dl class="cred"><dt>Sign in as</dt><dd>Dr. Rao</dd><dt>PIN</dt><dd>1111</dd></dl>
-            <ol><li>See the day at a glance: visits, waits, follow-ups.</li><li>Open Setup to see doctors, timings and staff.</li><li>Dr. Rao also works as a doctor.</li></ol>
-            <a class="btn soft block" href="/staff" target="_blank" rel="noopener">Open the owner view</a></article>
-        </div>
-        <p class="small muted" style="margin-top:12px">The demo resets to its starting data regularly. Live voice has a daily limit; when it is reached, the demo switches to typing.</p>
-      </section>
-
-      <section aria-labelledby="trust-h">
-        <span class="kicker">Safety and trust</span>
-        <h2 class="h" id="trust-h">The doctor decides. Always.</h2>
-        <div class="trust">
-          <div><span data-i="checkCircle"></span><p><b>AI drafts, the doctor approves.</b> Bharat Doctor never diagnoses or prescribes. Only the doctor's tap approves a prescription.</p></div>
-          <div><span data-i="checkCircle"></span><p><b>Consent before recording.</b> The patient is asked before a consultation is recorded. Audio is turned into notes and not stored.</p></div>
-          <div><span data-i="checkCircle"></span><p><b>A person confirms every change.</b> Voice commands at the desk show a preview first; nothing happens until someone confirms.</p></div>
-          <div><span data-i="checkCircle"></span><p><b>Your phones, your computers.</b> No tablets or special hardware to buy. Patients use their own phones; no app store needed.</p></div>
-        </div>
-      </section>
-
-      <section id="register" aria-labelledby="reg-h">
-        <div class="reg">
-          <div>
-            <span class="kicker">Founding clinics</span>
-            <h2 class="h" id="reg-h">Register your clinic</h2>
-            <p class="lead">Tell us about your clinic. Our team will contact you personally, show you Bharat Doctor and set it up with you.</p>
-            <ul class="why">
-              <li>Registering does not create an account or start anything automatically.</li>
-              <li>We contact you on the channel you choose: a call, WhatsApp or email.</li>
-              <li>Please don't include any patient information.</li>
-            </ul>
-          </div>
-          <div id="reg-box">
-            <form class="card" id="reg-form" novalidate>
-              <div class="two">
-                <div class="f"><label for="clinic_name">Clinic name <span class="req">*</span></label><input class="input" id="clinic_name" name="clinic_name" autocomplete="organization" maxlength="120" required><span class="err" id="e-clinic_name"></span></div>
-                <div class="f"><label for="contact_name">Doctor or owner name <span class="req">*</span></label><input class="input" id="contact_name" name="contact_name" autocomplete="name" maxlength="80" required><span class="err" id="e-contact_name"></span></div>
-              </div>
-              <div class="f"><label for="mobile">Mobile number (WhatsApp preferred) <span class="req">*</span></label><input class="input" id="mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="10-digit mobile number" maxlength="16" required><span class="err" id="e-mobile"></span></div>
-              <div class="two">
-                <div class="f"><label for="city">City <span class="req">*</span></label><input class="input" id="city" name="city" autocomplete="address-level2" maxlength="60" required><span class="err" id="e-city"></span></div>
-                <div class="f"><label for="locality">Area or locality <span class="req">*</span></label><input class="input" id="locality" name="locality" autocomplete="address-level3" maxlength="80" required><span class="err" id="e-locality"></span></div>
-              </div>
-              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Number of doctors <span class="req">*</span></legend>
-                <div class="opts"><label><input type="radio" name="doctors" value="1">1</label><label><input type="radio" name="doctors" value="2-3">2–3</label><label><input type="radio" name="doctors" value="4-6">4–6</label><label><input type="radio" name="doctors" value="7+">7+</label></div><span class="err" id="e-doctors"></span></fieldset>
-              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Patients per day, approximately <span class="req">*</span></legend>
-                <div class="opts"><label><input type="radio" name="daily_patients" value="<30">Under 30</label><label><input type="radio" name="daily_patients" value="30-60">30–60</label><label><input type="radio" name="daily_patients" value="60-100">60–100</label><label><input type="radio" name="daily_patients" value="100+">100+</label></div><span class="err" id="e-daily_patients"></span></fieldset>
-              <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">How should we contact you? <span class="req">*</span></legend>
-                <div class="opts"><label><input type="radio" name="contact_pref" value="call">Phone call</label><label><input type="radio" name="contact_pref" value="whatsapp">WhatsApp</label><label><input type="radio" name="contact_pref" value="email">Email</label></div><span class="err" id="e-contact_pref"></span></fieldset>
-              <div class="f"><label for="email">Email <span class="muted small" id="email-hint">(optional)</span></label><input class="input" id="email" name="email" type="email" autocomplete="email" maxlength="120"><span class="err" id="e-email"></span></div>
-              <details class="more"><summary>Add more details (optional)</summary>
-                <div class="grid">
-                  <div class="two">
-                    <div class="f"><label for="specialty">Specialty</label><input class="input" id="specialty" name="specialty" maxlength="80" placeholder="e.g. General medicine, Paediatrics"></div>
-                    <div class="f"><label for="current_software">Current software</label><input class="input" id="current_software" name="current_software" maxlength="80" placeholder="None, paper, or the software's name"></div>
-                  </div>
-                  <fieldset class="f" style="border:0;padding:0;margin:0"><legend class="lbl">Languages your patients speak</legend>
-                    <div class="opts"><label><input type="checkbox" name="languages" value="te">Telugu</label><label><input type="checkbox" name="languages" value="hi">Hindi</label><label><input type="checkbox" name="languages" value="kn">Kannada</label><label><input type="checkbox" name="languages" value="en">English</label><label><input type="checkbox" name="languages" value="ta">Tamil</label><label><input type="checkbox" name="languages" value="ur">Urdu</label><label><input type="checkbox" name="languages" value="other">Other</label></div></fieldset>
-                  <div class="f"><label for="best_time">Best time to call</label><input class="input" id="best_time" name="best_time" maxlength="60" placeholder="e.g. weekdays after 2 PM"></div>
-                  <div class="f"><label for="message">Message</label><textarea class="input" id="message" name="message" rows="3" maxlength="500" placeholder="Anything you'd like us to know (no patient information, please)"></textarea></div>
-                </div>
-              </details>
-              <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-              <div class="f"><label class="consent"><input type="checkbox" id="consent" name="consent"><span>I agree that the Bharat Doctor team may contact me about my registration. <span class="req">*</span></span></label><span class="err" id="e-consent"></span></div>
-              <div class="banner critical" id="reg-err" hidden></div>
-              <button class="btn primary lg block" type="submit" id="reg-submit">Register my clinic</button>
-            </form>
-          </div>
-        </div>
-      </section>
-
-      <section id="faq" class="faq" aria-labelledby="faq-h">
-        <span class="kicker">Questions</span>
-        <h2 class="h" id="faq-h">Frequently asked</h2>
-        <details><summary>What happens after I register?</summary><p>You get a reference number. Our team contacts you on the channel you chose, shows you the product, and if it fits your clinic, sets it up with you in person.</p></details>
-        <details><summary>Do we need to buy tablets or other hardware?</summary><p>No. Bharat Doctor runs in the browser on the phones and computers your clinic already uses. Patients use their own phones.</p></details>
-        <details><summary>Which languages does it support?</summary><p>Telugu, Hindi, Kannada and English, for speaking, reading and listening.</p></details>
-        <details><summary>Does the AI make medical decisions?</summary><p>No. It turns speech into text and drafts notes and prescriptions. The doctor reviews and approves everything; nothing reaches the patient without the doctor's approval.</p></details>
-        <details><summary>Is the demo using real patients?</summary><p>No. The demo clinic and all its patients are fictional. Please don't enter real patient information in the demo.</p></details>
+      <div id="relay-story" aria-label="The connected clinic experience">
+        <noscript><p>Enable JavaScript for the interactive journey, or open <a href="/experience">the guided demo</a>.</p></noscript>
+      </div>
+      <section class="relay-finale" id="story-complete" aria-labelledby="finale-title" hidden>
+        <div class="relay-eyebrow"><span></span> THE HUMAN RELAY · COMPLETE</div><h2 id="finale-title">One story.<br><em>Care continues.</em></h2><p id="relay-finale-summary">You have seen how a single fictional visit connects the entire clinic.</p><div id="relay-receipt"></div><div class="relay-finale-actions"><button class="relay-outline" id="relay-replay" type="button">Watch again</button><a class="relay-primary" href="/register">Register your clinic <span aria-hidden="true">→</span></a></div>
       </section>
     </div>
   </main>
@@ -280,12 +65,23 @@
     <div class="wrap">
       <span>© Bharat Doctor · Working prototype</span>
       <span id="live"><span class="pulse"></span><span id="live-t">Checking…</span></span>
-      <a href="/api/status">Service status</a>
+      <a href="/explore#faq">Safety &amp; FAQ</a>
+      <a href="/explore#demo-section">Explore roles</a>
+      <a href="/app">Patient app</a>
+      <a href="/staff">Staff sign in</a>
       <a href="https://github.com/SaiSk-9999/bharat-doctor" rel="noopener">Source code</a>
-      <span>If the page is slow the first time, the server is waking up (up to a minute).</span>
+      <span>Demo clinic: fictional data.</span>
     </div>
   </footer>
 
+  <div class="journey-invite" id="journey-invite" hidden>
+    <div class="invite-card" id="invite-card" hidden><button type="button" class="invite-close" id="invite-close" aria-label="Dismiss invitation">×</button><small>MEET BHARAT DOCTOR</small><h3>What if one conversation could simplify an entire clinic visit?</h3><p>Try it yourself in a private fictional clinic.</p><a class="btn primary block" href="#story" id="invite-start">Start the experience →</a><a class="invite-secondary" href="/explore#demo-section" id="invite-explore">Explore independently</a><button class="invite-secondary" id="invite-later" type="button">Not now</button></div>
+    <button class="invite-orb" type="button" id="invite-toggle" aria-label="Experience Bharat Doctor" aria-expanded="false" aria-controls="invite-card"><img src="/icons/bharat-doctor-symbol.png" alt=""><span>Experience<br>Bharat Doctor</span></button>
+  </div>
+  <link rel="stylesheet" href="/css/landing-journey.css">
   <script type="module" src="/js/landing.js"></script>
+  <template id="bd-handset-hardware"><span class="bd-device-switch" aria-hidden="true"></span><span class="bd-volume-up" aria-hidden="true"></span><span class="bd-volume-down" aria-hidden="true"></span><span class="bd-power" aria-hidden="true"></span></template>
+  <template id="bd-handset-status"><div class="bd-status" aria-hidden="true"><span class="bd-time">9:41</span><div class="phone-island"><i></i></div><div class="bd-indicators"><svg viewBox="0 0 19 12" width="15" height="10" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 18 13" width="14" height="11" aria-hidden="true"><path d="M1 3.5a12 12 0 0 1 16 0M4 6.5a7.5 7.5 0 0 1 10 0M7 9.5a3 3 0 0 1 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="12" r="1"/></svg><svg viewBox="0 0 25 13" width="20" height="11" aria-hidden="true"><rect x="0.8" y="0.8" width="21" height="11.4" rx="3" fill="none" stroke="currentColor" opacity=".65" stroke-width="1.4"/><rect x="3" y="3" width="16.6" height="7" rx="1.2"/><path d="M23 4.5h1v4h-1z" opacity=".65"/></svg></div></div></template>
+  <script type="module" src="/js/relay.js"></script>
 </body>
 </html>

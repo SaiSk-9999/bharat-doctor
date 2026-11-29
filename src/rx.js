@@ -91,7 +91,7 @@ function assertDoctorFor(staff, appt) {
 }
 
 export function ensureDraft(appointmentId, staff) {
-  const appt = getAppointment(appointmentId);
+  const appt = getAppointment(appointmentId, staff.clinic_id ?? 1);
   if (!appt) throw new AppError('not_found', 'Appointment not found.', 404);
   assertDoctorFor(staff, appt);
   const cur = currentRx(appointmentId);
@@ -104,11 +104,20 @@ export function ensureDraft(appointmentId, staff) {
   return shape(one('SELECT * FROM prescriptions WHERE id = ?', Number(r.lastInsertRowid)));
 }
 
-export function saveDraft(rxId, body, staff) {
-  const rx = one('SELECT * FROM prescriptions WHERE id = ?', rxId);
+export function staffPrescription(rxId, staff) {
+  const rx = one(`SELECT r.* FROM prescriptions r JOIN appointments a ON a.id = r.appointment_id
+    JOIN patients p ON p.id = r.patient_id AND p.id = a.patient_id AND p.clinic_id = a.clinic_id
+    JOIN doctors d ON d.id = r.doctor_id AND d.id = a.doctor_id AND d.clinic_id = a.clinic_id
+    WHERE r.id = ? AND a.clinic_id = ?`, rxId, staff.clinic_id ?? 1);
   if (!rx) throw new AppError('not_found', 'Prescription not found.', 404);
+  if (staff.role === 'doctor') assertDoctorFor(staff, rx);
+  return shape(rx);
+}
+
+export function saveDraft(rxId, body, staff) {
+  const rx = staffPrescription(rxId, staff);
+  assertDoctorFor(staff, rx);
   if (rx.status !== 'draft') throw new AppError('locked', 'This prescription is approved. Start an edit to create a new version.', 409);
-  assertDoctorFor(staff, getAppointment(rx.appointment_id));
   const items = (body.items || []).map(normaliseItem);
   run('UPDATE prescriptions SET items = ?, advice = ?, tests = ?, follow_up_date = ?, diagnosis_note = ? WHERE id = ?',
     JSON.stringify(items), body.advice || null, body.tests || null, body.follow_up_date || null, body.diagnosis_note ?? rx.diagnosis_note, rxId);
@@ -228,9 +237,8 @@ export function approvalIssues(rx) {
 
 export function approve(rxId, staff) {
   const res = tx(() => {
-    const rx = shape(one('SELECT * FROM prescriptions WHERE id = ?', rxId));
-    if (!rx) throw new AppError('not_found', 'Prescription not found.', 404);
-    const appt = getAppointment(rx.appointment_id);
+    const rx = staffPrescription(rxId, staff);
+    const appt = getAppointment(rx.appointment_id, staff.clinic_id ?? 1);
     assertDoctorFor(staff, appt);
     if (rx.status === 'approved') return { rx, already: true, appt }; // idempotent: a double tap does nothing twice
     if (rx.status !== 'draft') throw new AppError('locked', 'This version was replaced by a newer one.', 409);
@@ -250,7 +258,7 @@ export function approve(rxId, staff) {
     return { rx: shape(one('SELECT * FROM prescriptions WHERE id = ?', rxId)), appt, already: false };
   });
   if (!res.already) {
-    emitBoth('rx', { appointmentId: res.appt.id }, [res.appt.patient_id]);
+    emitBoth('rx', { appointmentId: res.appt.id }, [res.appt.patient_id], res.appt.clinic_id);
     prepareVoice(rxId);
   }
   return res.rx;
@@ -329,6 +337,10 @@ export function voiceState(rxId) {
 export function prepareVoice(rxId, { force = false } = {}) {
   const st = voiceState(rxId);
   if (!st || st.status === 'ready' || !keys.sarvam) return st;
+  if (process.env.EXPERIENCE_LIVE_VOICE !== '1' && one('SELECT 1 FROM prescriptions r JOIN patients p ON p.id=r.patient_id JOIN experience_sessions e ON e.clinic_id=p.clinic_id WHERE r.id=?',rxId)) {
+    run("UPDATE prescriptions SET voice_status='unavailable' WHERE id=?",rxId);
+    return {...st,status:'unavailable',providerConfigured:false};
+  }
   if (inFlight.has(rxId)) return { ...st, status: 'preparing' };
   if (!force && st.status === 'failed' && Date.now() - (lastTry.get(rxId) || 0) < 15000) return st;
   lastTry.set(rxId, Date.now());
@@ -363,7 +375,7 @@ export async function makeVoiceNote(rxId) {
     run("UPDATE prescriptions SET voice_status = 'failed' WHERE id = ?", rxId);
     console.warn('[rx] voice note failed:', err.message);
   }
-  emitBoth('rx', { rxId }, [rx.patient_id]);
+  emitBoth('rx', { rxId }, [rx.patient_id], getAppointment(rx.appointment_id)?.clinic_id);
 }
 
 export function recordPlay(rxId, where) {

@@ -36,6 +36,7 @@ app.set('trust proxy', true);
 app.use(express.json());
 app.use('/api', staffRoutes);
 app.use('/api/patient', patientRoutes);
+app.use((await import('../src/routes/print.js')).default);
 app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, code: err.code, issues: err.issues }));
 const server = app.listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -174,6 +175,10 @@ test('8. desk and doctor calendars show the new booking', async () => {
 test('9. next day: patient returns, desk checks in by token, doctor sees the history', async () => {
   setClock(`${TUE}T04:00:00Z`); // 09:30 IST
   assert.equal(todayISO(), TUE);
+  // Staff credentials expire after one shift; next day requires a fresh sign-in.
+  assert.equal((await desk('/api/staff/me')).status, 401);
+  ok(await desk('/api/staff/login', { staffId: 4, pin: '5846' }), 'new shift desk sign-in');
+  ok(await doctor('/api/staff/login', { staffId: 1, pin: '5813' }), 'new shift doctor sign-in');
   const t = ok(await phone('/api/patient/today'), 'today');
   assert.equal(t.appointments[0].id, ctx.visit2.id);
   const f = ok(await desk('/api/checkin/find', { query: String(ctx.visit2.token) }), 'find by token');
@@ -187,4 +192,200 @@ test('9. next day: patient returns, desk checks in by token, doctor sees the his
   assert.equal(h.rx_items[0].drug, 'Paracetamol');
   assert.equal(c.lastRx.id, ctx.rxId);
   assert.ok(c.followUps.some((x) => x.due === TUE && x.state === 'on_time'));
+});
+
+test('staff clinical routes keep two clinics’ records isolated', async () => {
+  const { createClinic, saveDoctor, saveStaff } = await import('../src/clinic.js');
+  const { registerVisit } = await import('../src/patients.js');
+  const clinicB = createClinic('Second Test Clinic', { name: 'Fixture founder' });
+  const owner = { name: 'Fixture owner', role: 'owner', clinic_id: clinicB.id };
+  const docB = saveDoctor({ name: 'Second Clinic Doctor', sessions: [{ weekday: 2, start: '09:00', end: '13:00' }] }, owner, clinicB.id);
+  const staffId = saveStaff({ name: 'Second Clinic Owner', role: 'owner', doctor_id: docB.id, pin: '5835' }, owner, clinicB.id);
+  run('UPDATE staff SET must_change_pin = 0 WHERE id = ?', staffId);
+  const actor = { ...owner, id: staffId, doctor_id: docB.id };
+  const visitB = registerVisit({ phone: '9988776655', name: 'Second Clinic Patient', doctorId: docB.id, date: TUE, time: '10:00' }, actor);
+  const idB = visitB.appointment.id;
+  const idA = ctx.visit2.id;
+  const patientA = one('SELECT patient_id FROM appointments WHERE id = ?', idA).patient_id;
+  const uploadId = Number(run("INSERT INTO uploads (patient_id, kind, title, source, created_at) VALUES (?, 'report', 'Synthetic report', 'patient', ?)", patientA, new Date().toISOString()).lastInsertRowid);
+  run('INSERT INTO staff_sessions (token, staff_id, created_at) VALUES (?, ?, ?)', 'circle-clinic-b', staffId, Date.now());
+  const staffB = (path, body, method = body ? 'POST' : 'GET') => fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', cookie: 'bd_staff=circle-clinic-b' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  ok(await doctor(`/api/consult/${idA}`), 'owner can read their own consultation');
+  assert.equal((await staffB(`/api/consult/${idB}`)).status, 200);
+  assert.equal((await doctor(`/api/consult/${idB}`)).status, 404);
+  for (const [path, body, method] of [
+    [`/api/appointments/${idA}`],
+    [`/api/consult/${idA}`],
+    [`/api/consult/${idA}/notes`, { text: 'Unexpected note' }],
+    [`/api/consult/${idA}/recording`, { patientConsent: true }],
+    [`/api/consult/${idA}/rx/draft`, {}],
+    [`/api/appointments/${idA}/vitals`, { weight: 60 }],
+    [`/api/rx/${ctx.rxId}/issues`],
+    [`/api/rx/${ctx.rxId}`, { items: [] }, 'PUT'],
+    [`/api/rx/${ctx.rxId}/approve`, {}],
+    [`/api/rx/${ctx.rxId}/play`, {}],
+    [`/api/uploads/${uploadId}/open`, {}],
+  ]) {
+    assert.equal((await staffB(path, body, method)).status, 404, path);
+  }
+  assert.equal((await desk(`/api/appointments/${idB}/cancel`, { reason: 'Fixture' })).status, 404);
+  assert.equal((await desk(`/api/appointments/${idB}/reschedule`, { date: TUE, time: '10:15' })).status, 404);
+  assert.equal((await staffB(`/api/appointments/${idB}/reschedule`, { doctorId: 1, date: TUE, time: '10:15' })).status, 404);
+  assert.equal(one('SELECT doctor_id FROM appointments WHERE id = ?', idB).doctor_id, docB.id);
+
+  const schedule = await import('../src/schedule.js');
+  const clinicA = { role: 'owner', clinic_id: 1 };
+  assert.throws(() => schedule.setStatus(idB, 'waiting', clinicA), { code: 'not_found' });
+  assert.throws(() => schedule.blockRange({ doctorId: docB.id, date: TUE, start: '11:00', end: '11:30', reason: 'break' }, clinicA), { code: 'no_doctor' });
+  const { blockId } = schedule.blockRange({ doctorId: docB.id, date: TUE, start: '11:00', end: '11:30', reason: 'break' }, actor);
+  assert.equal((await doctor(`/api/blocks/${blockId}`, undefined, 'DELETE')).status, 404);
+  assert.throws(() => schedule.unblock(blockId, clinicA), { code: 'not_found' });
+  assert.equal((await staffB(`/api/blocks/${blockId}`, undefined, 'DELETE')).status, 200);
+
+  const mismatched = Number(run(`INSERT INTO appointments
+    (doctor_id, patient_id, date, time, token_no, status, source, created_at, clinic_id)
+    VALUES (?, ?, ?, '12:15', 999, 'registered', 'desk', ?, ?)`,
+    docB.id, patientA, TUE, new Date().toISOString(), clinicB.id).lastInsertRowid);
+  assert.equal(schedule.getAppointment(mismatched, clinicB.id), null);
+  assert.equal(schedule.waitFor(mismatched), null);
+  assert.ok(schedule.queue(docB.id, TUE).active.every((row) => row.id !== mismatched));
+  const { findByToken } = await import('../src/visits.js');
+  assert.deepEqual(findByToken('999', null, clinicB.id), []);
+  run('DELETE FROM appointments WHERE id = ?', mismatched);
+
+  const patientResultsB = await (await staffB('/api/patients/search?q=Second')).json();
+  assert.deepEqual(patientResultsB.people.map((person) => person.id), [visitB.patientId]);
+  assert.deepEqual(patientResultsB.people[0].visits.map((visit) => visit.id), [idB]);
+  assert.equal(patientResultsB.people[0].phone, undefined);
+  assert.deepEqual(ok(await desk('/api/patients/search?q=Second'), 'Clinic A patient search').people, []);
+  const billVisitsB = await (await staffB(`/api/billing/visits?date=${TUE}`)).json();
+  assert.deepEqual(billVisitsB.visits.map((visit) => visit.id), [idB]);
+  assert.ok(ok(await desk(`/api/billing/visits?date=${TUE}`), 'Clinic A billing workspace').visits.every((visit) => visit.id !== idB));
+
+  const overviewB = await (await staffB(`/api/owner/overview?date=${TUE}`)).json();
+  assert.equal(overviewB.summary.total, 1);
+  assert.deepEqual(overviewB.perDoctor.map((entry) => entry.doctor.id), [docB.id]);
+  const { audit } = await import('../src/db.js');
+  audit(actor, 'fixture.clinic_b', 'appointment', idB);
+  const auditB = await (await staffB('/api/audit?q=fixture.clinic_b')).json();
+  const auditA = ok(await doctor('/api/audit?q=fixture.clinic_b'), 'Clinic A audit');
+  assert.match(JSON.stringify(auditB), /fixture\.clinic_b/);
+  assert.doesNotMatch(JSON.stringify(auditA), /fixture\.clinic_b/);
+
+  const bills = await import('../src/billing.js');
+  const bill = bills.ensureDraft(idB, clinicB.id, actor);
+  bills.setItems(bill.id, clinicB.id, [{ name: 'Fixture consultation', unitPricePaise: 25000 }], actor);
+  bills.issueBill(bill.id, clinicB.id, actor);
+  const paymentActor = { name: 'Fixture payment recorder', role: 'desk', clinic_id: clinicB.id };
+  const pays = bills.recordPayment(bill.id, clinicB.id, { amountPaise: 20000, method: 'upi', reference: 'fixture-upi' }, paymentActor);
+  const unpaid = await (await staffB('/api/voice/command', { text: 'Which bills are unpaid?' })).json();
+  assert.equal(unpaid.status, 'answer');
+  assert.match(JSON.stringify(unpaid.items), /250\.00/);
+  bills.verifyPayment(pays.payments[0].id, clinicB.id, actor);
+  const query = { text: 'How much confirmed UPI did we receive today?' };
+  const collectionsB = await (await staffB('/api/voice/command', query)).json();
+  assert.equal(collectionsB.status, 'answer');
+  assert.match(JSON.stringify(collectionsB.items), /200\.00/);
+  const collectionsA = ok(await desk('/api/voice/command', query), 'Clinic A collections');
+  assert.equal(collectionsA.items[0].value, '₹0.00');
+
+  const voiceB = await (await staffB('/api/voice/command', { text: `Token ${visitB.appointment.token_no}. BP 130 by 80, sugar 120, weight 64` })).json();
+  assert.equal(voiceB.status, 'preview');
+  assert.match(JSON.stringify(voiceB), /Second Clinic Patient/);
+  assert.doesNotMatch(JSON.stringify(voiceB), /Test Meena/);
+  const wrongContext = ok(await desk('/api/voice/command', { text: 'Take vitals', ctx: { appointmentId: idB } }), 'foreign voice context');
+  assert.doesNotMatch(JSON.stringify(wrongContext), /Second Clinic Patient/);
+  const otherConfirmation = ok(await desk(`/api/voice/command/${voiceB.id}/confirm`, {}), 'foreign voice confirmation');
+  assert.equal(otherConfirmation.status, 'expired');
+
+  const { staffAlert } = await import('../src/notices.js');
+  const alertB = staffAlert('kiosk_help', 'warning', 'Second clinic needs help', {}, null, clinicB.id);
+  const alertsA = ok(await desk('/api/alerts'), 'Clinic A alerts');
+  assert.ok(alertsA.alerts.every((alert) => alert.id !== alertB));
+  const alertsB = await (await staffB('/api/alerts')).json();
+  assert.deepEqual(alertsB.alerts.map((alert) => alert.id), [alertB]);
+  assert.equal((await desk(`/api/alerts/${alertB}/ack`, {})).status, 404);
+  assert.equal((await staffB(`/api/alerts/${alertB}/ack`, {})).status, 200);
+
+  const callB = Number(run('INSERT INTO call_list (patient_id, appointment_id, message, created_at) VALUES (?, ?, ?, ?)',
+    visitB.patientId, idB, 'Second clinic callback', new Date().toISOString()).lastInsertRowid);
+  assert.equal((await desk(`/api/calls/${callB}/done`, {})).status, 404);
+  const listCallsA = ok(await desk('/api/calls'), 'Clinic A call list');
+  assert.ok(listCallsA.calls.every((call) => call.id !== callB));
+  const listCallsB = await (await staffB('/api/calls')).json();
+  assert.deepEqual(listCallsB.calls.map((call) => call.id), [callB]);
+  const opdB = await (await staffB('/api/opd/tasks')).json();
+  assert.equal(opdB.calls, 1);
+  assert.equal((await staffB(`/api/calls/${callB}/done`, {})).status, 200);
+
+  const { visitCodeFor } = await import('../src/visits.js');
+  const qrB = visitCodeFor(idB, visitB.patientId).payload;
+  assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
+  assert.equal((await desk(`/api/appointments/${idB}/checkin`, {})).status, 404);
+  assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 200);
+  const detailB = await (await staffB(`/api/appointments/${idB}`)).json();
+  assert.equal(detailB.appointment.wait.ahead, 0);
+  assert.equal(one("SELECT 1 FROM notices WHERE patient_id = ? AND type = 'turn'", visitB.patientId), undefined);
+  assert.equal((await desk('/api/checkin/find', { query: qrB })).status, 404);
+  assert.equal((await staffB('/api/checkin/find', { query: qrB })).status, 409);
+  const token = String(visitB.appointment.token_no);
+  const matchesB = await (await staffB('/api/checkin/find', { query: token })).json();
+  assert.deepEqual(matchesB.matches.map((row) => row.id), [idB]);
+  const matchesA = ok(await desk('/api/checkin/find', { query: token }), 'Clinic A token search');
+  assert.ok(matchesA.matches.every((row) => row.id !== idB));
+
+  const exportsB = await (await staffB(`/api/export?from=${TUE}`)).json();
+  assert.deepEqual(exportsB.rows.map((row) => row.patient), ['Second Clinic Patient']);
+  for (const path of ['/api/export.csv', '/print/export']) {
+    const result = await staffB(`${path}?from=${TUE}`);
+    assert.equal(result.status, 200);
+    const content = await result.text();
+    assert.match(content, /Second Clinic Patient/);
+    assert.doesNotMatch(content, /Test Meena/);
+    if (path === '/print/export') assert.match(content, /Second Test Clinic/);
+  }
+  const exportsA = ok(await desk(`/api/export?from=${TUE}`), 'Clinic A export');
+  assert.ok(exportsA.rows.some((row) => row.patient === 'Test Meena'));
+  assert.ok(exportsA.rows.every((row) => row.patient !== 'Second Clinic Patient'));
+
+  const listB = await (await staffB('/api/vitals/next')).json();
+  assert.deepEqual([...listB.pending, ...listB.done].map((row) => row.id), [idB]);
+  const listA = ok(await desk('/api/vitals/next'), 'Clinic A vitals worklist');
+  assert.ok([...listA.pending, ...listA.done].every((row) => row.id !== idB));
+  assert.equal(one("SELECT 1 FROM notes WHERE text = 'Unexpected note'"), undefined);
+  assert.equal(one('SELECT opened_at FROM uploads WHERE id = ?', uploadId).opened_at, null);
+  ok(await doctor(`/api/uploads/${uploadId}/open`, {}), 'owner can mark their own upload opened');
+});
+
+test('desk can register and print a token for a patient without a mobile number', async () => {
+  const phonesBefore = one('SELECT count(*) AS n FROM phones').n;
+  const arrival = { phone: null, name: 'No Mobile Fixture', doctorId: 1, date: TUE, time: '11:30', complaint: 'Fixture visit' };
+  const visit = ok(await desk('/api/appointments', arrival), 'register without a contact');
+  assert.equal(visit.printablePin, null);
+  assert.equal(visit.appointment.phone, null);
+  assert.equal(one('SELECT count(*) AS n FROM phones').n, phonesBefore);
+
+  const match = ok(await desk('/api/patients/search?q=No%20Mobile'), 'find unlinked patient').people[0];
+  assert.equal(match.id, visit.patientId);
+  assert.equal(match.phoneLast4, null);
+  assert.equal((await desk(`/api/appointments/${visit.appointment.id}/reset-pin`, {})).status, 409);
+  const duplicate = await desk('/api/appointments', { ...arrival, patientId: visit.patientId });
+  assert.equal(duplicate.body.code, 'duplicate');
+  const consult = ok(await doctor(`/api/consult/${visit.appointment.id}`), 'read no-phone clinical workspace');
+  assert.equal(consult.patient.name, 'No Mobile Fixture');
+
+  const token = await fetch(base + `/print/slip/${visit.appointment.id}`, { headers: { cookie: 'bd_staff=circle-clinic-b' } });
+  assert.equal(token.status, 404);
+  // Use the original desk client's authorized session for the print view.
+  run('INSERT INTO staff_sessions (token, staff_id, created_at) VALUES (?, ?, ?)', 'fixture-print-session', 4, Date.now());
+  const slip = await fetch(base + `/print/slip/${visit.appointment.id}`, { headers: { cookie: 'bd_staff=fixture-print-session' } });
+  assert.equal(slip.status, 200);
+  const html = await slip.text();
+  assert.match(html, /Keep this slip/);
+  assert.doesNotMatch(html, /Add to Home screen|Your app PIN/);
 });

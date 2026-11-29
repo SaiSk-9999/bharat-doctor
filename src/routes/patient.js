@@ -1,9 +1,9 @@
 // Patient + family API (the installable app). Only APPROVED clinical content is ever returned.
-import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { one, all, run, json, nowISO, DATA_DIR } from '../db.js';
+import { clinicVoice, requireAssistantCredit } from '../voice-credits.js';
 import { keys } from '../config.js';
 import * as A from '../auth.js';
 import * as S from '../schedule.js';
@@ -17,7 +17,9 @@ import { detectRedFlag } from '../safety.js';
 import { staffAlert } from '../notices.js';
 import { todayISO, addDaysISO, label12 } from '../time.js';
 import { LANGS } from '../lang.js';
-import { ask, patientUpdates } from '../ask.js';
+import { patientUpdates } from '../ask.js';
+import { assistantInput, assistantTurn } from '../assistant.js';
+import { writeReport, readReport, discardReport } from '../report-storage.js';
 import { textToSpeech } from '../sarvam.js';
 import * as OTP from '../otp.js';
 import * as V from '../visits.js';
@@ -28,10 +30,45 @@ import { tx } from '../db.js';
 const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const sel = A.requireSelectedPatient;
+// The evaluator can use the real patient app, but never uploads private reports into a disposable demo.
+r.use((req,res,next) => {
+  const s = A.patientSession(req);
+  if (s && A.isExperienceGuest(s.phone) && req.method === 'POST' && req.path.startsWith('/uploads'))
+    return res.status(403).json({error:'This is a fictional experience. Do not upload real medical information.'});
+  next();
+});
+
+// Create a new temporary fictional identity, never impersonate existing patients.
+r.get('/demo/status', (req,res) => res.json({ enabled: A.demoGuestAllowed(A.clinicIdFromReq(req)) }));
+r.post('/demo', wrap((req,res) => {
+  const clinicId = A.clinicIdFromReq(req);
+  if (!A.demoGuestAllowed(clinicId)) throw new S.AppError('not_found','Demo unavailable.',404);
+  if (Object.keys(req.body || {}).length) throw new S.AppError('bad_request','Demo access does not accept patient details.',400);
+  const current = A.patientSession(req);
+  if (current) {
+    if (current.clinic_id === clinicId && A.isDemoGuest(current.phone)) return res.json({ok:true});
+    throw new S.AppError('signed_in','Please sign out before starting the fictional demo.',409);
+  }
+  limitGuesses(req);
+  const phone = 'demo-guest:' + randomUUID();
+  const name = 'Demo visitor ' + randomUUID().slice(0,4).toUpperCase();
+  const id = tx(() => {
+    run('INSERT INTO phones (phone,pin_hash,clinic_id) VALUES (?,?,?)', phone, A.hashPin(randomUUID()), clinicId);
+    return Number(run('INSERT INTO patients (phone,name,lang,created_at,clinic_id) VALUES (?,?,?,?,?)',phone,name,'en-IN',nowISO(),clinicId).lastInsertRowid);
+  });
+  A.startPatientSession(res,phone,id,clinicId);
+  emit('patient',{id},{staff:true,clinicId});
+  res.json({ok:true});
+}));
 
 r.post('/handoff', wrap((req, res) => {
-  const out = A.redeemHandoff(res, String(req.body.token || ''));
-  emit('handoff', {}, { kiosk: true });
+  const token=String(req.body.token||'');
+  const h=one('SELECT p.phone FROM handoffs h JOIN patients p ON p.id=h.patient_id WHERE h.token=?',token);
+  const current=A.patientSession(req);
+  if (A.isExperienceGuest(h?.phone) && current && !A.isDemoGuest(current.phone))
+    throw new S.AppError('signed_in','Sign out of your real patient account before opening a fictional experience.',409);
+  const out = A.redeemHandoff(res, token);
+  emit('handoff', {}, { kiosk: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', out.patientId)?.clinic_id });
   res.json(out);
 }));
 
@@ -40,7 +77,7 @@ r.post('/login', wrap((req, res) => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   if (!/^[6-9]\d{9}$/.test(phone)) throw new S.AppError('bad_phone', 'Enter your 10-digit mobile number.');
   if (!A.validPin(req.body.pin)) throw new S.AppError('bad_pin', 'Enter your 4-digit PIN.');
-  A.patientLogin(res, phone, String(req.body.pin));
+  A.patientLogin(res, phone, String(req.body.pin), A.clinicIdFromReq(req));
   res.json({ ok: true });
 }));
 r.post('/logout', (req, res) => {
@@ -50,17 +87,19 @@ r.post('/logout', (req, res) => {
 
 r.get('/me', A.requirePatient, (req, res) => {
   const s = req.patientSession;
-  const people = all('SELECT id, name, age, lang FROM patients WHERE phone = ? ORDER BY id', s.phone);
-  const phone = one('SELECT pin_plain_once FROM phones WHERE phone = ?', s.phone);
+  const people = all('SELECT id, name, age, lang FROM patients WHERE phone = ? AND clinic_id = ? ORDER BY id', s.phone, s.clinic_id);
+  const phone = one('SELECT pin_plain_once FROM phones WHERE phone = ? AND clinic_id = ?', s.phone, s.clinic_id);
   res.json({
-    clinic: clinicPublic(),
-    phoneLast4: s.phone.slice(-4),
+    clinic: clinicPublic(s.clinic_id),
+    phoneLast4: A.isDemoGuest(s.phone) ? null : s.phone.slice(-4),
+    demoGuest: A.isDemoGuest(s.phone),
+    experienceGuest: A.isExperienceGuest(s.phone),
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
     needsPin: !!phone?.pin_plain_once,
-    defaultPinLast4: A.defaultPinIsLast4(),
-    otp: OTP.otpStatus(),
-    voice: { tts: keys.sarvam },
+    defaultPinLast4: A.defaultPinIsLast4(s.clinic_id),
+    otp: OTP.otpStatus(s.clinic_id),
+    voice: clinicVoice(s.clinic_id),
   });
 });
 r.post('/select', A.requirePatient, wrap((req, res) => {
@@ -68,7 +107,7 @@ r.post('/select', A.requirePatient, wrap((req, res) => {
   res.json({ ok: true });
 }));
 r.post('/pin', A.requirePatient, wrap((req, res) => {
-  A.setPhonePin(req.patientSession.phone, String(req.body.pin || ''), req.patientSession.token);
+  A.setPhonePin(req.patientSession.phone, String(req.body.pin || ''), req.patientSession.token, req.patientSession.clinic_id);
   res.json({ ok: true });
 }));
 // ---------- Phone sign-up / new-device sign-in / PIN reset, verified by OTP (Part 0 §0.5) ----------
@@ -83,7 +122,7 @@ function limitGuesses(req) {
 }
 export const resetGuessLimits = () => guesses.clear();
 const cleanPhone = (v) => String(v || '').replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, '');
-const hasPeople = (phone) => !!one('SELECT 1 FROM patients WHERE phone = ?', phone);
+const hasPeople = (phone, clinicId) => !!one('SELECT 1 FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId);
 const GENDERS = ['female', 'male', 'other'];
 function profileInput(b) {
   const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -95,29 +134,35 @@ function profileInput(b) {
   return { name, age, gender, lang };
 }
 
-r.get('/otp/status', (req, res) => res.json({ ...OTP.otpStatus(), defaultPinLast4: A.defaultPinIsLast4() }));
+r.get('/otp/status', (req, res) => {
+  const clinicId = A.clinicIdFromReq(req);
+  res.json({ ...OTP.otpStatus(clinicId), defaultPinLast4: A.defaultPinIsLast4(clinicId) });
+});
 
 r.post('/otp/start', wrap((req, res) => {
   const purpose = req.body.purpose === 'reset' ? 'reset' : 'signin';
   // Signed in and resetting: use this session's phone, never one typed by the client.
   const s = A.patientSession(req);
   const phone = purpose === 'reset' && s ? s.phone : cleanPhone(req.body.phone);
-  res.json(OTP.startOtp(phone, purpose, req.ip));
+  const clinicId = purpose === 'reset' && s ? s.clinic_id : A.clinicIdFromReq(req);
+  if (purpose === 'reset' && s) A.setCookie(res, 'bd_clinic', clinicId, 90 * 86400000);
+  res.json(OTP.startOtp(phone, purpose, req.ip, clinicId));
 }));
 
 r.post('/otp/verify', wrap((req, res) => {
   limitGuesses(req);
-  const v = OTP.verifyOtp(req.body.challengeId, String(req.body.code || ''));
-  if (v.purpose === 'signin' && hasPeople(v.phone)) {
+  const clinicId = A.clinicIdFromReq(req);
+  const v = OTP.verifyOtp(req.body.challengeId, String(req.body.code || ''), clinicId);
+  if (v.purpose === 'signin' && hasPeople(v.phone, clinicId)) {
     // Known number on a new device: the verified code signs in. Family members on this phone are listed next.
-    OTP.consumeProof(v.proof, 'signin');
-    const people = all('SELECT id FROM patients WHERE phone = ?', v.phone);
-    A.startPatientSession(res, v.phone, people.length === 1 ? people[0].id : null);
+    OTP.consumeProof(v.proof, 'signin', clinicId);
+    const people = all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', v.phone, clinicId);
+    A.startPatientSession(res, v.phone, people.length === 1 ? people[0].id : null, clinicId);
     OTP.logOtp('patient.otp_signin', v.phone);
     return res.json({ ok: true, signedIn: true });
   }
-  if (v.purpose === 'reset' && !hasPeople(v.phone)) {
-    OTP.consumeProof(v.proof, 'reset');
+  if (v.purpose === 'reset' && !hasPeople(v.phone, clinicId)) {
+    OTP.consumeProof(v.proof, 'reset', clinicId);
     throw new S.AppError('unknown_phone', 'There is no profile on this number yet. Please sign up instead.', 404);
   }
   res.json({ ok: true, proof: v.proof, purpose: v.purpose, isNew: v.purpose === 'signin' });
@@ -126,24 +171,25 @@ r.post('/otp/verify', wrap((req, res) => {
 // New phone: first profile. The PIN starts as the last 4 digits of the mobile (demo/fictional-data clinics),
 // or a PIN the person chooses; it can be changed later in the profile.
 r.post('/signup', wrap((req, res) => {
-  const phone = OTP.proofPhone(req.body.proof, 'signin');
+  const clinicId = A.clinicIdFromReq(req);
+  const phone = OTP.proofPhone(req.body.proof, 'signin', clinicId);
   if (!phone) throw new S.AppError('otp_proof', 'Your phone check has expired. Please verify your number again.', 401);
   const p = profileInput(req.body);
-  const start = A.startingPin(phone);
+  const start = A.startingPin(phone, clinicId);
   const pin = req.body.pin ? String(req.body.pin) : start.pin;
   if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
-  if (hasPeople(phone)) throw new S.AppError('phone_exists', 'This number already has a profile. Please sign in.', 409);
+  if (hasPeople(phone, clinicId)) throw new S.AppError('phone_exists', 'This number already has a profile. Please sign in.', 409);
   const id = tx(() => {
-    OTP.consumeProof(req.body.proof, 'signin');
+    OTP.consumeProof(req.body.proof, 'signin', clinicId);
     // A real-data clinic (random starting PIN) shows it once via needsPin; demo clinics start on the last 4 digits.
     const plainOnce = req.body.pin ? null : start.plainOnce;
-    if (one('SELECT 1 FROM phones WHERE phone = ?', phone)) run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', A.hashPin(pin), plainOnce, phone);
-    else run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, A.hashPin(pin), plainOnce);
-    return Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+    if (one('SELECT 1 FROM phones WHERE phone = ? AND clinic_id = ?', phone, clinicId)) run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', A.hashPin(pin), plainOnce, phone, clinicId);
+    else run('INSERT INTO phones (phone, pin_hash, pin_plain_once, clinic_id) VALUES (?,?,?,?)', phone, A.hashPin(pin), plainOnce, clinicId);
+    return Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO(), clinicId).lastInsertRowid);
   });
-  A.startPatientSession(res, phone, id);
+  A.startPatientSession(res, phone, id, clinicId);
   OTP.logOtp('patient.signup', phone);
-  emit('patient', { id });
+  emit('patient', { id }, { staff: true, clinicId });
   res.json({ ok: true, patientId: id });
 }));
 
@@ -151,28 +197,31 @@ r.post('/signup', wrap((req, res) => {
 r.post('/pin/reset', wrap((req, res) => {
   const pin = String(req.body.pin || '');
   if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
-  const phone = OTP.consumeProof(req.body.proof, 'reset');
-  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ?', phone);
-  A.setPhonePin(phone, pin);
-  const people = all('SELECT id FROM patients WHERE phone = ?', phone);
+  const clinicId = A.clinicIdFromReq(req);
   const s = A.patientSession(req);
-  A.startPatientSession(res, phone, s?.phone === phone && s.patient_id ? s.patient_id : people.length === 1 ? people[0].id : null);
+  const phone = OTP.consumeProof(req.body.proof, 'reset', clinicId);
+  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  A.setPhonePin(phone, pin, null, clinicId);
+  const people = all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId);
+  A.startPatientSession(res, phone, s?.phone === phone && s.clinic_id === clinicId && s.patient_id ? s.patient_id : people.length === 1 ? people[0].id : null, clinicId);
   OTP.logOtp('patient.pin_reset_self', phone);
   res.json({ ok: true });
 }));
 
 // Family on one phone: add another person. The phone number never merges people; same name twice is refused.
 r.post('/people', A.requirePatient, wrap((req, res) => {
+  if (A.isDemoGuest(req.patientSession.phone)) throw new S.AppError('demo_guest','Demo visitors use a single fictional profile.',403);
   const p = profileInput(req.body);
   const phone = req.patientSession.phone;
+  const clinicId = req.patientSession.clinic_id;
   const key = p.name.toLowerCase();
-  if (all('SELECT name FROM patients WHERE phone = ?', phone).some((x) => x.name.trim().toLowerCase() === key)) {
+  if (all('SELECT name FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId).some((x) => x.name.trim().toLowerCase() === key)) {
     throw new S.AppError('person_exists', 'Someone with this name is already on this phone. Choose them from the list.', 409);
   }
-  if (all('SELECT id FROM patients WHERE phone = ?', phone).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
-  const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+  if (all('SELECT id FROM patients WHERE phone = ? AND clinic_id = ?', phone, clinicId).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
+  const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO(), clinicId).lastInsertRowid);
   run('UPDATE patient_sessions SET patient_id = ? WHERE token = ?', id, req.patientSession.token);
-  emit('patient', { id });
+  emit('patient', { id }, { staff: true, clinicId });
   res.json({ ok: true, patientId: id });
 }));
 
@@ -181,15 +230,23 @@ r.post('/language', sel, wrap((req, res) => {
   run('UPDATE patients SET lang = ? WHERE id = ?', req.body.lang, req.patientId);
   res.json({ ok: true });
 }));
-r.get('/events', A.requirePatient, (req, res) => subscribe(req, res, { kind: 'patient', patientIds: req.patientSession.patientIds }));
+r.get('/events', A.requirePatient, (req, res) => subscribe(req, res, {
+  kind: 'patient', patientIds: req.patientSession.patientIds,
+  authorized: () => {
+    const current = A.patientSession(req);
+    return current?.clinic_id === req.patientSession.clinic_id
+      && req.patientSession.patientIds.every((id) => current.patientIds.includes(id));
+  },
+}));
 
 // ---------- Today ----------
 r.get('/today', sel, (req, res) => {
   const today = todayISO();
-  const rows = all(`SELECT a.id FROM appointments a WHERE a.patient_id = ? AND a.date >= ? AND a.status NOT IN ('done','no_show')
-    ORDER BY a.date, a.time LIMIT 5`, req.patientId, today);
-  const cancelled = all(`SELECT a.id FROM appointments a WHERE a.patient_id = ? AND a.date >= ? AND a.status = 'cancelled' ORDER BY a.date, a.time LIMIT 3`, req.patientId, today);
-  const appts = rows.map((x) => S.getAppointment(x.id)).filter((a) => a.status !== 'cancelled').map((a) => ({
+  const clinicId = req.patientSession.clinic_id;
+  const rows = all(`SELECT a.id FROM appointments a WHERE a.clinic_id = ? AND a.patient_id = ? AND a.date >= ? AND a.status NOT IN ('done','no_show')
+    ORDER BY a.date, a.time LIMIT 5`, clinicId, req.patientId, today);
+  const cancelled = all(`SELECT a.id FROM appointments a WHERE a.clinic_id = ? AND a.patient_id = ? AND a.date >= ? AND a.status = 'cancelled' ORDER BY a.date, a.time LIMIT 3`, clinicId, req.patientId, today);
+  const appts = rows.map((x) => S.getAppointment(x.id, clinicId)).filter((a) => a && a.status !== 'cancelled').map((a) => ({
     id: a.id, date: a.date, time: a.time, label: a.label, token: a.token_no, doctor: a.doctor, doctorId: a.doctor_id, status: a.status, checkedIn: !!a.checked_in_at, canCancel: !a.checked_in_at && ['registered', 'vitals', 'waiting'].includes(a.status),
     urgent: !!a.red_flag, needsConfirmation: !!a.needs_confirmation, movedFrom: a.moved_from, moveReason: a.move_reason,
     wait: a.date === today ? S.waitFor(a.id) : null,
@@ -199,7 +256,7 @@ r.get('/today', sel, (req, res) => {
   const meds = medsToday(req.patientId);
   res.json({
     today, appointments: appts,
-    cancelled: cancelled.map((x) => S.getAppointment(x.id)).map((a) => ({ id: a.id, date: a.date, label: a.label, doctor: a.doctor, reason: a.cancel_reason })),
+    cancelled: cancelled.map((x) => S.getAppointment(x.id, clinicId)).filter(Boolean).map((a) => ({ id: a.id, date: a.date, label: a.label, doctor: a.doctor, reason: a.cancel_reason })),
     rxReadyToday: latestRx && new Date(latestRx.approved_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today ? latestRx : null,
     nextMeds: meds.groups.find((g) => g.meds.some((m) => m.state === 'now')) || null,
     runningOut: meds.supply.filter((s) => s.alert),
@@ -240,7 +297,7 @@ function freeDays(doctorId, workingDays) {
 r.post('/appointments/:id/reschedule', sel, wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id));
   if (!a || a.patient_id !== req.patientId) throw new S.AppError('not_found', 'Not found.', 404);
-  const out = S.reschedule(a.id, { date: req.body.date, time: req.body.time }, { name: `${a.patient} (patient app)`, role: 'patient' }, { byPatient: true });
+  const out = S.reschedule(a.id, { date: req.body.date, time: req.body.time }, { name: `${a.patient} (patient app)`, role: 'patient', clinic_id: a.clinic_id }, { byPatient: true });
   res.json({ appointment: out });
 }));
 
@@ -248,7 +305,7 @@ r.post('/appointments/:id/reschedule', sel, wrap((req, res) => {
 // Calendar booking: today + 14 days, free slots only (the clinic's walk-in share is kept back).
 r.get('/book/options', sel, (req, res) => {
   const last = one(`SELECT doctor_id FROM appointments WHERE patient_id = ? AND status = 'done' ORDER BY date DESC LIMIT 1`, req.patientId);
-  const doctors = S.activeDoctors().map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
+  const doctors = S.activeDoctors(req.patientSession.clinic_id).map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
   const asked = Number(req.query.doctor);
   const doctorId = doctors.some((d) => d.id === asked) ? asked : (doctors.find((d) => d.id === last?.doctor_id)?.id || doctors[0]?.id);
   res.json({ doctors, doctorId, days: doctorId ? B.onlineDays(doctorId) : [] });
@@ -307,7 +364,7 @@ r.get('/rx/:id/audio', sel, wrap((req, res) => {
   const st = RX.voiceState(rx.id);
   if (st.status !== 'ready') throw new S.AppError('not_ready', 'The voice note is not ready yet.', 404);
   const cur = one('SELECT voice_file FROM prescriptions WHERE id = ?', rx.id);
-  res.sendFile(cur.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-cache' }, acceptRanges: true, lastModified: true });
+  res.sendFile(cur.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-store' }, acceptRanges: true, lastModified: true });
 }));
 r.post('/rx/:id/played', sel, wrap((req, res) => {
   ownRx(req);
@@ -324,16 +381,28 @@ r.post('/meds/times', sel, wrap((req, res) => { setReminderTimes(req.patientId, 
 
 // ---------- Ask (voice or text) ----------
 r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  let text = req.body?.text;
-  if (Buffer.isBuffer(req.body)) {
-    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    try { text = (await speechToText(req.body)).transcript; } catch { return res.json({ status: 'unclear', providerDown: true }); }
-  }
-  const out = await ask(req.patientId, text);
+  requireAssistantCredit(req.patientSession.clinic_id);
+  const input = await assistantInput(req.body, req.patientSession.clinic_id);
+  if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
+  const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
   const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
+  if (out.proposals?.length) {
+    const say = { 'en-IN': 'Say first, second or third to choose an available time.', 'te-IN': 'సమయం ఎంచుకోవడానికి మొదటిది, రెండవది లేదా మూడవది అని చెప్పండి.', 'hi-IN': 'समय चुनने के लिए पहला, दूसरा या तीसरा बोलें।', 'kn-IN': 'ಸಮಯ ಆಯ್ಕೆ ಮಾಡಲು ಮೊದಲನೆಯದು, ಎರಡನೇ ಅಥವಾ ಮೂರನೇ ಎಂದು ಹೇಳಿ.' }[p.lang] || 'Say first, second or third to choose an available time.';
+    out.text += ' ' + out.proposals.map((x, i) => `${i + 1}. ${x.label}.`).join(' ') + ' ' + say;
+  }
   let audio = null;
-  if (keys.sarvam && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
-  res.json({ heard: text, ...out, lang: p.lang, audio });
+  if (clinicVoice(req.patientSession.clinic_id).tts && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
+  res.json({ heard: input.text, ...out, lang: p.lang, audio });
+}));
+r.get('/voice/status', A.requirePatient, (req, res) => res.json(clinicVoice(req.patientSession.clinic_id)));
+r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
+  requireAssistantCredit(req.patientSession.clinic_id);
+  const input = await assistantInput(req.body, req.patientSession.clinic_id);
+  if (detectRedFlag(input.text)) {
+    const answer = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
+    return res.json({ heard: input.text, answer });
+  }
+  res.json({ heard: input.text, providerDown: input.providerDown });
 }));
 r.get('/updates', sel, (req, res) => res.json({ updates: patientUpdates(req.patientId) }));
 
@@ -347,8 +416,9 @@ r.post('/notices/read', sel, (req, res) => {
 });
 
 // ---------- Uploads (JPG/PNG/PDF ≤ 10 MB; voice ≤ 60 s, transcribed then deleted) ----------
+const reportDir = path.join(DATA_DIR, 'uploads');
 const MIME = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
-r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'application/pdf'], limit: '10mb' }), wrap((req, res) => {
+r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'application/pdf'], limit: '10mb' }), wrap(async (req, res) => {
   const mime = req.headers['content-type'];
   if (!MIME[mime]) throw new S.AppError('bad_type', 'Only photos (JPG, PNG) or PDF files.', 415);
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw new S.AppError('empty', 'The file is empty.');
@@ -356,20 +426,31 @@ r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'applica
   const b = req.body;
   const real = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.subarray(0, 4).toString('hex') === '89504e47' ? 'image/png' : b.subarray(0, 4).toString('ascii') === '%PDF' ? 'application/pdf' : null;
   if (real !== mime) throw new S.AppError('bad_file', 'This file looks damaged or isn’t really a photo or PDF. Please try another.', 415);
-  const title = String(req.headers['x-title'] || 'Report').slice(0, 80);
-  const file = path.join(DATA_DIR, 'uploads', `${crypto.randomUUID()}.${MIME[mime]}`);
-  fs.writeFileSync(file, req.body);
+  let title;
+  try {
+    title = decodeURIComponent(String(req.headers['x-title'] || 'Report')).slice(0, 80);
+  } catch {
+    throw new S.AppError('bad_title', 'Enter a valid title for the report.');
+  }
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
-  run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-    req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', decodeURIComponent(title), file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
-  emit('uploads', { patientId: req.patientId });
+  const owner = { clinicId: req.patientSession.clinic_id, patientId: req.patientId };
+  const file = await writeReport(req.body, { ...owner, directory: reportDir, extension: MIME[mime] });
+  try {
+    run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+      req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', title, file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
+  } catch (error) {
+    await discardReport(file, owner).catch(() => console.warn('Unable to discard an unlinked report.'));
+    throw error;
+  }
+  emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true });
 }));
 r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
+  requireAssistantCredit(req.patientSession.clinic_id);
   if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
   const rate = req.body.length > 44 ? req.body.readUInt32LE(28) : 0; // bytes per second from the WAV header
   if (rate && (req.body.length - 44) / rate > 62) throw new S.AppError('too_long', 'Voice notes can be up to 60 seconds.', 413);
-  const stt = await speechToText(req.body); // audio is never written to disk
+  const stt = await speechToText(req.body, req.patientSession.clinic_id); // audio is never written to disk
   const text = String(stt.transcript || '').trim();
   if (!text) throw new S.AppError('empty', 'We couldn’t hear anything. Please try again.');
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
@@ -378,23 +459,25 @@ r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wr
   const flag = detectRedFlag(text);
   if (flag) {
     const todays = S.flagTodayUrgent(req.patientId, flag, `${p.name} (app)`);
-    staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null);
+    staffAlert('urgent_upload', 'critical', `Patient ${p.name} described a danger sign in a voice note (${flag}).${todays ? ` Today's token ${todays.token_no} is now marked URGENT.` : ''} Please call them.`, { patientId: req.patientId, appointmentId: todays?.id || null }, todays?.doctor_id || null, req.patientSession.clinic_id);
   }
-  emit('uploads', { patientId: req.patientId });
+  emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true, transcript: text, redFlag: flag });
 }));
-r.get('/uploads/:id/file', sel, wrap((req, res) => {
-  const u = one('SELECT * FROM uploads WHERE id = ? AND patient_id = ?', Number(req.params.id), req.patientId);
-  if (!u?.file || !fs.existsSync(u.file)) throw new S.AppError('not_found', 'Not found.', 404);
-  sendSafe(res, u);
+r.get('/uploads/:id/file', sel, wrap(async (req, res) => {
+  const upload = one('SELECT * FROM uploads WHERE id = ? AND patient_id = ?', Number(req.params.id), req.patientId);
+  if (!upload?.file || !(await sendSafe(res, upload, req.patientSession.clinic_id))) throw new S.AppError('not_found', 'Not found.', 404);
 }));
 
-export function sendSafe(res, u) {
-  res.setHeader('Content-Type', u.mime || 'application/octet-stream');
+export async function sendSafe(res, upload, clinicId) {
+  const data = await readReport(upload.file, { clinicId, patientId: upload.patient_id, directory: reportDir });
+  if (!data) return false;
+  res.setHeader('Content-Type', upload.mime || 'application/octet-stream');
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=3600');
-  fs.createReadStream(u.file).pipe(res);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(data);
+  return true;
 }
 
 export { adherence };

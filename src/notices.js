@@ -18,21 +18,21 @@ export function notify(patientId, type, key, vars, { data = {}, dedupe = null } 
 
 // Patients who have never opened the app can't see notices: the desk phones them.
 export function needsCall(patientId) {
-  const p = one('SELECT ph.first_login_at FROM patients p JOIN phones ph ON ph.phone = p.phone WHERE p.id = ?', patientId);
-  return !p?.first_login_at;
+  const p = one('SELECT ph.first_login_at FROM patients p JOIN phones ph ON ph.phone = p.phone AND ph.clinic_id = p.clinic_id WHERE p.id = ?', patientId);
+  return !!p && !p.first_login_at;
 }
 
 export function addCall(patientId, appointmentId, message) {
   run('INSERT INTO call_list (patient_id, appointment_id, message, created_at) VALUES (?,?,?,?)', patientId, appointmentId, message, nowISO());
-  emit('calls');
+  emit('calls', {}, { staff: true, clinicId: one('SELECT clinic_id FROM patients WHERE id = ?', patientId)?.clinic_id });
 }
 
-export function staffAlert(type, level, message, data = {}, doctorId = null) {
+export function staffAlert(type, level, message, data = {}, doctorId, clinicId) {
   const r = run(
-    'INSERT INTO staff_alerts (type, level, message, data, doctor_id, created_at) VALUES (?,?,?,?,?,?)',
-    type, level, message, JSON.stringify(data), doctorId, nowISO(),
+    'INSERT INTO staff_alerts (type, level, message, data, doctor_id, created_at, clinic_id) VALUES (?,?,?,?,?,?,?)',
+    type, level, message, JSON.stringify(data), doctorId, nowISO(), clinicId,
   );
-  emit('alert', { level, alertType: type, id: Number(r.lastInsertRowid), doctorId });
+  emit('alert', { level, alertType: type, id: Number(r.lastInsertRowid), doctorId }, { staff: true, clinicId });
   return Number(r.lastInsertRowid);
 }
 

@@ -29,9 +29,10 @@ export const view = (s) => s && ({
   noteId: s.note_id, error: s.error, updatedAt: s.updated_at,
 });
 function owned(sid, appointmentId, staff) {
-  const s = row(Number(sid));
-  if (!s || s.appointment_id !== Number(appointmentId)) throw new AppError('not_found', 'Recording not found for this patient.', 404);
-  assertDoctor(staff, getAppointment(s.appointment_id));
+  const s = one(`SELECT s.* FROM consult_sessions s JOIN appointments a ON a.id = s.appointment_id
+    WHERE s.id = ? AND a.id = ? AND a.clinic_id = ?`, Number(sid), Number(appointmentId), staff.clinic_id ?? 1);
+  if (!s) throw new AppError('not_found', 'Recording not found for this patient.', 404);
+  assertDoctor(staff, getAppointment(s.appointment_id, staff.clinic_id ?? 1));
   return s;
 }
 
@@ -41,7 +42,7 @@ export function current(appointmentId) {
 
 // Consent is required up front; an existing unfinished session is reused (no duplicates).
 export function start(appointmentId, staff, { patientConsent } = {}) {
-  const appt = getAppointment(Number(appointmentId));
+  const appt = getAppointment(Number(appointmentId), staff.clinic_id ?? 1);
   assertDoctor(staff, appt);
   if (patientConsent !== true) throw new AppError('consent_required', 'Ask the patient first. Recording starts only after they agree.', 400);
   return tx(() => {

@@ -82,7 +82,7 @@ async function select(id) {
 
 function drawShell(loading) {
   mount(el, html`<div class="consult">
-    <aside class="card my-queue" aria-label="My queue"><div class="card-h"><h3 class="grow">My queue</h3><span class="badge outline num" id="q-count"></span></div><div id="c-queue"></div></aside>
+    <aside class="card my-queue" aria-label="My queue"><div class="card-h"><span class="worklist-icon">${ic('users','s')}</span><h3 class="grow">My queue</h3><span class="badge outline num" id="q-count"></span></div><div id="c-queue"></div></aside>
     <section id="c-main" class="stack" style="min-width:0">${loading ? html`<div class="skel" style="height:72px"></div><div class="skel" style="height:260px"></div>` : emptyMain()}</section>
     <aside id="c-rx" class="card rx" aria-label="Prescription">${loading ? html`<div class="skel" style="height:300px;margin:14px"></div>` : html`<div class="empty">${ic('file')}<p>The prescription opens with the patient.</p></div>`}</aside>
   </div>`);
@@ -91,7 +91,7 @@ function drawShell(loading) {
 
 function emptyMain() {
   const next = myQueue?.active.find((r) => ['registered', 'vitals', 'waiting'].includes(r.status));
-  return html`<div class="card"><div class="empty">${ic('stethoscope')}<h3>${next ? 'Ready for the next patient' : 'No one waiting'}</h3>
+  return html`<div class="card consult-ready"><div class="empty"><div class="consult-ready-icon">${ic('stethoscope','xl')}</div><span class="section-kicker">CONSULTATION</span><h3>${next ? 'Ready for the next patient' : 'No one waiting'}</h3>
     <p>${next ? html`Token ${next.token_no}: ${next.patient}${next.red_flag ? html` · <b style="color:var(--critical)">URGENT</b>` : ''}` : 'New patients appear here as they register.'}</p>
     ${next ? html`<button class="btn primary lg" style="margin-top:14px" data-act="call" data-id="${next.id}">${ic('arrowR')} Call token ${next.token_no}</button>` : ''}</div></div>`;
 }
@@ -117,12 +117,12 @@ function drawMain() {
   const v = data.vitalsToday;
   const allergy = p.allergies_status === 'listed' ? html`<span style="color:var(--critical)">${ic('alert', 's')} ${p.allergies}</span>` : p.allergies_status === 'none' ? 'No known allergies' : html`<span class="na">Not recorded</span>`;
   const meds = (i.medicines?.length ? i.medicines : p.medicines) || [];
-  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · Sahayak</span>` : i.source === 'app' ? html`<span class="src patient">Patient app</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
+  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · kiosk</span>` : i.source === 'app' ? html`<span class="src patient">Patient app</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
   const newUploads = data.uploads.filter((u) => !u.opened_at).length;
   mount($('#c-main', el), html`
     <div class="idbar">
       <span class="tok ${a.red_flag ? 'urgent' : ''}" style="height:34px;min-width:40px;font-size:16px">${a.token_no}</span>
-      <div class="grow" style="min-width:0"><h2>${p.name}</h2><div class="facts">${[p.age && `${p.age} y`, p.gender, `Speaks ${p.langName}`, `phone ••${p.phoneLast4}`].filter(Boolean).join(' · ')}${p.conditions ? html` · <b>${p.conditions}</b>` : ''}</div></div>
+      <div class="grow" style="min-width:0"><div class="section-kicker">PATIENT IN CONTEXT</div><h2>${p.name}</h2><div class="facts">${[p.age && `${p.age} y`, p.gender, `Speaks ${p.langName}`, p.phoneLast4 && `phone ••${p.phoneLast4}`].filter(Boolean).join(' · ')}${p.conditions ? html` · <b>${p.conditions}</b>` : ''}</div></div>
       ${statusBadge(a.status)}
       ${data.history.length ? html`<span class="badge outline">${data.history.length} earlier visit${data.history.length > 1 ? 's' : ''}</span>` : html`<span class="badge blue">First visit</span>`}
       ${a.status !== 'with_doctor' && a.status !== 'done' && data.canPrescribe ? html`<button class="btn primary sm" data-act="call" data-id="${a.id}">${ic('arrowR', 's')} Start consultation</button>` : ''}
@@ -540,7 +540,7 @@ const actions = {
   mem: (b) => askCommand(b.dataset.q),
   transcript: () => {
     const t = data.intake.transcript;
-    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, ${data.intake.source === 'kiosk' ? 'as heard at the Sahayak check-in' : data.intake.source === 'app' ? 'as written in the patient app' : 'as heard at the desk'}.</p>
+    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, ${data.intake.source === 'kiosk' ? 'as heard at the Bharat Doctor check-in' : data.intake.source === 'app' ? 'as written in the patient app' : 'as heard at the desk'}.</p>
       <div class="stack" style="gap:8px">${t.map((x) => html`<div class="small" lang="${x.lang}"><b>${x.who === 'patient' ? 'Patient' : 'Assistant'}:</b> ${x.text}</div>`)}</div></div>
       <div class="modal-f"><button class="btn" data-close>Close</button></div>`, { label: 'Transcript' });
   },
