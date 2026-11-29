@@ -13,6 +13,7 @@ import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from
 import { parseVitals, vitalWarnings } from '../understand.js';
 import * as RX from '../rx.js';
 import * as CS from '../consult.js';
+import * as BILL from '../billing.js';
 import { adherence, activeItems } from '../meds.js';
 import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
@@ -311,6 +312,24 @@ r.post('/consult/:id/notes', requireStaff('doctor', 'owner'), wrap((req, res) =>
   if (req.body.shared) emit('visits', {}, { patientIds: [a.patient_id] });
   res.json({ ok: true });
 }));
+// ---------- Billing (5.0 priority 4): desk/owner only - never a clinical decision ----------
+function billForAppt(req) {
+  const a = S.getAppointment(Number(req.params.id));
+  if (!a) throw new S.AppError('not_found', 'Visit not found.', 404);
+  if (!canSeePatient(req.staff, a.patient_id)) throw new S.AppError('forbidden', 'Not your patient.', 403);
+  return a;
+}
+r.get('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.billForAppointment(Number(req.params.id)) }); }));
+r.post('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.ensureDraft(Number(req.params.id), req.staff) }); }));
+r.put('/bills/:id/items', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.setItems(Number(req.params.id), req.body.items, req.staff) })));
+r.post('/bills/:id/issue', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.issueBill(Number(req.params.id), req.staff) })));
+r.post('/bills/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidBill(Number(req.params.id), req.body.reason, req.staff) })));
+r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.recordPayment(Number(req.params.id), req.body, req.staff) })));
+r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff) })));
+r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.body.reason, req.staff) })));
+r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id)) })));
+r.get('/billing/today', deskOrOwner, (req, res) => res.json(BILL.dailyTotals(req.query.date && ISO_DATE.test(req.query.date) ? req.query.date : todayISO())));
+
 r.post('/uploads/:id/open', requireStaff('doctor', 'owner'), wrap((req, res) => {
   const u = one('SELECT * FROM uploads WHERE id = ?', Number(req.params.id));
   if (!u || !canSeePatient(req.staff, u.patient_id)) throw new S.AppError('not_found', 'Not found.', 404);

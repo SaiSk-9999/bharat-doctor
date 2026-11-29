@@ -23,6 +23,9 @@ async function draw(quiet) {
   let d;
   try { d = await api(`/api/owner/overview?date=${date}`); } catch (err) { if (!quiet && el) mount(el, html`<div class="banner critical">${ic('alert')}<div>${err.message}</div></div>`); return; }
   if (!el) return;
+  let billing = null;
+  try { billing = await api(`/api/billing/today?date=${date}`); } catch { /* billing not available yet */ }
+  const rs = (paise) => `₹${(paise / 100).toFixed(2)}`;
   setTitle(date === app.today ? 'Today' : dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' }), app.clinic.name);
   const t = d.perDoctor.reduce((a, x) => ({ registered: a.registered + x.registered, waiting: a.waiting + x.waiting, withDoctor: a.withDoctor + x.withDoctor, seen: a.seen + x.seen, urgent: a.urgent + x.urgent, noShow: a.noShow + x.noShow }), { registered: 0, waiting: 0, withDoctor: 0, seen: 0, urgent: 0, noShow: 0 });
   const waits = d.perDoctor.map((x) => x.avgWait).filter((x) => x != null);
@@ -71,6 +74,12 @@ async function draw(quiet) {
           ${kpi('Prescription prep (median)', s.roi.rxMedianSec != null ? `${s.roi.rxMedianSec}s` : '—', 'draft opened → approved · target 30s')}
           ${kpi('Talking prescriptions played', s.voiceNotesPlayed, s.rxApproved ? `of ${s.rxApproved} approved today` : '')}
         </div></div></section>
+      ${billing ? html`<section class="card"><div class="card-h">${ic('file')}<h3 class="grow">Collections</h3><span class="xs faint">verified only</span></div>
+        <div class="card-b"><div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+          ${kpi('Collected', rs(billing.collectedPaise), `${billing.bills} issued bill${billing.bills === 1 ? '' : 's'}`)}
+          ${kpi('Outstanding', rs(billing.outstandingPaise), billing.outstandingPaise ? 'not yet collected' : 'fully reconciled')}
+          ${kpi('Cash', rs(billing.byMethodPaise.cash || 0))}${kpi('UPI', rs(billing.byMethodPaise.upi || 0))}
+        </div></div></section>` : ''}
       <section class="card"><div class="card-h">${ic('calendar')}<h3 class="grow">Follow-ups due tomorrow</h3><span class="badge outline num">${s.followUpsTomorrow.length}</span></div>
         <div class="card-b">${s.followUpsTomorrow.length ? html`<ul style="margin:0;padding-left:18px" class="small">${s.followUpsTomorrow.map((f) => html`<li><b>${f.name}</b> · ${f.doctor}</li>`)}</ul>
           <p class="xs faint" style="margin-top:8px">They get an in-app reminder at 6 PM today.</p>` : html`<p class="small faint">No follow-ups due tomorrow.</p>`}

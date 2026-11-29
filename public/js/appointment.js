@@ -8,8 +8,13 @@ export async function openAppointment(id) {
     <div class="drawer-b" id="ap-b"><div class="skel" style="height:160px"></div></div><div class="drawer-f" id="ap-f"></div>`, { label: 'Appointment', onClose: stopSpeaking });
   let d;
   let mode = 'view';
+  let bill = null; // billing (5.0 priority 4): loaded lazily, only for desk/owner
   const load = async () => {
-    try { d = await api(`/api/appointments/${id}`); draw(); } catch (err) { mount($('#ap-b', el), html`<div class="banner critical">${ic('alert')}<div>${err.message}</div></div>`); }
+    try {
+      d = await api(`/api/appointments/${id}`);
+      if (app.me.role !== 'doctor') { try { ({ bill } = await api(`/api/appointments/${id}/bill`)); } catch { /* billing not available yet */ } }
+      draw();
+    } catch (err) { mount($('#ap-b', el), html`<div class="banner critical">${ic('alert')}<div>${err.message}</div></div>`); }
   };
   function draw() {
     const a = d.appointment;
@@ -43,6 +48,7 @@ export async function openAppointment(id) {
           <div class="row"><button class="btn primary" data-act="play">${ic('play')} Play for patient</button><a class="btn" href="/print/rx/${d.approvedRx.id}" target="_blank" rel="noopener">${ic('printer')} Print</a></div>
           ${d.approvedRx.voice_status === 'preparing' ? html`<p class="xs faint">Voice note is being prepared…</p>` : ''}</div></div>` : ''}
       ${mode === 'move' ? moveForm() : ''}
+      ${!isDoctor ? billingCard() : ''}
       <div class="card"><div class="card-h">${ic('smartphone')}<h3 class="grow">Patient app</h3>${d.app.loggedIn ? html`<span class="badge green">Using the app</span>` : html`<span class="badge">Not opened yet</span>`}</div>
         <div class="card-b small stack" style="gap:8px">${d.app.printablePin ? html`<div class="pin-box">${ic('lock', 's')} PIN <b>${d.app.printablePin}</b></div>` : html`<p class="muted">The family uses their own PIN.</p>`}
           ${!isDoctor ? html`<div class="row wrap"><a class="btn sm" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print slip with QR</a><button class="btn ghost sm" data-act="resetPin">Reset PIN</button></div>` : ''}</div></div>
@@ -63,6 +69,34 @@ export async function openAppointment(id) {
         <div class="field"><label for="v-sug">Sugar mg/dL</label><input id="v-sug" class="input num" inputmode="numeric"></div>
         <div class="field"><label for="v-wt">Weight kg</label><input id="v-wt" class="input num" inputmode="decimal"></div></div>
       <div class="row"><span class="spacer"></span><button class="btn" data-act="viewMode">Cancel</button><button class="btn primary" data-act="saveVitals">Save vitals</button></div></div>`;
+  }
+  const rs = (paise) => `₹${(paise / 100).toFixed(2)}`;
+  function billingCard() {
+    if (!bill) return html`<div class="card"><div class="card-h">${ic('file')}<h3 class="grow">Billing</h3></div>
+      <div class="card-b"><button class="btn sm" data-act="billStart">${ic('plus', 's')} Start a bill</button></div></div>`;
+    const canEdit = bill.status === 'draft';
+    return html`<div class="card"><div class="card-h">${ic('file')}<h3 class="grow">Billing</h3>
+        <span class="badge ${bill.status === 'issued' ? 'green' : bill.status === 'void' ? '' : ''}">${bill.status}</span>${bill.receiptNo ? html` <span class="xs faint">${bill.receiptNo}</span>` : ''}</div>
+      <div class="card-b stack" style="gap:8px">
+        ${bill.items.map((i) => html`<div class="row small"><span class="grow">${i.name} ${i.quantity > 1 ? `×${i.quantity}` : ''}</span><span class="num">${rs(i.lineTotalPaise)}</span></div>`)}
+        ${!bill.items.length ? html`<p class="small faint">No items yet.</p>` : ''}
+        ${canEdit ? html`<div class="row wrap" style="gap:6px">
+          <input id="bi-name" class="input sm" style="max-width:140px" placeholder="Item name">
+          <input id="bi-qty" class="input sm num" style="max-width:56px" inputmode="numeric" value="1" placeholder="Qty">
+          <input id="bi-price" class="input sm num" style="max-width:90px" inputmode="decimal" placeholder="₹ price">
+          <button class="btn sm" data-act="billAddItem">${ic('plus', 's')} Add</button></div>` : ''}
+        <div class="row small" style="border-top:1px solid var(--line);padding-top:6px"><b class="grow">Total</b><b class="num">${rs(bill.totalPaise)}</b></div>
+        ${bill.status === 'issued' ? html`
+          <div class="row small"><span class="grow muted">Paid (verified)</span><span class="num">${rs(bill.paidPaise)}</span></div>
+          <div class="row small"><span class="grow muted">Outstanding</span><span class="num">${rs(bill.outstandingPaise)}</span></div>
+          ${bill.payments.map((p) => html`<div class="row small"><span class="grow">${p.method.toUpperCase()} ${rs(p.amountPaise)}</span>
+            ${p.status === 'pending' ? html`<button class="btn xs" data-act="billVerify" data-id="${p.id}">Verify</button>` : html`<span class="xs faint">${p.status}</span>`}</div>`)}
+          ${bill.outstandingPaise > 0 ? html`<div class="row wrap" style="gap:6px">
+            <input id="bp-amt" class="input sm num" style="max-width:90px" inputmode="decimal" placeholder="₹ amount" value="${(bill.outstandingPaise / 100).toFixed(2)}">
+            <select id="bp-method" class="input sm"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="other">Other</option></select>
+            <button class="btn sm" data-act="billPay">${ic('plus', 's')} Record payment</button></div>` : html`<p class="small" style="color:var(--good,#1a7f37)">Paid in full.</p>`}` : ''}
+        ${canEdit && bill.items.length ? html`<button class="btn primary sm" data-act="billIssue">${ic('check', 's')} Issue bill</button>` : ''}
+      </div></div>`;
   }
   let moveDays = [];
   function moveForm() {
@@ -123,6 +157,29 @@ export async function openAppointment(id) {
     resetPin: async () => {
       if (!(await confirmDialog({ title: 'Reset the app PIN?', body: 'The old PIN stops working for everyone on this phone number. Give the new PIN only to the patient or their family, in person.', confirm: 'Reset PIN' }))) return;
       try { const { pin } = await api(`/api/appointments/${id}/reset-pin`, { method: 'POST' }); await load(); toast(`New PIN: ${pin}`, 'success', 8000); } catch (err) { toastError(err); }
+    },
+    billStart: async () => { try { ({ bill } = await api(`/api/appointments/${id}/bill`, { method: 'POST' })); draw(); } catch (err) { toastError(err); } },
+    billAddItem: async () => {
+      const name = $('#bi-name', el)?.value.trim();
+      const price = Number($('#bi-price', el)?.value);
+      if (!name || !(price > 0)) { toast('Enter an item name and a price.', 'error'); return; }
+      const qty = Math.max(1, Math.round(Number($('#bi-qty', el)?.value) || 1));
+      const items = [...bill.items.map((i) => ({ name: i.name, kind: i.kind, quantity: i.quantity, unitPricePaise: i.unitPricePaise, discountPaise: i.discountPaise })),
+        { name, kind: 'service', quantity: qty, unitPricePaise: Math.round(price * 100) }];
+      try { bill = (await api(`/api/bills/${bill.id}/items`, { method: 'PUT', body: { items } })).bill; draw(); } catch (err) { toastError(err); }
+    },
+    billIssue: async () => {
+      if (!(await confirmDialog({ title: 'Issue this bill?', body: 'Once issued, items can’t be edited - void and start a new bill instead if something is wrong.', confirm: 'Issue bill' }))) return;
+      try { bill = (await api(`/api/bills/${bill.id}/issue`, { method: 'POST' })).bill; draw(); toast(`Issued as ${bill.receiptNo}.`, 'success'); } catch (err) { toastError(err); }
+    },
+    billPay: async () => {
+      const amount = Number($('#bp-amt', el)?.value);
+      if (!(amount > 0)) { toast('Enter an amount greater than zero.', 'error'); return; }
+      const method = $('#bp-method', el)?.value;
+      try { bill = (await api(`/api/bills/${bill.id}/payments`, { method: 'POST', body: { amountPaise: Math.round(amount * 100), method } })).bill; draw(); toast('Payment recorded - pending verification.', 'info'); } catch (err) { toastError(err); }
+    },
+    billVerify: async (b) => {
+      try { bill = (await api(`/api/payments/${b.dataset.id}/verify`, { method: 'POST' })).bill; draw(); toast('Payment verified.', 'success'); } catch (err) { toastError(err); }
     },
     play: (b) => busy(b, async () => {
       const rx = d.approvedRx;
