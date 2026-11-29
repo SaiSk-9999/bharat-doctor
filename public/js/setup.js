@@ -25,7 +25,7 @@ async function load() {
 
 function draw() {
   if (!el) return;
-  const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Kiosk & demo']];
+  const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Sahayak & demo']];
   mount(el, html`<div style="max-width:980px">
     <div class="tabs" role="tablist">${T.map(([k, l]) => html`<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`)}</div>
     <div role="tabpanel">${{ clinic: clinicTab, doctors: doctorsTab, staff: staffTab, kiosk: kioskTab }[tab]()}</div></div>`);
@@ -36,11 +36,11 @@ function clinicTab() {
   return html`<form class="card" id="clinic-form"><div class="card-b stack" style="gap:16px">
     <div class="row" style="gap:16px;align-items:flex-start"><div class="avatar" style="width:72px;height:72px;border-radius:18px;font-size:24px;overflow:hidden" id="logo-prev">${c.logo ? html`<img src="${c.logo}" alt="" style="width:100%;height:100%;object-fit:cover">` : initials(c.name)}</div>
       <div class="stack" style="gap:6px"><label class="btn sm" style="width:max-content">${ic('upload', 's')} Upload logo<input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" class="sr-only"></label>
-        <span class="xs faint">Optional. PNG, JPG, SVG or WebP under 300 KB. Shown to patients on the kiosk, app, slips and prescriptions.</span>${c.logo ? html`<button type="button" class="btn ghost sm" data-act="rmLogo" style="width:max-content">Remove logo</button>` : ''}</div></div>
+        <span class="xs faint">Optional. PNG, JPG, SVG or WebP under 300 KB. Shown to patients on Sahayak, the app, slips and prescriptions.</span>${c.logo ? html`<button type="button" class="btn ghost sm" data-act="rmLogo" style="width:max-content">Remove logo</button>` : ''}</div></div>
     <div class="field"><label for="c-name">Clinic name</label><input id="c-name" class="input" value="${c.name}" required></div>
     <div class="field"><label for="c-addr">Address</label><input id="c-addr" class="input" value="${c.address || ''}"></div>
     <div class="field"><span class="label">Languages patients speak</span><div class="chips">${['te-IN', 'hi-IN', 'kn-IN', 'en-IN'].map((l) => html`<button type="button" class="chip-btn" data-act="toggleLang" data-l="${l}" aria-pressed="${c.languages.includes(l)}">${LANG_NATIVE[l]} <span class="faint xs">${LANG_LABEL[l]}</span></button>`)}</div>
-      <span class="hint">The kiosk starts in the default language and switches automatically to the language the patient speaks.</span></div>
+      <span class="hint">Sahayak starts in the default language and switches automatically to the language the patient speaks.</span></div>
     <div class="field"><label for="c-def">Default language</label><select id="c-def" class="input" style="max-width:240px">${['te-IN', 'hi-IN', 'kn-IN', 'en-IN'].map((l) => html`<option value="${l}" ${c.defaultLang === l ? 'selected' : ''}>${LANG_LABEL[l]}</option>`)}</select></div>
   </div><div class="drawer-f" style="border-radius:0 0 12px 12px"><button type="button" class="btn primary" data-act="saveClinic">Save clinic</button></div></form>`;
 }
@@ -73,10 +73,10 @@ function staffTab() {
 
 function kioskTab() {
   return html`<div class="stack" style="gap:16px">
-    <div class="card"><div class="card-h">${ic('monitor')}<h3 class="grow">Waiting-room kiosk</h3></div><div class="card-b stack" style="gap:10px">
-      <p>Any tablet or laptop can be the kiosk. Open the link below on it, then enter any staff PIN once to lock it to this clinic.</p>
-      <div class="row wrap"><code style="padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px">${location.origin}/kiosk</code><a class="btn" href="/kiosk" target="_blank" rel="noopener">${ic('arrowR', 's')} Open kiosk</a></div>
-      <ul class="small muted" style="margin:0;padding-left:18px"><li>Put it in a quieter corner: patients say their symptoms aloud.</li><li>The microphone needs https on a deployed server (localhost is fine for testing).</li><li>Leaving kiosk mode needs a staff PIN. The screen clears itself 60 seconds after each patient.</li></ul></div></div>
+    <div class="card"><div class="card-h">${ic('monitor')}<h3 class="grow">Sahayak · waiting-room voice check-in</h3></div><div class="card-b stack" style="gap:10px">
+      <p>Any tablet or laptop can run Sahayak. Open the link below on it, then enter any staff PIN once to lock it to this clinic.</p>
+      <div class="row wrap"><code style="padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px">${location.origin}/kiosk</code><a class="btn" href="/kiosk" target="_blank" rel="noopener">${ic('arrowR', 's')} Open Sahayak</a></div>
+      <ul class="small muted" style="margin:0;padding-left:18px"><li>Put it in a quieter corner: patients say their symptoms aloud.</li><li>The microphone needs https on a deployed server (localhost is fine for testing).</li><li>Leaving Sahayak needs a staff PIN. The screen clears itself 60 seconds after each patient.</li></ul></div></div>
     <div class="card" style="border-color:var(--critical-line)"><div class="card-h">${ic('alert')}<h3 class="grow">Demo data</h3></div><div class="card-b stack" style="gap:10px">
       <p class="small">Resets everything to the fictional Rao Family Clinic: doctors, patients, today's queue and history. Use it only for demos: <b>all changes are lost</b>.</p>
       <div><button class="btn danger-ghost" data-act="reset">Reset demo data</button></div></div></div></div>`;

@@ -326,7 +326,7 @@ async function main() {
     ctrl.abort();
     const lag = got ? Math.round(got - t1) : null;
     const a = apptOf('Sneha Patil');
-    return check(got && a?.source === 'kiosk', `Kiosk booking pushed to staff stream (${lag} ms incl. intake turns); labelled "via kiosk".`, `event ${got} source ${a?.source}`);
+    return check(got && a?.source === 'kiosk', `Kiosk booking pushed to staff stream (${lag} ms incl. intake turns); labelled "via Sahayak".`, `event ${got} source ${a?.source}`);
   });
   await run('BD-024', async () => {
     const d = nextWorking(2, T, 0) === T ? nextWorking(2, T, 1) : nextWorking(2, T, 0);
@@ -484,7 +484,7 @@ async function main() {
     const k = await kiosk();
     const f = await kioskFlow(k, { phone: '9000099040', name: 'Anil Kumar, 35', complaint: 'cough for two days' });
     const a = q1('SELECT a.*, i.complaint FROM appointments a JOIN intakes i ON i.appointment_id = a.id WHERE a.id = (SELECT MAX(id) FROM appointments)');
-    return check(f.out.outcome === 'booked' && a.source === 'kiosk' && a.complaint, `Earliest free slot booked (token ${f.out.booking.token}, ${f.out.booking.doctor}, ${f.out.booking.label}); desk sees full intake, "via kiosk".`, f.steps.join('→'));
+    return check(f.out.outcome === 'booked' && a.source === 'kiosk' && a.complaint, `Earliest free slot booked (token ${f.out.booking.token}, ${f.out.booking.doctor}, ${f.out.booking.label}); desk sees full intake, "via Sahayak".`, f.steps.join('→'));
   });
   await run('BD-047', async () => {
     const dir = fs.mkdtempSync(path.join(TMP, 'noslot-'));
@@ -536,7 +536,7 @@ async function main() {
     const k = await kiosk();
     const r = await k.post('/api/kiosk/help');
     const al = q1("SELECT message FROM staff_alerts WHERE type = 'kiosk_help' ORDER BY id DESC");
-    return check(r.status === 200 && /Need help/.test(al.message), 'Desk alert "Waiting-room kiosk: a patient tapped Need help"; two failures also alert (BD-040).', al?.message || '', 'P0');
+    return check(r.status === 200 && /Need help/.test(al.message), 'Desk alert "Sahayak (waiting room): a patient tapped Need help"; two failures also alert (BD-040).', al?.message || '', 'P0');
   });
 
 

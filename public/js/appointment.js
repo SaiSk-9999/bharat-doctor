@@ -22,13 +22,13 @@ export async function openAppointment(id) {
       ${a.red_flag ? html`<div class="redflag">${ic('alert', 'l')}<div>Urgent: ${a.red_flag}. Pinned to the top of ${a.doctor}'s queue.</div></div>` : ''}
       ${a.needs_confirmation ? html`<div class="banner caution">${ic('calendar')}<div><b>Moved to another day: needs the patient's confirmation.</b> ${a.moved_from ? `Was ${time12(a.moved_from.time)} on ${dateLabel(a.moved_from.date)}.` : ''}</div></div>` : ''}
       <div class="card"><div class="card-b stack" style="gap:8px">
-        <div class="row wrap">${statusBadge(a.status)} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via kiosk</span>` : ''} <span class="spacer"></span>
+        <div class="row wrap">${statusBadge(a.status)} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via Sahayak</span>` : ''} <span class="spacer"></span>
           <span class="small muted num">${dateLabel(a.date)} · ${a.label}</span></div>
         <div class="row"><span class="tok ${a.red_flag ? 'urgent' : ''}" style="height:30px;min-width:36px;font-size:15px">${a.token_no}</span><div class="grow"><b style="font-size:17px">${a.patient}</b>
           <div class="small muted">${[a.age && `${a.age} y`, a.gender, LANG_LABEL[a.lang]].filter(Boolean).join(' · ')} · ${fmtPhone(a.phone)}</div></div></div>
         <div class="small">With <b>${a.doctor}</b>${a.wait?.position ? html` · <span class="num">${ordinal(a.wait.position)} in queue · about ${a.wait.wait_min} min</span>` : ''}</div>
       </div></div>
-      ${i ? html`<div class="card"><div class="card-h">${ic('clipboard')}<h3>Today's story</h3><span class="src ${i.source === 'kiosk' ? 'patient' : 'desk'}">${i.source === 'kiosk' ? 'Patient-reported (kiosk)' : 'Desk'}</span></div>
+      ${i ? html`<div class="card"><div class="card-h">${ic('clipboard')}<h3>Today's story</h3><span class="src ${i.source === 'kiosk' ? 'patient' : 'desk'}">${i.source === 'kiosk' ? 'Patient-reported (Sahayak)' : 'Desk'}</span></div>
         <div class="card-b stack" style="gap:6px;font-size:14px">
           <div><span class="muted">Complaint:</span> <b>${i.complaint || '—'}</b>${i.duration ? html` · ${i.duration}` : ''}</div>
           <div><span class="muted">Medicines:</span> ${i.medicines.length ? i.medicines.map((m, k) => html`${k ? ', ' : ''}${m.unsure ? html`<mark class="unsure" title="Unclear: check with the patient">${m.name}</mark>` : m.name}`) : html`<span class="faint">${i.source ? 'None reported' : '—'}</span>`}</div>

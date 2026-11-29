@@ -86,7 +86,7 @@ async function init() {
   try { S.status = await api('/api/kiosk/status'); } catch (err) { mount(root, html`<div class="k-main"><h1>Can't reach the clinic server</h1><p>${err.message}</p></div>`); setTimeout(init, 5000); return; }
   S.lang = S.status.clinic.defaultLang;
   S.screen = S.status.unlocked ? 'welcome' : 'locked';
-  document.title = `${S.status.clinic.name} · Waiting room`;
+  document.title = `${S.status.clinic.name} · Sahayak`;
   render();
   setInterval(() => { const c = $('#k-clock'); if (c) c.textContent = clockNow(); }, 15000);
 }
@@ -99,14 +99,14 @@ function render() {
   const c = S.status.clinic;
   const top = html`<header class="k-top">${S.screen === 'urgent' ? '' : html`<div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div><div><b>${c.name}</b><span>${c.address || ''}</span></div>`}
     <span class="clock" id="k-clock" style="${S.screen === 'urgent' ? 'color:#fff' : ''}">${clockNow()}</span>
-    ${S.screen !== 'locked' ? html`<button class="k-lock" data-act="lock" aria-label="Staff: lock kiosk" title="Staff only">${ic('lock')}</button>` : ''}</header>`;
+    ${S.screen !== 'locked' ? html`<button class="k-lock" data-act="lock" aria-label="Staff: lock Sahayak" title="Staff only">${ic('lock')}</button>` : ''}</header>`;
   const screens = { locked, welcome, talk, typed: typedForm, booked, urgent, declined };
   mount(root, html`<div class="k-wrap">${top}${(screens[S.screen] || welcome)()}</div>${S.idleWarn ? idleBox() : ''}`);
   if (S.screen === 'talk') $('#k-text')?.focus({ preventScroll: true });
 }
 
 function locked() {
-  return html`<main class="k-main"><div class="k-lockscreen">${ic('lock', 'xl')}<h1 style="font-size:28px">Kiosk is locked</h1>
+  return html`<main class="k-main"><div class="k-lockscreen">${ic('lock', 'xl')}<h1 style="font-size:28px">Sahayak is locked</h1>
     <p class="muted">A staff member enters their PIN once to set up this device for the waiting room.</p>
     <div class="pin-dots" id="dots">${[0, 1, 2, 3].map((i) => html`<span class="${i < S.phoneDraft.length ? 'on' : ''}"></span>`)}</div>
     <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button data-act="pin" data-d="${n}">${n}</button>`)}<button class="fn" data-act="pinClear">Clear</button><button data-act="pin" data-d="0">0</button><button class="fn" data-act="pinDel" aria-label="Delete">${ic('arrowL')}</button></div>
@@ -125,7 +125,7 @@ function welcome() {
   </main>
   <footer class="k-bottom"><button class="k-btn quiet" data-act="typeForm">${ic('keyboard')} ${L('type')}</button><button class="k-btn quiet" data-act="help">${ic('help')} ${S.help ? L('helpSent') : L('help')}</button>
     ${!S.status.voice.stt ? html`<button class="k-btn quiet" data-act="demo">${ic('play')} ${L('demo')}</button>` : ''}</footer>
-  <p class="k-powered">Powered by <b>Bharat Doctor</b> · తెలుగు · हिन्दी · ಕನ್ನಡ · English</p>`;
+  <p class="k-powered"><b>Sahayak</b> voice check-in · Powered by <b>Bharat Doctor</b> · తెలుగు · हिन्दी · ಕನ್ನಡ · English</p>`;
 }
 
 const STEP_GROUP = { consent: 0, phone: 0, phone_confirm: 0, person: 1, name: 1, complaint: 2, duration: 2, medsConfirm: 3, medicines: 3, choice: 3, allergies: 3, sameDoctor: 4, doctor: 4, readback: 5, correct: 5 };
@@ -422,7 +422,7 @@ delegate(root, {
   phoneOk: () => { rec.cancel(); stopSpeaking(); S.padOpen = false; send({ value: S.phoneDraft }); },
   demo: () => runDemo(),
   lock: async () => {
-    const pin = prompt('Staff PIN to lock or leave kiosk mode');
+    const pin = prompt('Staff PIN to lock or leave Sahayak');
     if (!pin) return;
     try { await api('/api/kiosk/lock', { method: 'POST', body: { pin } }); location.href = '/staff'; } catch (err) { alert(err.message); }
   },

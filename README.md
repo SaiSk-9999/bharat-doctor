@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Live prototype** | https://bharat-doctor.onrender.com (free host: the first load can take up to a minute to wake). Kiosk PIN `4444` · Doctor `1111` · Desk `4444` · Patient `9848012345` / `2345` |
+| **Live prototype** | https://bharat-doctor.onrender.com (free host: the first load can take up to a minute to wake). Sahayak (kiosk) PIN `4444` · Doctor `1111` · Desk `4444` · Patient `9848012345` / `2345` |
 | **Demo video** | *(YouTube link added at submission)* · script: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
 | **Pitch deck** | [docs/Bharat_Doctor_Pitch_Deck.pdf](docs/Bharat_Doctor_Pitch_Deck.pdf) |
 | **Run locally** | `docker compose up --build` → http://localhost:3000. No keys or `.env` needed |
@@ -14,7 +14,7 @@
 > - **OPD Command Center** and **Vitals Mode** for the desk.
 > - **Patient memory** for doctors.
 > - **Ask** for patients, plus updates between visits.
-> - **Kiosk continuity:** "still taking these medicines?" and "see Dr. Rao again?"
+> - **Sahayak continuity:** "still taking these medicines?" and "see Dr. Rao again?"
 > - **Measured effort saved** for the owner.
 > - **Truly conversational voice:** in a voice session the mic reopens after every question; a spoken "yes", "no" or correction answers it (taps stay optional).
 > - **Talking prescription, reliable:** version-bound audio in the patient's language, with retry, byte-range playback for iPhone, and an elder-friendly player.
@@ -22,7 +22,7 @@
 >
 > See [docs/VOICE-TO-ACTION.md](docs/VOICE-TO-ACTION.md), [BHARAT_DOCTOR_CONVERSATIONAL_UX_FIXES.md](BHARAT_DOCTOR_CONVERSATIONAL_UX_FIXES.md) and [uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md](uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md).
 
-**A voice-first OPD system for small Indian clinics.** Patients tell their story once, to a kiosk in the waiting room, in Telugu, Hindi, Kannada or English. The front desk stops typing. The doctor sees what changed in 10 seconds and approves a prescription in 30. Elders hear that prescription at home, in their own language.
+**A voice-first OPD system for small Indian clinics.** Patients tell their story once, to **Sahayak**, the voice check-in in the waiting room, in Telugu, Hindi, Kannada or English. The front desk stops typing. The doctor sees what changed in 10 seconds and approves a prescription in 30. Elders hear that prescription at home, in their own language.
 
 > Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon · Theme: **Healthcare access** · All data is fictional.
 
@@ -32,7 +32,7 @@ In a small clinic, **the medical record is the patient's plastic bag of papers.*
 ## What's in the box
 | Surface | Who | What it does |
 |---|---|---|
-| **Waiting-room kiosk** (`/kiosk`) | Walk-in patients | One big *Tap and speak* button, then a short spoken conversation: consent → phone → name → problem and since when → medicines and allergies → doctor → read-back. Books the next free slot and shows a **personal one-time QR** (10 minutes) to install the patient app. Danger signs trigger an emergency screen and alert the staff. |
+| **Sahayak · waiting-room voice check-in** (`/kiosk`) | Walk-in patients | One big *Tap and speak* button, then a short spoken conversation: consent → phone → name → problem and since when → medicines and allergies → doctor → read-back. Books the next free slot and shows a **personal one-time QR** (10 minutes) to install the patient app. Danger signs trigger an emergency screen and alert the staff. |
 | **Clinic workspace** (`/staff`) | Desk, doctors, owner | **Everyone:** *Speak to Bharat Doctor* (press `/`): ask or tell; changes are previewed and need confirmation. **Desk home = OPD Command Center** (Expected → Needs vitals → Ready → With doctor → Done) and **Vitals Mode**. **Desk:** a day/week calendar with one column per doctor, blocking with **automatic, ordered rescheduling**, the queue with honest wait estimates, typed or voice registration, vitals, a call list and exports. **Doctor:** a 10-second glance, "since last visit" trends, history, uploads, **Dictate Rx / Same as last time**, then **Approve & share**. **Owner:** today's numbers, setup and audit log. |
 | **Patient app** (`/app`) | Patient + family | An installable web app, no app store. Today (token, queue, doctor status, moved-slot notices), Medicines (Taken ✓, reminders, running-out alerts, "I bought more"), Visits (prescription + **voice note in their language**, print/PDF, uploads), Notices. |
 
@@ -56,20 +56,20 @@ Without Docker (Node ≥ 22.13): `npm install && npm start`. Tests: `npm test` (
 | Dr. Fatima Khan (paediatrician) | 2222 |
 | Dr. Kiran Kumar (diabetologist) | 3333 |
 | Swathi (front desk) | 4444 |
-| Kiosk unlock | any staff PIN |
+| Sahayak unlock | any staff PIN |
 | Patient app | phone number + PIN = last 4 digits (e.g. 9848012345 / 2345); the family sets its own PIN on first use |
 
-The owner can **Reset demo data** in *Clinic setup → Kiosk & demo* (disable with `ALLOW_DEMO_RESET=0`).
+The owner can **Reset demo data** in *Clinic setup → Sahayak & demo* (disable with `ALLOW_DEMO_RESET=0`).
 
 ## 3-minute demo
 1. **S1 · Lakshmi (Telugu, returning).**
-   - At the kiosk she gives her number and is recognised: "Welcome back, Lakshmi garu". Her medicines and allergies are already on file.
-   - The kiosk reads her problem back in her own words, books token 11, and shows a QR code.
+   - At Sahayak she gives her number and is recognised: "Welcome back, Lakshmi garu". Her medicines and allergies are already on file.
+   - Sahayak reads her problem back in her own words, books token 11, and shows a QR code.
    - Her son scans it, sets a PIN, and sees "You're next".
    - The desk adds vitals.
    - Dr. Rao opens the glance (sugar 262 → 210), taps *Same as last time*, dictates "Add Telma 40, 1-0-0, 30 days", and approves.
    - The son's phone gets the prescription and a **Telugu voice note**, plus reminders and a running-out alert.
-2. **S2 · Ramesh (Hindi).** He says "सीने में बहुत दर्द" at the kiosk.
+2. **S2 · Ramesh (Hindi).** He says "सीने में बहुत दर्द" at Sahayak.
    - Fixed rules catch it before any AI, and the fixed 108 line is spoken.
    - Staff see a red alert, and Ramesh is pinned to the top of the queue.
 3. **S3 · Doctor emergency.** The desk blocks Dr. Rao 6–7 PM.
@@ -115,9 +115,9 @@ Browser mic (hands-free end-of-speech) → 16 kHz WAV
 - **Danger signs are caught by rules before AI**, on voice and typed input. The AI may add a flag, never remove one. Urgent patients are never auto-moved.
 - **No advice:** "What medicine should I take?" gets the fixed line "The doctor will help you with that."
 - **Consent before recording.** Raw audio is never stored: it's transcribed and discarded. Only prescription voice notes are kept.
-- **Every clinical fact shows its source** (patient · kiosk, desk, doctor). Patient uploads are marked *not verified*.
+- **Every clinical fact shows its source** (patient · Sahayak, desk, doctor). Patient uploads are marked *not verified*.
 - **Roles are enforced on the server.** Doctors see only their own patients and schedule. The desk can't open clinical notes. Every staff change is in the owner's audit log.
-- **The kiosk resets itself** after the QR is used, after 60 seconds idle, or on *Done*. A QR works once, for 10 minutes. The token and PIN go in the URL fragment or on paper, never in server logs.
+- **Sahayak resets itself** after the QR is used, after 60 seconds idle, or on *Done*. A QR works once, for 10 minutes. The token and PIN go in the URL fragment or on paper, never in server logs.
 
 ## Honest limitations
 - **Demo data only.** On free AI tiers your data may be used to train models, so never use real patients with free-tier keys. A production deployment needs a security and privacy review (DPDP Act), clinical review of the danger-sign list and dose templates, and native-speaker review: **Kannada lines are marked pending review**, and Telugu/Hindi need a final pass.

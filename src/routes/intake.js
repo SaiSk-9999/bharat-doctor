@@ -25,7 +25,7 @@ function owner(req) {
 }
 const requireOwner = (req, res, next) => {
   const o = owner(req);
-  if (!o) return res.status(401).json({ error: 'This kiosk is locked. A staff member must unlock it.', code: 'kiosk_locked' });
+  if (!o) return res.status(401).json({ error: 'Sahayak is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
   req.owner = o;
   next();
 };
@@ -56,7 +56,7 @@ r.post('/kiosk/lock', wrap((req, res) => {
   res.json({ ok: true });
 }));
 r.post('/kiosk/help', requireOwner, (req, res) => {
-  staffAlert('kiosk_help', 'warning', 'Waiting-room kiosk: a patient tapped “Need help”. Please go to the kiosk.', {});
+  staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient tapped “Need help”. Please go to them.', {});
   res.json({ ok: true });
 });
 r.get('/kiosk/events', requireOwner, (req, res) => subscribe(req, res, { kind: 'kiosk' }));

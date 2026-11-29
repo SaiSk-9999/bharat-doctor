@@ -67,7 +67,7 @@ async function signIn() {
           <h1>${clinic.name}</h1>
           <p class="lede">${clinic.address || ''}</p>
           <ul>
-            <li>${ic('mic')}<span>Patients tell their story once, at the waiting-room kiosk.</span></li>
+            <li>${ic('mic')}<span>Patients tell their story once, with Sahayak, the waiting-room voice check-in.</span></li>
             <li>${ic('stethoscope')}<span>Doctors see what changed in 10 seconds.</span></li>
             <li>${ic('volume')}<span>Elders hear their prescription in their own language.</span></li>
           </ul>
@@ -81,7 +81,7 @@ async function signIn() {
             <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${roleColor(s.role)}">${initials(s.name)}</span>
             <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
           ${data.demo ? html`<details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
-          <p class="small muted">Waiting-room kiosk? <a href="/kiosk">Open kiosk mode</a> · Patient? <a href="/app">Open the patient app</a></p>`
+          <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open Sahayak</a> · Patient? <a href="/app">Open the patient app</a></p>`
         : html`
           <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
           <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px;background:${roleColor(who.role)}">${initials(who.name)}</span>
@@ -155,7 +155,7 @@ function shell() {
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
         ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
         <div class="sep"></div>
-        ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open kiosk</span></a>` : ''}
+        ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open Sahayak</span></a>` : ''}
         <div class="me"><span class="avatar sm" style="background:${roleColor(app.me.role)}">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
       </nav>

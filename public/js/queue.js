@@ -57,7 +57,7 @@ function row(r, canAct) {
         ${r.red_flag ? html`<span class="badge solid-red">${ic('alert', 's')} ${r.red_flag}</span>` : ''}
         ${r.returning ? html`<span class="badge outline">Returning</span>` : html`<span class="badge blue">New</span>`}
         ${r.new_uploads ? html`<span class="badge violet">${ic('file', 's')} ${r.new_uploads} new</span>` : ''}
-        ${r.source === 'kiosk' ? html`<span class="kiosk-mark">via kiosk</span>` : ''}</div>
+        ${r.source === 'kiosk' ? html`<span class="kiosk-mark">via Sahayak</span>` : ''}</div>
       <div class="cc ellipsis">${r.complaint || html`<span class="faint">No complaint recorded</span>`}${r.duration ? ` · ${r.duration}` : ''}</div>
       <div class="row" style="margin-top:4px;gap:10px">${statusBadge(r.status)}
         <span class="wait">${r.wait_min != null ? html`${r.position === 1 ? 'Next' : `${ordinal(r.position)} in line`} · about <b>${r.wait_min}</b> min` : r.status === 'with_doctor' ? 'In the consultation room' : ''}</span>

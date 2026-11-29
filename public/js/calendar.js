@@ -109,7 +109,7 @@ function bookedRow(s, a) {
   return html`<button class="slot booked ${a.red_flag ? 'urgent' : ''}" data-act="appt" data-id="${a.id}">
     <span class="t">${s.label}</span>
     <span class="grow" style="min-width:0"><span class="nm ellipsis"><span class="tok ${a.red_flag ? 'urgent' : ''}">${a.token_no}</span> ${a.patient}</span>
-      <span class="meta">${a.red_flag ? html`<b style="color:var(--critical)">Urgent · ${a.red_flag}</b>` : ''} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via kiosk</span>` : ''} ${a.needs_confirmation ? html`<span class="badge amber">Needs confirmation</span>` : ''}</span></span>
+      <span class="meta">${a.red_flag ? html`<b style="color:var(--critical)">Urgent · ${a.red_flag}</b>` : ''} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via Sahayak</span>` : ''} ${a.needs_confirmation ? html`<span class="badge amber">Needs confirmation</span>` : ''}</span></span>
     ${statusBadge(a.status)}</button>`;
 }
 

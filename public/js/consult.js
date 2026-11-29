@@ -117,7 +117,7 @@ function drawMain() {
   const v = data.vitalsToday;
   const allergy = p.allergies_status === 'listed' ? html`<span style="color:var(--critical)">${ic('alert', 's')} ${p.allergies}</span>` : p.allergies_status === 'none' ? 'No known allergies' : html`<span class="na">Not recorded</span>`;
   const meds = (i.medicines?.length ? i.medicines : p.medicines) || [];
-  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · kiosk</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
+  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · Sahayak</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
   const newUploads = data.uploads.filter((u) => !u.opened_at).length;
   mount($('#c-main', el), html`
     <div class="idbar">
@@ -540,7 +540,7 @@ const actions = {
   mem: (b) => askCommand(b.dataset.q),
   transcript: () => {
     const t = data.intake.transcript;
-    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, as heard at the ${data.intake.source === 'kiosk' ? 'kiosk' : 'desk'}.</p>
+    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, as heard at the ${data.intake.source === 'kiosk' ? 'Sahayak check-in' : 'desk'}.</p>
       <div class="stack" style="gap:8px">${t.map((x) => html`<div class="small" lang="${x.lang}"><b>${x.who === 'patient' ? 'Patient' : 'Assistant'}:</b> ${x.text}</div>`)}</div></div>
       <div class="modal-f"><button class="btn" data-close>Close</button></div>`, { label: 'Transcript' });
   },

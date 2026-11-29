@@ -8,12 +8,12 @@
 ## Before you record (15 min)
 
 1. **Wake the live link**: open https://bharat-doctor.onrender.com and wait until it loads. Recording on the live link proves it's real.
-2. **Reset the demo data**: Staff → sign in as Dr. Rao (PIN **1111**) → *Clinic setup* → *Kiosk & demo* → **Reset demo data**.
+2. **Reset the demo data**: Staff → sign in as Dr. Rao (PIN **1111**) → *Clinic setup* → *Sahayak & demo* → **Reset demo data**.
 3. **Open four Chrome windows** (or tabs) and sign in ahead of time:
 
    | Window | URL | Sign in | Size |
    |---|---|---|---|
-   | Kiosk | `/kiosk` | PIN **4444** | DevTools device mode **768×1024** (iPad) |
+   | Sahayak | `/kiosk` | PIN **4444** | DevTools device mode **768×1024** (iPad) |
    | Front desk | `/staff` | **Swathi**, PIN **4444** | full screen |
    | Doctor | `/staff` (second Chrome profile or incognito) | **Dr. Srinivas Rao**, PIN **1111** | full screen |
    | Patient | `/app` | phone **9848012345**, PIN **2345** | device mode **iPhone 12 Pro** |
@@ -33,22 +33,23 @@
 
 **On-screen text:** *Bharat Doctor · Voice-first OPD for Bharat's small clinics*
 
-### Scene 2: The patient speaks Telugu at the kiosk (0:12–0:50) ★ hero moment
-**Screen:** kiosk window. Tap **తెలుగు**, then the big mic button.
-**Flow (speak naturally; the kiosk talks back in Telugu):**
-1. Kiosk asks for consent → you say **"అవును"** (*yes*).
-2. Kiosk asks for your phone number → say **"తొమ్మిది ఎనిమిది నాలుగు ఎనిమిది సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు"** (98480 12345).
+### Scene 2: The patient speaks Telugu at Sahayak (0:12–0:50) ★ hero moment
+**Screen:** Sahayak window. Tap **తెలుగు**, then the big mic button.
+**Flow (speak naturally; Sahayak talks back in Telugu):**
+1. Sahayak asks for consent → you say **"అవును"** (*yes*).
+2. Sahayak asks for your phone number → say **"తొమ్మిది ఎనిమిది నాలుగు ఎనిమిది సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు"** (98480 12345).
 3. It reads back the last four digits → say **"అవును, సరైనదే"** (*yes, correct*).
 4. It greets **Lakshmi** by name and asks what is troubling her. **Don't say "yes" here**: tell the problem straight away: **"నాకు రెండు రోజులుగా జ్వరం, ఒళ్ళు నొప్పులు"** (*fever and body pain for two days*).
 5. It asks whether she still takes her usual medicines (Metformin, Glimepiride, Amlodipine) → say **"అవును"**.
 6. It reads everything back → say **"అవును"** → **token number + QR code** (tested 29 Nov: token with Dr. Rao, this evening).
 
-*On a Sunday only Dr. Rao works (evenings), so the kiosk books him automatically and skips the doctor question.*
+*On a Sunday only Dr. Rao works (evenings), so Sahayak books him automatically and skips the doctor question.*
 
 **Point at on camera:** the orb changing colour (blue = listening, teal = speaking), the **"What I heard"** caption, and the step chips moving.
-**Subtitle:** *No typing. No forms. The patient just talks, in Telugu.*
+**Voice-over (as the screen opens):** "Meet Sahayak, the clinic's voice check-in."
+**Subtitle:** *Sahayak · No typing. No forms. The patient just talks, in Telugu.*
 
-### Scene 3: Same kiosk, Hindi and Kannada (0:50–1:05)
+### Scene 3: Same Sahayak, Hindi and Kannada (0:50–1:05)
 **Screen:** tap **Start over** → **हिन्दी** → mic → say **"हाँ"** to consent, then the number. Cut. Tap **Start over** → **ಕನ್ನಡ** → mic → say **"ಹೌದು"**.
 **Voice-over:** "Telugu, Hindi, Kannada or English. It even handles code-mixing."
 **Subtitle:** *4 Indian languages · speech by Sarvam AI*
@@ -81,7 +82,7 @@
 **Subtitle:** *Talking prescription · Telugu · Hindi · Kannada · English*
 
 ### Scene 7: The owner sees the whole clinic, and it never breaks (2:28–2:45)
-**Screen:** Dr. Rao → **Today** dashboard (2 s), then a quick cut to the kiosk **typed mode**.
+**Screen:** Dr. Rao → **Today** dashboard (2 s), then a quick cut to Sahayak **typed mode**.
 **Voice-over:**
 > "The owner sees bottlenecks live. And if the internet or the AI is down, everything falls back to typing and the phone's own voice, so the clinic never stops. Open source, runs with one Docker command."
 
@@ -96,7 +97,7 @@
 ---
 
 ## If something goes wrong while recording
-- **The kiosk mishears:** say the correction ("No, the last four are 2345"); that's a feature worth showing. Or re-record the scene.
+- **Sahayak mishears:** say the correction ("No, the last four are 2345"); that's a feature worth showing. Or re-record the scene.
 - **It's slow (free host):** cut the waiting out in the editor. Never speed up the voice audio.
 - **Over 3:00:** shorten Scene 3 first, then Scene 7.
 - **Keep it honest:** don't fake or dub the app's responses. Everything on screen must be the real product.

@@ -109,7 +109,7 @@ export const kioskFromReq = (req) => {
 };
 export const requireKiosk = (req, res, next) => {
   const k = kioskFromReq(req);
-  if (!k) return res.status(401).json({ error: 'This kiosk is locked. A staff member must unlock it.', code: 'kiosk_locked' });
+  if (!k) return res.status(401).json({ error: 'Sahayak is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
   req.kiosk = k;
   next();
 };
