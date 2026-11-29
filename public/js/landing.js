@@ -21,7 +21,10 @@ fetch('/api/status').then((r) => r.json()).then((s) => {
 const playFilm = () => {
   const b = $('film-btn');
   if (b.querySelector('iframe')) return;
-  b.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/ptpuvGFVUK0?autoplay=1&rel=0" title="Bharat Doctor: 90-second film" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+  // referrerpolicy: the page sends "same-origin" everywhere else (no referrer leaves the site), but
+  // YouTube's embedded player needs to see where it was loaded from or it refuses to play (Error 153).
+  // This exposes only our origin to this one iframe, nothing else about the visit.
+  b.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/ptpuvGFVUK0?autoplay=1&rel=0" title="Bharat Doctor: 90-second film" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="origin"></iframe>';
 };
 $('film-btn').addEventListener('click', playFilm);
 $('hero-film').addEventListener('click', () => setTimeout(playFilm, 400));
