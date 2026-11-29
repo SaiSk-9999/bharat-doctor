@@ -1,6 +1,7 @@
 // "Speak to Bharat Doctor": one voice/typing entry point for every staff role.
 // Shows what was heard and understood, asks only for what's missing, previews changes,
 // and executes only after an explicit confirmation. Read-only questions answer directly.
+import { brandMark, voiceWave } from './voice-visual.js';
 import { api, html, mount, ic, $, delegate, toastError, esc, debounce, speakBrowser, stopSpeaking } from './core.js';
 import { createRecorder } from './voice.js';
 import { app, openRegister, openAppointment, refreshVoiceStatus, refreshVoiceBadges } from './staff.js';
@@ -79,7 +80,7 @@ function draw() {
   const r = S.res;
   const paused = app.voice.status === 'credits_exhausted';
   const role = { owner: 'CLINIC OWNER', doctor: 'DOCTOR', desk: 'FRONT DESK' }[app.me.role];
-  const header = html`<header class="assistant-dialog-head"><div><div class="assistant-eyebrow">${role} · ${app.clinic.name}</div><h2>Bharat Doctor</h2></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>`;
+  const header = html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${role} · ${app.clinic.name}</div><h2>Bharat Doctor</h2></div></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>`;
   if (paused && !awaitingAnswer(r)) {
     mount(panel.querySelector('.cmd-panel'), html`${header}
       <div class="assistant-stage assistant-paused"><div class="assistant-orb is-fallback">${ic('pause','xl')}</div>
@@ -95,13 +96,13 @@ function draw() {
   const status = S.err || (S.hint && state === 'ready' ? S.hint : paused && state === 'ready' ? 'Voice paused · use the confirmation buttons below.' : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
   mount(panel.querySelector('.cmd-panel'), html`
     ${header}
-    <div class="assistant-stage ${r ? 'compact' : ''}">
+    <div class="assistant-layout"><div class="assistant-stage ${r ? 'compact' : ''}" data-state="${state}">
       ${voiceOk ? html`<button type="button" class="assistant-orb ${['listening','awaiting'].includes(state) ? 'is-listening' : state === 'processing' || state === 'executing' ? 'is-working' : state === 'speaking' ? 'is-speaking' : ''}" data-act="mic" aria-label="${['listening','awaiting'].includes(state) ? 'Stop listening' : 'Speak'}" ${['processing','executing'].includes(state) ? 'disabled' : ''}>${ic(['listening','awaiting'].includes(state) ? 'stop' : state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard', 'xl')}</div>`}
-      <div class="assistant-status" role="status" aria-live="polite">${status}</div>
+      ${voiceWave()}<div class="assistant-status" role="status" aria-live="polite">${status}</div>
       ${!voiceOk ? html`<p class="assistant-hint">${paused ? 'Complete this existing request with the buttons, then continue using the manual tools.' : app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech is unavailable. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
     </div>
-    ${type ? html`<form class="cmd-row assistant-type-row" autocomplete="off"><label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label><input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${['listening','awaiting'].includes(state) ? 'disabled' : ''}><button class="btn primary" type="submit" ${['processing', 'executing'].includes(state) ? 'disabled' : ''}>Send</button></form>` : ''}
-    ${r ? result(r) : suggestions()}
+    <div class="assistant-work">${type ? html`<form class="cmd-row assistant-type-row" autocomplete="off"><label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label><input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${['listening','awaiting'].includes(state) ? 'disabled' : ''}><button class="btn primary" type="submit" ${['processing', 'executing'].includes(state) ? 'disabled' : ''}>Send</button></form>` : ''}
+    ${r ? result(r) : suggestions()}</div></div>
     ${app.me.role === 'owner' && app.voice.metered && !paused ? html`<div class="assistant-credit-footer"><span>${app.voice.remaining} voice credits remaining</span><button class="btn sm" data-act="topup" ${app.voice.requestedAt ? 'disabled' : ''}>${app.voice.requestedAt ? 'Top-up requested' : 'Request top-up'}</button></div>` : ''}`);
 }
 

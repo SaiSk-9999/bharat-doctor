@@ -1,4 +1,5 @@
 // Staff workspace shell: sign-in, role navigation, live updates, alerts.
+import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
 import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy, overlay } from './core.js';
 
 export const app = { me: null, clinic: null, voice: {}, doctors: [], today: todayIST(), online: true, alerts: [], calls: 0, view: null, ctx: {} };
@@ -116,12 +117,12 @@ async function signIn() {
     <div class="signin">
       <section class="signin-brand">
         <div>
-          <div class="mark">${clinic.logo ? raw(`<img src="${esc(clinic.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`) : initials(clinic.name)}</div>
+          <div class="signin-product">${brandLockup()}</div><div class="mark">${clinic.logo ? raw(`<img src="${esc(clinic.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:14px">`) : initials(clinic.name)}</div>
           <h1>${clinic.name}</h1>
           <p class="lede">${clinic.address || ''}</p>
           <ul>
-            <li>${ic('mic')}<span>Patients tell their story once, with Bharat Doctor, the waiting-room voice check-in.</span></li>
-            <li>${ic('stethoscope')}<span>Doctors see what changed in 10 seconds.</span></li>
+            <li>${ic('mic')}<span>Patients tell their story once, in their own language.</span></li>
+            <li>${ic('stethoscope')}<span>Doctors see the patient’s history before the consultation.</span></li>
             <li>${ic('volume')}<span>Elders hear their prescription in their own language.</span></li>
           </ul>
         </div>
@@ -207,13 +208,14 @@ function shell() {
   });
   const canOpenKiosk = app.me.role !== 'doctor';
   const kioskLink = () => canOpenKiosk ? html`<a class="nav-a" href="/clinic/${app.clinic.slug}/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Waiting-room check-in</span></a>` : '';
-  const assistantLink = () => html`<button type="button" class="rail-assistant" data-act="assistant" aria-haspopup="dialog"><span class="rail-agent-icon">${ic('mic')}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span><span class="voice-status" data-voice-status></span></button>`;
+  const assistantLink = () => html`<button type="button" class="rail-assistant" data-act="assistant" aria-haspopup="dialog"><span class="rail-agent-icon">${brandMark()}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span><span class="voice-status" data-voice-status></span></button>`;
   const mobileLinks = PRIMARY[app.me.role].filter(allowed).slice(0,2).map(desktopLink);
   mount(root, html`
     <div class="shell" data-role="${app.me.role}">
       <nav class="rail" aria-label="Main">
+        <a class="rail-product" href="/" aria-label="Bharat Doctor home">${brandLockup()}</a>
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
-          <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
+          <div class="grow"><b>${app.clinic.name}</b><span>${roleTitle(app.me.role)} workspace</span></div></div>
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
         ${assistantLink()}
         <div class="rail-scroll">${groups()}${kioskLink()}</div>
@@ -234,7 +236,7 @@ function shell() {
         <div class="alerts" id="alerts" aria-live="assertive"></div>
         <section class="assistant-home" id="assistant-home" aria-label="Bharat Doctor assistant" hidden>
           <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
-            <span class="assistant-card-icon">${ic(app.voice.stt ? 'mic' : 'keyboard', 'xl')}</span>
+            <span class="assistant-card-icon">${brandMark()}${voiceWave()}</span>
             <span class="assistant-card-copy"><small>VOICE WORKSPACE</small><strong>Bharat Doctor</strong><span>${ASSISTANT_STARTERS[app.me.role]}</span></span>
             <span class="assistant-card-action" data-voice-action></span>
           </button>
@@ -253,7 +255,7 @@ function shell() {
     menu: () => {
       const dlg = overlay('modal', html`<div class="drawer-h"><h2 class="grow">Clinic workspace</h2><button class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
         <nav class="modal-b stack mobile-tool-list" aria-label="All clinic tools">
-          <button class="rail-assistant" data-assistant-menu><span class="rail-agent-icon">${ic('mic')}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span></button>
+          <button class="rail-assistant" data-assistant-menu><span class="rail-agent-icon">${brandMark()}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span></button>
           ${groups()}${kioskLink()}
         </nav>`, { label: 'All clinic tools' });
       dlg.el.querySelector('[data-assistant-menu]').addEventListener('click', () => { dlg.close(); import('./command.js').then(m => m.openCommand(true)); });
@@ -306,6 +308,7 @@ async function route() {
   const assistantHome = $('#assistant-home');
   if (assistantHome) assistantHome.hidden = target !== HOME[app.me.role] || rest.length > 0;
   app.view = target;
+  el.dataset.view = target;
   app.ctx = {};
   const mod = (await VIEWS[target].load()).default;
   current = mod;

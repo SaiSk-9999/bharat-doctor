@@ -32,7 +32,7 @@ async function draw(quiet) {
   const cons = d.perDoctor.map((x) => x.avgConsult).filter((x) => x != null);
   const s = d.summary;
   const avg = (a) => (a.length ? Math.round(a.reduce((p, c) => p + c, 0) / a.length) : null);
-  mount(el, html`<div class="stack" style="gap:18px">
+  mount(el, html`<div class="stack owner-workspace" style="gap:18px">
     <div class="row wrap"><button class="btn sm" data-act="day" data-date="${addDays(date, -1)}">${ic('chevL', 's')} Previous day</button>
       <input type="date" id="ov-date" class="input" value="${date}" style="width:auto;min-height:32px">
       ${date !== app.today ? html`<button class="btn sm" data-act="day" data-date="${app.today}">Today</button>` : ''}
@@ -44,12 +44,22 @@ async function draw(quiet) {
       return html`<div class="banner caution">${ic('activity')}<div><b>Longest queue: ${busiest.doctor.name}, ${busiest.registered + busiest.waiting} waiting</b> (${docStatusLabel(busiest.status)}).${slow ? html` Longest measured wait today: ${slow.doctor.name}, ${slow.avgWait} min average from check-in to doctor.` : ' Wait times not measured yet today.'} <a href="#/opd">Open OPD</a></div></div>`;
     })()}
     ${t.urgent ? html`<div class="banner critical">${ic('alert')}<div><b>${t.urgent} urgent patient${t.urgent > 1 ? 's' : ''} in the clinic.</b> They are pinned to the top of their doctor's queue.</div></div>` : ''}
-    <div class="kpis">
-      ${kpi('Registered / vitals', t.registered)}${kpi('Waiting', t.waiting)}${kpi('With doctor', t.withDoctor)}${kpi('Seen', t.seen)}
-      ${kpi('Urgent', t.urgent, '', t.urgent ? 'alert' : '')}${kpi('No-shows', t.noShow)}
-      ${kpi('Average wait', avg(waits) != null ? `${avg(waits)} min` : '—', avg(waits) == null ? 'Not measured yet' : 'check-in → doctor')}
-      ${kpi('Average consult', avg(cons) != null ? `${avg(cons)} min` : '—', avg(cons) == null ? 'Not measured yet' : 'measured')}
-    </div>
+    <section class="owner-overview" aria-label="Clinic overview">
+      <div class="dashboard-heading"><div><span class="section-kicker">AT A GLANCE</span><h2>Clinic performance</h2></div><span class="small muted">${dateLabel(date)}</span></div>
+      <div class="owner-metrics">
+        ${metric('Patients seen', t.seen, 'checkCircle', 'Completed consultations')}
+        ${metric('Waiting for doctor', t.waiting, 'users', 'In the waiting queue')}
+        ${metric('Verified collections', billing ? rs(billing.collectedPaise) : '—', 'file', billing ? `${billing.bills} issued bills` : 'Not available')}
+        ${metric('Average wait', avg(waits) != null ? `${avg(waits)} min` : '—', 'clock', avg(waits) == null ? 'Not measured yet' : 'Check-in to doctor')}
+      </div>
+      <div class="owner-flow">
+        <div class="owner-flow-item"><span class="flow-spot"></span><span>Registered / vitals</span><b>${t.registered}</b></div>
+        <div class="owner-flow-item"><span class="flow-spot"></span><span>With doctor</span><b>${t.withDoctor}</b></div>
+        <div class="owner-flow-item ${t.urgent ? 'urgent' : ''}"><span class="flow-spot"></span><span>Urgent</span><b>${t.urgent}</b></div>
+        <div class="owner-flow-item"><span class="flow-spot"></span><span>No-shows</span><b>${t.noShow}</b></div>
+        <div class="owner-flow-item"><span>Average consult</span><b>${avg(cons) != null ? `${avg(cons)} min` : '—'}</b></div>
+      </div>
+    </section>
     <section class="card"><div class="card-h">${ic('stethoscope')}<h3 class="grow">Doctors</h3><a class="btn ghost sm" href="#/queue">Open queue ${ic('arrowR', 's')}</a></div>
       ${d.perDoctor.map((x) => html`<div class="docstrip">
         <div class="row" style="min-width:0"><span style="width:10px;height:36px;border-radius:4px;background:${x.doctor.color}"></span><div style="min-width:0"><b class="ellipsis" style="display:block">${x.doctor.name}</b>
@@ -87,3 +97,5 @@ async function draw(quiet) {
     </div></div>`);
 }
 const kpi = (k, v, sub = '', cls = '') => html`<div class="kpi ${cls}"><div class="v">${v}</div><div class="k">${k}</div>${sub ? html`<div class="s">${sub}</div>` : ''}</div>`;
+
+const metric = (label, value, icon, note) => html`<div class="owner-metric"><div class="metric-top"><span>${ic(icon,'s')}</span><b>${label}</b></div><strong>${value}</strong><small>${note}</small></div>`;

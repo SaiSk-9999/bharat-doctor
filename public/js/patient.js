@@ -1,4 +1,5 @@
 // Patient & family app: Today · Medicines · Visits · Notices. Approved content only.
+import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
 import { api, html, mount, ic, $, $$, delegate, esc, raw, live, debounce, toast, toastError, busy, initials, speakBrowser, stopSpeaking, dateLabel, time12, playB64, thinkingTone } from './core.js';
 import { createRecorder } from './voice.js';
 import { spokenBookingChoice } from './spoken-choice.js';
@@ -56,7 +57,7 @@ async function handoff(token) {
 // ---------- Sign in (phone + PIN) ----------
 function authShell(content) {
   const c = S.me?.clinic;
-  mount(root, html`<div class="p-auth">${c ? html`<div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`) : initials(c.name)}</div>` : html`<div class="mark">${ic('heart', 'l')}</div>`}
+  mount(root, html`<div class="p-auth"><div class="patient-auth-brand">${brandLockup()}</div>${c ? html`<div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`) : initials(c.name)}</div>` : html`<div class="mark">${ic('heart', 'l')}</div>`}
     ${content}<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${LANGS.map(([l, n]) => html`<button class="chip-btn" data-act="setLangLocal" data-l="${l}" aria-pressed="${S.lang === l}">${n}</button>`)}</div></div>`);
 }
 async function login(err = '') {
@@ -174,7 +175,7 @@ function start() {
 const onLive = debounce((e) => {
   if (e.type === 'voiceCredits') void updatePatientVoice().then(draw);
   if (e.type === 'notice' && document.hidden && Notification?.permission === 'granted') {
-    navigator.serviceWorker?.ready.then((r) => r.showNotification(S.me.clinic.name, { body: t('notices'), icon: '/icons/icon.svg', tag: 'bd' })).catch(() => {});
+    navigator.serviceWorker?.ready.then((r) => r.showNotification(S.me.clinic.name, { body: t('notices'), icon: '/icons/icon-192.png', tag: 'bd' })).catch(() => {});
   }
   refresh();
 }, 300);
@@ -207,15 +208,20 @@ function draw() {
   const p = S.me.current;
   const views = { today: viewToday, appointments: viewAppointments, meds: viewMeds, visits: viewVisits, notices: viewNotices };
   mount(root, html`
-    <header class="p-head"><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
+    <header class="p-head"><a class="patient-product" href="/" aria-label="Bharat Doctor home">${brandMark()}</a><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
       <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="profile" aria-label="${t('profile')}">${ic('user', 's')} ${p.name} · ${S.me.people.length > 1 ? t('switch') : t('profile')}</button></div>
       <button class="btn ghost icon patient-notices" data-act="go" data-v="notices" aria-label="${t('notices')}${S.unread ? ` (${S.unread})` : ''}" title="${t('notices')}" aria-current="${S.view === 'notices' ? 'page' : 'false'}">${ic('bell')}${S.unread ? html`<span class="dot" aria-hidden="true">${S.unread}</span>` : ''}</button>
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main ${S.view === 'today' ? 'patient-home' : ''}" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
-      ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark" aria-hidden="true">${ic('heart', 'xl')}</span></section>
+      ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark">${brandMark()}</span></section>
       <button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
-        <span class="assistant-card-icon">${ic(S.me.voice?.status === 'credits_exhausted' ? 'pause' : S.me.voice?.stt ? 'mic' : 'keyboard', 'xl')}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
+        <span class="assistant-card-icon">${brandMark()}${voiceWave()}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
+      <div class="p-direct-actions" aria-label="${t('careOverview')}">
+        <button data-act="book"><span>${ic('calendar')}</span><b>${t('bookVisit')}</b>${ic('chevR','s')}</button>
+        <button data-act="go" data-v="visits"><span>${ic('file')}</span><b>${t('recordsNav')}</b>${ic('chevR','s')}</button>
+        <button data-act="go" data-v="meds"><span>${ic('pill')}</span><b>${t('meds')}</b>${ic('chevR','s')}</button>
+      </div>
       <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : (views[S.view] || viewToday)()}</main>
     <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('assistantNav')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
@@ -229,8 +235,8 @@ function viewToday() {
   const out = [];
   if (a) out.push(apptCard(a, d.today));
   if (d.appointments.length > 1 || d.cancelled.length) out.push(html`<button class="p-btn" data-act="go" data-v="appointments">${ic('calendar')} ${t('appointmentsNav')}</button>`);
-  if (!a) out.push(html`<div class="p-card p-visit-card"><span class="p-card-icon">${ic('calendar','l')}</span><h2>${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`);
-  else out.push(html`<button class="p-btn primary block" data-act="book">${ic('plus')} ${t('bookVisit')}</button>`);
+  if (!a) out.push(html`<div class="p-card p-visit-card"><span class="p-card-icon">${ic('calendar','l')}</span><h2>${t('noVisit')}</h2><button class="p-btn ghost" data-act="go" data-v="appointments">${t('appointmentsNav')} ${ic('chevR','s')}</button></div>`);
+
   if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#B3CDF4;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
     <button class="p-btn primary block" data-act="go" data-v="visits">${ic('volume')} ${t('listenRx')}</button></div>`);
   if (d.nextMeds) out.push(html`<div class="p-card"><div class="slot-h"><span class="ill ${d.nextMeds.slot}">${ic({ m: 'sun', a: 'afternoon', n: 'moon' }[d.nextMeds.slot], 'l')}</span><div><b>${t(d.nextMeds.slot)}</b><div class="muted small">${time12(d.nextMeds.time)}</div></div></div>
@@ -576,18 +582,18 @@ const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 200
 const A = { state: 'idle', res: null, heard: '', pick: null, busy: false, open: false, mode: 'voice', epoch: 0, micBroken: false };
 function askSheet() {
   const paused = S.me.voice?.status === 'credits_exhausted';
-  if (paused && !A.res) return sheet(() => html`<header class="assistant-dialog-head"><div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
+  if (paused && !A.res) return sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
     <div class="assistant-stage assistant-paused"><div class="assistant-orb is-fallback">${ic('pause','xl')}</div><div class="assistant-status">${t('assistantPaused')}</div><p class="assistant-hint">${t('assistantManual')}</p><button class="p-btn primary" data-act="closeSheet">${t('assistantContinue')}</button><button class="p-btn ghost" data-act="askRetry">${t('assistantRetry')}</button></div>`, { assistant: true, focus: false });
   const voice = !!S.me.voice?.stt && !A.micBroken;
   const type = !paused && (A.mode === 'type' || !voice);
-  sheet(() => html`<header class="assistant-dialog-head"><div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
-    <div class="assistant-stage ${A.res ? 'compact' : ''}">
+  sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
+    <div class="assistant-layout"><div class="assistant-stage ${A.res ? 'compact' : ''}" data-state="${A.state}">
       ${voice ? html`<button class="assistant-orb ${A.state === 'listening' ? 'is-listening' : A.state === 'thinking' ? 'is-working' : A.state === 'speaking' ? 'is-speaking' : ''}" data-act="askMic" aria-label="${t('assistantTap')}" ${A.state === 'thinking' ? 'disabled' : ''}>${ic(A.state === 'listening' ? 'stop' : A.state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard','xl')}</div>`}
-      <div class="assistant-status" role="status" aria-live="polite">${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : A.state === 'speaking' ? t('assistantSpeaking') : voice ? (type ? t('assistantTypeHint') : t('assistantTap')) : paused ? t('assistantPaused') : t('assistantFallback')}</div>
+      ${voiceWave()}<div class="assistant-status" role="status" aria-live="polite">${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : A.state === 'speaking' ? t('assistantSpeaking') : voice ? (type ? t('assistantTypeHint') : t('assistantTap')) : paused ? t('assistantPaused') : t('assistantFallback')}</div>
       ${A.hint ? html`<p class="assistant-hint">${A.hint}</p>` : ''}
       ${voice ? html`<button type="button" class="assistant-text-toggle" data-act="askToggleType">${ic('keyboard','s')} ${type ? t('assistantHide') : t('assistantType')}</button>` : ''}
     </div>
-    ${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
+    <div class="assistant-work">${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
     ${A.res ? html`<div class="p-card" style="background:${A.res.status === 'urgent' ? 'var(--critical-soft)' : 'var(--primary-soft)'};border-color:transparent">
       <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.text}</p>
       ${A.res.status === 'recorded' ? html`<span class="badge teal">${ic('check', 's')} ${t('noted')}</span>` : A.res.status === 'answer' && !['advice', 'book'].includes(A.res.intent) ? html`<span class="xs muted">${t('fromRecords')}</span>` : ''}
@@ -598,7 +604,7 @@ function askSheet() {
       ${A.res.status === 'urgent' ? html`<a class="p-btn" href="tel:108" style="background:var(--critical);color:#fff;border-color:var(--critical)">${ic('phone')} 108</a>` : ''}</div>` : ''}
     ${type ? html`<form class="p-row assistant-type-row" data-form="ask"><label class="sr-only" for="ask-in">${t('askType')}</label><input id="ask-in" class="input lg grow" placeholder="${t('askType')}" autocomplete="off" ${A.state === 'thinking' ? 'disabled' : ''}><button class="p-btn primary" ${A.state === 'thinking' ? 'disabled' : ''}>${t('askSend')}</button></form>` : ''}
     ${!A.res ? html`<div class="assistant-eyebrow">${t('assistantTry')}</div><div class="chips">${['q1', 'q3', 'q4', 'q5'].map((k) => html`<button class="chip-btn" data-act="askQ" data-q="${t(k)}">${t(k)}</button>`)}</div>` : html`<button class="p-btn ghost" data-act="askReset">${t('ask')} …</button>`}
-    <button class="p-btn" data-act="closeSheet">${t('cancel')}</button>`, { assistant: true, focus: false });
+    </div></div>`, { assistant: true, focus: false });
 }
 async function askSend(body) {
   if (!A.open || S.me.voice?.status === 'credits_exhausted' || A.state === 'thinking') return;

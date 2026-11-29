@@ -38,7 +38,7 @@ async function draw(quiet) {
   const help = data.alerts.filter((a) => a.type === 'kiosk_help' || a.type === 'urgent_update');
   const t = data.tasks;
   mount(el, html`<div class="opd">
-    <div class="opd-top">
+    <div class="opd-top"><div class="dashboard-heading"><div><span class="section-kicker">TODAY’S VISITS</span><h2>Patient flow</h2></div><span class="small muted">From arrival to consultation</span></div>
       <div class="kpis opd-kpis">
         ${kpi('Expected', lane.expected.length, 'booked, not arrived')}${kpi('Needs vitals', lane.vitals.length, 'arrived')}${kpi('Ready for doctor', lane.ready.length, '')}
         ${kpi('With doctor', lane.room.length, '')}${kpi('Done', lane.done.length, 'today')}${kpi('Urgent', urgent.length, '', urgent.length ? 'alert' : '')}
@@ -60,7 +60,7 @@ async function draw(quiet) {
         <select id="od-${q.doctor.id}" class="status-select ${DOC_STATUS[st?.status]?.cls || ''}" data-doc="${q.doctor.id}">${[['not_arrived', 'Not arrived'], ['arrived', 'In clinic'], ['running_late:15', 'Late 15 min'], ['running_late:30', 'Late 30 min'], ['running_late:60', 'Late 60 min'], ['break', 'On a break'], ['emergency', 'Emergency'], ['done_for_today', 'Done for today']]
           .map(([v, l]) => html`<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`)}</select></div>`;
     })}</section>
-    <div class="opd-main">
+    <div class="dashboard-heading opd-board-heading"><div><span class="section-kicker">LIVE WORKLIST</span><h2>Manage the queue</h2></div></div><div class="opd-main">
       <div class="lanes">
         ${laneCol('Expected today', 'clock', lane.expected, (r) => html`${late15(r) ? html`<span class="badge amber">15+ min late</span><button class="btn sm" data-act="noshow" data-id="${r.id}">No-show?</button>` : ''}<button class="btn sm primary" data-act="checkin" data-id="${r.id}">${ic('check', 's')} Arrived</button>`, 'Booked patients who haven’t arrived. Check them in when they reach the desk.')}
         ${laneCol('Needs vitals', 'heart', lane.vitals, (r) => html`<a class="btn sm soft" href="#/vitals/${r.id}">${ic('heart', 's')} Vitals</a>`, 'Arrived. Take BP, sugar and weight.')}
