@@ -19,6 +19,11 @@ import { todayISO, addDaysISO, label12 } from '../time.js';
 import { LANGS } from '../lang.js';
 import { ask, patientUpdates } from '../ask.js';
 import { textToSpeech } from '../sarvam.js';
+import * as OTP from '../otp.js';
+import * as V from '../visits.js';
+import * as B from '../booking.js';
+import QRCode from 'qrcode';
+import { tx } from '../db.js';
 
 const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -31,6 +36,7 @@ r.post('/handoff', wrap((req, res) => {
 }));
 
 r.post('/login', wrap((req, res) => {
+  limitGuesses(req);
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   if (!/^[6-9]\d{9}$/.test(phone)) throw new S.AppError('bad_phone', 'Enter your 10-digit mobile number.');
   if (!A.validPin(req.body.pin)) throw new S.AppError('bad_pin', 'Enter your 4-digit PIN.');
@@ -52,6 +58,8 @@ r.get('/me', A.requirePatient, (req, res) => {
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
     needsPin: !!phone?.pin_plain_once,
+    defaultPinLast4: A.defaultPinIsLast4(),
+    otp: OTP.otpStatus(),
     voice: { tts: keys.sarvam },
   });
 });
@@ -63,6 +71,111 @@ r.post('/pin', A.requirePatient, wrap((req, res) => {
   A.setPhonePin(req.patientSession.phone, String(req.body.pin || ''), req.patientSession.token);
   res.json({ ok: true });
 }));
+// ---------- Phone sign-up / new-device sign-in / PIN reset, verified by OTP (Part 0 §0.5) ----------
+// Per-IP limit on guessing endpoints (code and PIN checks); per-phone lockouts also apply.
+const guesses = new Map();
+function limitGuesses(req) {
+  const ip = req.ip || 'unknown'; const now = Date.now();
+  const list = (guesses.get(ip) || []).filter((t) => now - t < 15 * 60_000);
+  if (list.length >= 30) throw new S.AppError('too_many', 'Too many tries from this network. Please wait 15 minutes.', 429, { retryInSec: 900 });
+  list.push(now); guesses.set(ip, list);
+  if (guesses.size > 5000) guesses.clear();
+}
+export const resetGuessLimits = () => guesses.clear();
+const cleanPhone = (v) => String(v || '').replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, '');
+const hasPeople = (phone) => !!one('SELECT 1 FROM patients WHERE phone = ?', phone);
+const GENDERS = ['female', 'male', 'other'];
+function profileInput(b) {
+  const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (name.length < 2) throw new S.AppError('bad_name', 'Enter the patient’s name.', 400, { issues: { name: true } });
+  const age = Number(b.age);
+  if (!Number.isInteger(age) || age < 0 || age > 120) throw new S.AppError('bad_age', 'Enter the age in years (0 to 120).', 400, { issues: { age: true } });
+  const gender = GENDERS.includes(b.gender) ? b.gender : null;
+  const lang = LANGS.includes(b.lang) ? b.lang : 'en-IN';
+  return { name, age, gender, lang };
+}
+
+r.get('/otp/status', (req, res) => res.json({ ...OTP.otpStatus(), defaultPinLast4: A.defaultPinIsLast4() }));
+
+r.post('/otp/start', wrap((req, res) => {
+  const purpose = req.body.purpose === 'reset' ? 'reset' : 'signin';
+  // Signed in and resetting: use this session's phone, never one typed by the client.
+  const s = A.patientSession(req);
+  const phone = purpose === 'reset' && s ? s.phone : cleanPhone(req.body.phone);
+  res.json(OTP.startOtp(phone, purpose, req.ip));
+}));
+
+r.post('/otp/verify', wrap((req, res) => {
+  limitGuesses(req);
+  const v = OTP.verifyOtp(req.body.challengeId, String(req.body.code || ''));
+  if (v.purpose === 'signin' && hasPeople(v.phone)) {
+    // Known number on a new device: the verified code signs in. Family members on this phone are listed next.
+    OTP.consumeProof(v.proof, 'signin');
+    const people = all('SELECT id FROM patients WHERE phone = ?', v.phone);
+    A.startPatientSession(res, v.phone, people.length === 1 ? people[0].id : null);
+    OTP.logOtp('patient.otp_signin', v.phone);
+    return res.json({ ok: true, signedIn: true });
+  }
+  if (v.purpose === 'reset' && !hasPeople(v.phone)) {
+    OTP.consumeProof(v.proof, 'reset');
+    throw new S.AppError('unknown_phone', 'There is no profile on this number yet. Please sign up instead.', 404);
+  }
+  res.json({ ok: true, proof: v.proof, purpose: v.purpose, isNew: v.purpose === 'signin' });
+}));
+
+// New phone: first profile. The PIN starts as the last 4 digits of the mobile (demo/fictional-data clinics),
+// or a PIN the person chooses; it can be changed later in the profile.
+r.post('/signup', wrap((req, res) => {
+  const phone = OTP.proofPhone(req.body.proof, 'signin');
+  if (!phone) throw new S.AppError('otp_proof', 'Your phone check has expired. Please verify your number again.', 401);
+  const p = profileInput(req.body);
+  const start = A.startingPin(phone);
+  const pin = req.body.pin ? String(req.body.pin) : start.pin;
+  if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
+  if (hasPeople(phone)) throw new S.AppError('phone_exists', 'This number already has a profile. Please sign in.', 409);
+  const id = tx(() => {
+    OTP.consumeProof(req.body.proof, 'signin');
+    // A real-data clinic (random starting PIN) shows it once via needsPin; demo clinics start on the last 4 digits.
+    const plainOnce = req.body.pin ? null : start.plainOnce;
+    if (one('SELECT 1 FROM phones WHERE phone = ?', phone)) run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', A.hashPin(pin), plainOnce, phone);
+    else run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, A.hashPin(pin), plainOnce);
+    return Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+  });
+  A.startPatientSession(res, phone, id);
+  OTP.logOtp('patient.signup', phone);
+  emit('patient', { id });
+  res.json({ ok: true, patientId: id });
+}));
+
+// "Reset PIN" without the old PIN, after re-verifying the phone with a code. Other devices are signed out.
+r.post('/pin/reset', wrap((req, res) => {
+  const pin = String(req.body.pin || '');
+  if (!A.validPin(pin)) throw new S.AppError('bad_pin', 'Choose a 4-digit PIN.');
+  const phone = OTP.consumeProof(req.body.proof, 'reset');
+  run('UPDATE phones SET failed = 0, locked_until = 0 WHERE phone = ?', phone);
+  A.setPhonePin(phone, pin);
+  const people = all('SELECT id FROM patients WHERE phone = ?', phone);
+  const s = A.patientSession(req);
+  A.startPatientSession(res, phone, s?.phone === phone && s.patient_id ? s.patient_id : people.length === 1 ? people[0].id : null);
+  OTP.logOtp('patient.pin_reset_self', phone);
+  res.json({ ok: true });
+}));
+
+// Family on one phone: add another person. The phone number never merges people; same name twice is refused.
+r.post('/people', A.requirePatient, wrap((req, res) => {
+  const p = profileInput(req.body);
+  const phone = req.patientSession.phone;
+  const key = p.name.toLowerCase();
+  if (all('SELECT name FROM patients WHERE phone = ?', phone).some((x) => x.name.trim().toLowerCase() === key)) {
+    throw new S.AppError('person_exists', 'Someone with this name is already on this phone. Choose them from the list.', 409);
+  }
+  if (all('SELECT id FROM patients WHERE phone = ?', phone).length >= 8) throw new S.AppError('too_many_people', 'One phone can hold up to 8 people.', 400);
+  const id = Number(run('INSERT INTO patients (phone, name, age, gender, lang, created_at) VALUES (?,?,?,?,?,?)', phone, p.name, p.age, p.gender, p.lang, nowISO()).lastInsertRowid);
+  run('UPDATE patient_sessions SET patient_id = ? WHERE token = ?', id, req.patientSession.token);
+  emit('patient', { id });
+  res.json({ ok: true, patientId: id });
+}));
+
 r.post('/language', sel, wrap((req, res) => {
   if (!LANGS.includes(req.body.lang)) throw new S.AppError('bad_lang', 'Unknown language.');
   run('UPDATE patients SET lang = ? WHERE id = ?', req.body.lang, req.patientId);
@@ -77,7 +190,7 @@ r.get('/today', sel, (req, res) => {
     ORDER BY a.date, a.time LIMIT 5`, req.patientId, today);
   const cancelled = all(`SELECT a.id FROM appointments a WHERE a.patient_id = ? AND a.date >= ? AND a.status = 'cancelled' ORDER BY a.date, a.time LIMIT 3`, req.patientId, today);
   const appts = rows.map((x) => S.getAppointment(x.id)).filter((a) => a.status !== 'cancelled').map((a) => ({
-    id: a.id, date: a.date, time: a.time, label: a.label, token: a.token_no, doctor: a.doctor, doctorId: a.doctor_id, status: a.status,
+    id: a.id, date: a.date, time: a.time, label: a.label, token: a.token_no, doctor: a.doctor, doctorId: a.doctor_id, status: a.status, checkedIn: !!a.checked_in_at, canCancel: !a.checked_in_at && ['registered', 'vitals', 'waiting'].includes(a.status),
     urgent: !!a.red_flag, needsConfirmation: !!a.needs_confirmation, movedFrom: a.moved_from, moveReason: a.move_reason,
     wait: a.date === today ? S.waitFor(a.id) : null,
   }));
@@ -93,6 +206,13 @@ r.get('/today', sel, (req, res) => {
     unread: one('SELECT COUNT(*) AS n FROM notices WHERE patient_id = ? AND read_at IS NULL', req.patientId).n,
   });
 });
+
+// "Show my QR": the visit QR the desk scans. Opaque code only.
+r.get('/appointments/:id/qr', sel, wrap(async (req, res) => {
+  const v = V.visitCodeFor(Number(req.params.id), req.patientId);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...v, svg: await QRCode.toString(v.payload, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
+}));
 
 r.post('/appointments/:id/confirm', sel, wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id));
@@ -125,16 +245,22 @@ r.post('/appointments/:id/reschedule', sel, wrap((req, res) => {
 }));
 
 // US-7.5 (should): book a follow-up from the app with the same doctor.
+// Calendar booking: today + 14 days, free slots only (the clinic's walk-in share is kept back).
 r.get('/book/options', sel, (req, res) => {
   const last = one(`SELECT doctor_id FROM appointments WHERE patient_id = ? AND status = 'done' ORDER BY date DESC LIMIT 1`, req.patientId);
   const doctors = S.activeDoctors().map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
-  const doctorId = Number(req.query.doctor) || last?.doctor_id || doctors[0]?.id;
-  res.json({ doctors, doctorId, days: doctorId ? freeDays(doctorId, 4) : [] });
+  const asked = Number(req.query.doctor);
+  const doctorId = doctors.some((d) => d.id === asked) ? asked : (doctors.find((d) => d.id === last?.doctor_id)?.id || doctors[0]?.id);
+  res.json({ doctors, doctorId, days: doctorId ? B.onlineDays(doctorId) : [] });
 });
+// One booking path for the calendar and for a confirmed Sahayak voice proposal.
 r.post('/book', sel, wrap((req, res) => {
-  const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
-  const a = S.book({ doctorId: Number(req.body.doctorId), patientId: req.patientId, source: 'app', date: req.body.date, time: req.body.time }, { name: `${p.name} (patient app)`, role: 'patient' });
-  res.json({ appointment: a });
+  const a = B.bookFromApp(req.patientId, { doctorId: req.body.doctorId, date: String(req.body.date || ''), time: String(req.body.time || ''), reason: req.body.reason, via: req.body.via === 'voice' ? 'voice' : 'calendar' });
+  res.json({ appointment: { id: a.id, token: a.token_no, doctor: a.doctor, date: a.date, time: a.time, label: a.label } });
+}));
+r.post('/appointments/:id/cancel', sel, wrap((req, res) => {
+  B.cancelFromApp(req.patientId, Number(req.params.id));
+  res.json({ ok: true });
 }));
 
 // ---------- Visits (approved content only; private doctor notes excluded) ----------

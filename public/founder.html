@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Founder · Clinic registrations</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <style>
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 48px; display: grid; gap: 18px; }
+    header { display: flex; align-items: center; gap: 12px; }
+    header img { width: 32px; height: 32px; }
+    header .btn { margin-left: auto; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+    .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; text-align: left; }
+    .kpi[aria-pressed='true'] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+    .kpi b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+    .kpi span { font-size: 12px; color: var(--ink-3); text-transform: capitalize; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); background: var(--surface-2); }
+    td .sub { color: var(--ink-3); font-size: 13px; }
+    td select, td input { font-size: 13px; padding: 4px 6px; }
+    .mono { font-family: var(--mono); font-weight: 700; }
+    [hidden] { display: none !important; }
+    #gate { max-width: 380px; margin: 12vh auto; display: grid; gap: 12px; }
+  </style>
+</head>
+<body>
+  <form id="gate" class="card pad" hidden>
+    <h1 style="font-size:20px">Founder sign-in</h1>
+    <p class="muted small">Enter the founder key set on the server. It is kept only in this browser tab.</p>
+    <input class="input" id="key" type="password" autocomplete="current-password" aria-label="Founder key" required>
+    <p class="small" id="gate-err" style="color:var(--critical)"></p>
+    <button class="btn primary" type="submit">Open lead list</button>
+  </form>
+  <div class="wrap" id="main" hidden>
+    <header><img src="/icons/icon.svg" alt=""><h1 style="font-size:20px">Clinic registrations</h1><button class="btn sm" id="refresh">Refresh</button><button class="btn sm ghost" id="out">Lock</button></header>
+    <div class="kpis" id="kpis"></div>
+    <table><thead><tr><th>Ref · date</th><th>Clinic</th><th>Contact</th><th>Size</th><th>Stage</th><th>Next action</th><th>Notes</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <script type="module" src="/js/founder.js"></script>
+</body>
+</html>

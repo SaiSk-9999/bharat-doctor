@@ -11,6 +11,8 @@ import staff from './src/routes/staff.js';
 import intake from './src/routes/intake.js';
 import patient from './src/routes/patient.js';
 import print from './src/routes/print.js';
+import leads from './src/routes/leads.js';
+import { clinicQrValid } from './src/visits.js';
 
 if (isEmpty()) {
   seed();
@@ -24,7 +26,7 @@ app.set('trust proxy', true);
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'microphone=(self), camera=()');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(self)');
   next();
 });
 app.use(express.json({ limit: '1mb' }));
@@ -35,6 +37,7 @@ app.get('/api/status', (req, res) => {
   res.json({ ok: true, live: keys.sarvam, demo: config.demoMode, keys: { sarvam: keys.sarvam, llm: keys.llm }, providers: providerState(), missing, models: { stt: config.sarvamSttModel, tts: config.sarvamTtsModel, llm: keys.llm ? config.llmModel : null } });
 });
 
+app.use('/api', leads);
 app.use('/api', staff);
 app.use('/api', intake);
 app.use('/api/patient', patient);
@@ -47,6 +50,12 @@ app.use(express.static(pub, { extensions: ['html'], setHeaders: (res) => res.set
 app.get(['/staff'], (req, res) => res.sendFile(path.join(pub, 'staff.html')));
 app.get(['/kiosk'], (req, res) => res.sendFile(path.join(pub, 'kiosk.html')));
 app.get(['/app'], (req, res) => res.sendFile(path.join(pub, 'app.html')));
+// Clinic QR: opens the patient app (check in or book). A regenerated QR retires the old link.
+app.get('/c/:key', (req, res) => {
+  if (clinicQrValid(req.params.key)) return res.redirect(302, '/app#/login');
+  res.status(404).type('html').send('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Old QR code</title><body style="font-family:system-ui;padding:32px;max-width:480px;margin:auto"><h1 style="font-size:22px">This QR code is no longer used</h1><p>Please scan the clinic’s current QR code at the front desk, or ask the staff.</p></body>');
+});
+app.get(['/founder'], (req, res) => { res.setHeader('X-Robots-Tag', 'noindex'); res.sendFile(path.join(pub, 'founder.html')); });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 

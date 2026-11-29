@@ -21,6 +21,9 @@ export const config = {
   // Demo mode shows the fictional clinic's sign-in PINs on public entry pages. Set DEMO_MODE=0 for a real clinic.
   demoMode: env('DEMO_MODE', '1') !== '0',
 };
+// Patient OTP provider: 'demo' (code = last 4 digits of the mobile, fictional-data clinics only), later 'sms' or 'whatsapp'.
+// Read at call time so it can be switched without touching the screens.
+export const otpMode = () => env('OTP_MODE', 'demo').toLowerCase();
 
 // Placeholder values copied from .env.example must never count as real keys.
 const isRealKey = (k) => Boolean(k) && !/^your-.*-here$/.test(k);

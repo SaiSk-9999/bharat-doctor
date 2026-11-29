@@ -26,9 +26,10 @@ const allowed = (name) => NAV[app.me.role].includes(name) && (name !== 'consult'
 
 // ---------- Boot ----------
 boot();
-async function boot() {
+async function boot(knownPin = null) {
   try {
     const me = await api('/api/staff/me');
+    if (me.me.must_change_pin) return choosePin(me.me, knownPin);
     Object.assign(app, me);
     await loadDoctors();
     shell();
@@ -46,6 +47,38 @@ export const doctorById = (id) => app.doctors.find((d) => d.id === Number(id));
 
 // One colour per role, used on every avatar so a person looks the same everywhere.
 const roleColor = (role) => (role === 'desk' ? 'var(--violet)' : role === 'owner' ? 'var(--primary)' : 'var(--info)');
+
+// ---------- First sign-in: choose your own PIN (the owner set or reset it) ----------
+function choosePin(me, knownPin) {
+  let err = '';
+  const paint = () => mount(root, html`<div style="max-width:440px;margin:8vh auto;padding:0 16px">
+    <form class="card" id="pin-form"><div class="card-b stack" style="gap:14px">
+      <div><h2 style="font-size:20px">Choose your own PIN, ${me.name}</h2><p class="muted small" style="margin-top:4px">The clinic owner set your first PIN. Pick a new 4-digit PIN that only you know. You'll use it every time you sign in.</p></div>
+      ${knownPin ? '' : html`<div class="field"><label for="cp-cur">PIN you were given</label><input id="cp-cur" class="input num" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" style="max-width:160px"></div>`}
+      <div class="field"><label for="cp-new">New PIN</label><input id="cp-new" class="input num" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" style="max-width:160px"></div>
+      <div class="field"><label for="cp-again">New PIN again</label><input id="cp-again" class="input num" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" style="max-width:160px"></div>
+      ${err ? html`<div class="banner critical" role="alert">${ic('alert')}<div>${err}</div></div>` : ''}
+      <div class="row"><button type="button" class="btn ghost" data-act="cpOut">Sign out</button><span class="grow"></span><button class="btn primary" type="submit">Save my PIN</button></div>
+    </div></form></div>`);
+  const focus = () => ($('#cp-cur') || $('#cp-new')).focus();
+  paint();
+  focus();
+  root.onsubmit = async (e) => {
+    if (e.target.id !== 'pin-form') return;
+    e.preventDefault();
+    const current = knownPin || $('#cp-cur').value;
+    const pin = $('#cp-new').value;
+    if (!/^\d{4}$/.test(pin)) { err = 'The new PIN must be 4 digits.'; paint(); return focus(); }
+    if (pin !== $('#cp-again').value) { err = 'The two new PINs don’t match.'; paint(); return focus(); }
+    try {
+      await api('/api/staff/pin', { method: 'POST', body: { current, pin } });
+      root.onsubmit = null;
+      toast('Your PIN is saved.', 'success');
+      boot();
+    } catch (e2) { err = e2.message; if (e2.body?.code === 'wrong_pin') knownPin = null; paint(); focus(); }
+  };
+  delegate(root, { cpOut: async () => { root.onsubmit = null; await api('/api/staff/logout', { method: 'POST' }).catch(() => {}); location.reload(); } });
+}
 
 // ---------- Sign in ----------
 async function signIn() {
@@ -99,7 +132,7 @@ async function signIn() {
   async function submit() {
     try {
       await api('/api/staff/login', { method: 'POST', body: { staffId: who.id, pin } });
-      boot();
+      boot(pin);
     } catch (err) {
       pin = '';
       render();

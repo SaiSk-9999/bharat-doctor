@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { one, all, run, nowISO, audit } from './db.js';
 import { AppError } from './schedule.js';
+import { otpStatus } from './otp.js';
 
 const STAFF_LOCK_MS = 5 * 60 * 1000;
 const PATIENT_LOCK_MS = 15 * 60 * 1000;
@@ -66,8 +67,11 @@ export function staffLogin(staffId, pin) {
 export function staffFromReq(req) {
   const t = readCookie(req, 'bd_staff');
   if (!t) return null;
-  return one(`SELECT s.id, s.name, s.role, s.doctor_id FROM staff_sessions ss JOIN staff s ON s.id = ss.staff_id
-    WHERE ss.token = ? AND s.active = 1`, t) || null;
+  const s = one(`SELECT s.id, s.name, s.role, s.doctor_id, s.must_change_pin FROM staff_sessions ss JOIN staff s ON s.id = ss.staff_id
+    WHERE ss.token = ? AND s.active = 1`, t);
+  if (!s) return null;
+  s.must_change_pin = !!s.must_change_pin;
+  return s;
 }
 
 // requireStaff('owner','desk') etc. Doctors are further limited to their own doctor_id in handlers.
@@ -78,9 +82,27 @@ export const requireStaff = (...roles) => (req, res, next) => {
     audit(s, 'denied.role', 'route', null, null, { method: req.method, path: req.originalUrl.split('?')[0] });
     return res.status(403).json({ error: 'Your role cannot do this.', code: 'forbidden' });
   }
+  // Owner-set (or owner-reset) PIN: the user must choose their own PIN before using anything else.
+  if (s.must_change_pin && !PIN_CHANGE_OK.has(req.originalUrl.split('?')[0])) {
+    return res.status(403).json({ error: 'Choose your own PIN to continue.', code: 'pin_change_required' });
+  }
   req.staff = s;
   next();
 };
+const PIN_CHANGE_OK = new Set(['/api/staff/me', '/api/staff/pin', '/api/staff/logout', '/api/staff/events']);
+
+// A staff member changes their own PIN (required after the owner sets or resets it).
+export function changeStaffPin(staffId, current, next) {
+  const s = one('SELECT * FROM staff WHERE id = ? AND active = 1', staffId);
+  if (!s) throw new AppError('not_found', 'Staff member not found.', 404);
+  if (!checkPin(String(current || ''), s.pin_hash)) throw new AppError('wrong_pin', 'Your current PIN didn’t match.', 401);
+  if (!validPin(next)) throw new AppError('bad_pin', 'The new PIN must be 4 digits.');
+  if (next === current) throw new AppError('same_pin', 'Choose a PIN different from the one you were given.');
+  if (/^(\d)\1{3}$/.test(next) || ['1234', '4321', '0123', '9876'].includes(next)) throw new AppError('weak_pin', 'That PIN is too easy to guess. Choose another.');
+  run('UPDATE staff SET pin_hash = ?, must_change_pin = 0, failed = 0, locked_until = 0 WHERE id = ?', hashPin(next), staffId);
+  audit({ name: s.name, role: s.role }, 'staff.pin_changed', 'staff', staffId);
+  return true;
+}
 
 // May this staff member act on this doctor's schedule/patients?
 export function canActForDoctor(staff, doctorId) {
@@ -122,11 +144,22 @@ export function kioskLock(req, pin) {
 }
 
 // ---------- patients (phone + PIN; one PIN per phone, family shares it) ----------
+// Starting PIN. Demo/fictional-data clinics: the last 4 digits of the mobile for everyone (founder decision,
+// 29 Nov 2026); the family can change it in the app's profile. A real-data clinic keeps a random PIN that is
+// printed once on the slip.
+export function startingPin(phone) {
+  const st = otpStatus();
+  if (st.demo && !st.realData) return { pin: String(phone).slice(-4), plainOnce: null };
+  const pin = randomPin();
+  return { pin, plainOnce: pin };
+}
+export const defaultPinIsLast4 = () => { const st = otpStatus(); return st.demo && !st.realData; };
+
 export function ensurePhone(phone) {
   let row = one('SELECT * FROM phones WHERE phone = ?', phone);
   if (!row) {
-    const pin = randomPin();
-    run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, hashPin(pin), pin);
+    const { pin, plainOnce } = startingPin(phone);
+    run('INSERT INTO phones (phone, pin_hash, pin_plain_once) VALUES (?,?,?)', phone, hashPin(pin), plainOnce);
     row = one('SELECT * FROM phones WHERE phone = ?', phone);
   }
   return row;
@@ -139,15 +172,15 @@ export function takePrintablePin(phone) {
 }
 
 export function resetPhonePin(phone, actor) {
-  const pin = randomPin();
-  run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', hashPin(pin), pin, phone);
+  const { pin, plainOnce } = startingPin(phone);
+  run('UPDATE phones SET pin_hash = ?, pin_plain_once = ?, failed = 0, locked_until = 0 WHERE phone = ?', hashPin(pin), plainOnce, phone);
   // A reset means the old PIN may be known to someone else: sign out every device on this number.
   run('DELETE FROM patient_sessions WHERE phone = ?', phone);
   audit(actor, 'patient.pin_reset', 'phone', null, null, { phone: phone.replace(/\d(?=\d{4})/g, '•') });
   return pin;
 }
 
-function startPatientSession(res, phone, patientId = null) {
+export function startPatientSession(res, phone, patientId = null) {
   const t = token();
   run('INSERT INTO patient_sessions (token, phone, patient_id, created_at, expires_at) VALUES (?,?,?,?,?)', t, phone, patientId, Date.now(), Date.now() + PATIENT_SESSION_MS);
   run('UPDATE phones SET first_login_at = COALESCE(first_login_at, ?) WHERE phone = ?', nowISO(), phone);

@@ -1,0 +1,80 @@
+// Clinic QR (one per clinic, regeneratable) and visit QR codes (one per visit, opaque, short-lived, single use),
+// plus front-desk check-in by token number or by scanning a visit QR (Part 0 §0.6).
+import crypto from 'node:crypto';
+import { db, one, all, run, audit } from './db.js';
+import { AppError, checkIn, getAppointment } from './schedule.js';
+import { todayISO } from './time.js';
+
+db.exec(`CREATE TABLE IF NOT EXISTS visit_codes (
+  code TEXT PRIMARY KEY, appointment_id INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS visit_codes_appt ON visit_codes(appointment_id);`);
+const hasCol = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
+if (!hasCol('clinic', 'qr_key')) db.exec('ALTER TABLE clinic ADD COLUMN qr_key TEXT');
+
+const rand = (n) => crypto.randomBytes(n).toString('base64url');
+export const VISIT_PREFIX = 'BDV1.';
+
+// ---------- Clinic QR ----------
+export function clinicQrKey() {
+  const c = one('SELECT qr_key FROM clinic WHERE id = 1');
+  if (!c) return null;
+  if (c.qr_key) return c.qr_key;
+  const key = rand(9);
+  run('UPDATE clinic SET qr_key = ? WHERE id = 1', key);
+  return key;
+}
+export function regenerateClinicQr(actor) {
+  const key = rand(9);
+  run('UPDATE clinic SET qr_key = ? WHERE id = 1', key);
+  audit(actor, 'clinic.qr_regenerated', 'clinic', 1);
+  return key;
+}
+export const clinicQrValid = (key) => !!key && key === one('SELECT qr_key FROM clinic WHERE id = 1')?.qr_key;
+
+// ---------- Visit QR ----------
+// Valid until the end of the visit day (IST). Contains only an opaque random code: no name, phone or health data.
+function endOfDayMs(date) { return new Date(`${date}T23:59:59+05:30`).getTime(); }
+
+export function visitCodeFor(appointmentId, patientId) {
+  const a = getAppointment(appointmentId);
+  if (!a || a.patient_id !== patientId) throw new AppError('not_found', 'Not found.', 404);
+  if (['cancelled', 'done', 'no_show'].includes(a.status)) throw new AppError('closed', 'This visit is closed.', 409);
+  const now = Date.now();
+  const existing = one('SELECT code, expires_at FROM visit_codes WHERE appointment_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1', a.id, now);
+  if (existing) return { payload: VISIT_PREFIX + existing.code, expiresAt: existing.expires_at, checkedIn: !!a.checked_in_at };
+  const code = rand(12);
+  run('INSERT INTO visit_codes (code, appointment_id, created_at, expires_at) VALUES (?,?,?,?)', code, a.id, now, endOfDayMs(a.date));
+  return { payload: VISIT_PREFIX + code, expiresAt: endOfDayMs(a.date), checkedIn: !!a.checked_in_at };
+}
+
+// Desk scanned a visit QR: check in exactly once. Unknown (other clinic), expired or reused codes are refused.
+export function checkInByCode(payload, actor) {
+  const raw = String(payload || '').trim();
+  if (!raw.startsWith(VISIT_PREFIX)) throw new AppError('bad_code', 'This is not a Bharat Doctor visit QR code.', 400);
+  const v = one('SELECT * FROM visit_codes WHERE code = ?', raw.slice(VISIT_PREFIX.length));
+  if (!v) throw new AppError('unknown_code', 'This QR code is not from this clinic, or it was replaced. Type the token number instead.', 404);
+  if (v.used_at) {
+    const a = getAppointment(v.appointment_id);
+    throw new AppError('used_code', `This QR code was already used${a?.checked_in_at ? ` (token ${a.token_no} is checked in)` : ''}.`, 409);
+  }
+  if (v.expires_at < Date.now()) throw new AppError('expired_code', 'This QR code has expired. Type the token number instead.', 410);
+  const a = getAppointment(v.appointment_id);
+  if (!a || a.date !== todayISO()) throw new AppError('not_today', 'This visit is not today.', 409);
+  run('UPDATE visit_codes SET used_at = ? WHERE code = ?', Date.now(), v.code);
+  const out = checkIn(a.id, actor);
+  audit(actor, 'appointment.checkin_qr', 'appointment', a.id);
+  return out;
+}
+
+// Desk typed a token number: today's open visits with that token (one per doctor at most).
+export function findByToken(token, doctorId = null) {
+  const n = Number(String(token).replace(/\D/g, ''));
+  if (!Number.isInteger(n) || n < 1) throw new AppError('bad_token', 'Type a token number.', 400);
+  const rows = all(`SELECT a.id FROM appointments a WHERE a.date = ? AND a.token_no = ? AND a.status NOT IN ('cancelled','done','no_show')
+    ${doctorId ? 'AND a.doctor_id = ?' : ''} ORDER BY a.doctor_id`, todayISO(), n, ...(doctorId ? [Number(doctorId)] : []));
+  return rows.map((r) => {
+    const a = getAppointment(r.id);
+    return { id: a.id, token_no: a.token_no, patient: a.patient, doctor: a.doctor, doctor_id: a.doctor_id, time: a.time, label: a.label, checkedIn: !!a.checked_in_at, status: a.status };
+  });
+}

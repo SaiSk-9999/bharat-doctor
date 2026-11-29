@@ -1,7 +1,8 @@
 // Clinic setup: profile, doctors, weekly schedules and staff (owner only).
 import { one, all, run, tx, audit, json } from './db.js';
 import { hashPin, validPin } from './auth.js';
-import { AppError } from './schedule.js';
+import { AppError, slotTimes } from './schedule.js';
+import { todayISO } from './time.js';
 import { emit } from './events.js';
 
 export const clinicRow = () => one('SELECT * FROM clinic WHERE id = 1') || { name: 'Your Clinic', default_lang: 'te-IN', languages: '[]' };
@@ -57,7 +58,7 @@ export const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fri
 // Saving a schedule changes future FREE slots only; booked appointments keep their times.
 export function saveDoctor(input, actor) {
   if (!String(input.name || '').trim()) throw new AppError('name_required', 'Enter the doctor’s name.');
-  const slot = Number(input.slot_minutes);
+  const slot = input.slot_minutes === undefined || input.slot_minutes === null || input.slot_minutes === '' ? 15 : Number(input.slot_minutes);
   if (![10, 15, 20].includes(slot)) throw new AppError('bad_slot', 'Slot length must be 10, 15 or 20 minutes.');
   const sessions = validateSessions(input.sessions);
   return tx(() => {
@@ -76,13 +77,25 @@ export function saveDoctor(input, actor) {
     for (const s of sessions) run('INSERT INTO sessions (doctor_id, weekday, start, end) VALUES (?,?,?,?)', id, s.weekday, s.start, s.end);
     audit(actor, before ? 'doctor.update' : 'doctor.create', 'doctor', id, before, { ...input, sessions });
     emit('setup');
-    return listDoctors().find((d) => d.id === id);
+    // Never cancel silently: list upcoming bookings that no longer fit the new timings, for the desk to handle.
+    const affected = before ? affectedBookings(id) : [];
+    if (affected.length) audit(actor, 'doctor.schedule_conflicts', 'doctor', id, null, { count: affected.length, ids: affected.map((a) => a.id) });
+    return { ...listDoctors().find((d) => d.id === id), affected };
   });
 }
 
+// Optional staff mobile: blank, or a 10-digit Indian mobile (+91 / 0 prefixes allowed).
+function staffMobile(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  let d = String(v).replace(/[\s\-().]/g, '');
+  if (d.startsWith('+91')) d = d.slice(3); else if (d.length === 12 && d.startsWith('91')) d = d.slice(2); else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (!/^[6-9]\d{9}$/.test(d)) throw new AppError('bad_mobile', 'Enter a 10-digit mobile number, or leave it blank.');
+  return d;
+}
+
 export function listStaff() {
-  return all(`SELECT s.id, s.name, s.role, s.doctor_id, s.active, d.name AS doctor FROM staff s LEFT JOIN doctors d ON d.id = s.doctor_id ORDER BY s.active DESC, s.id`)
-    .map((s) => ({ ...s, active: !!s.active }));
+  return all(`SELECT s.id, s.name, s.role, s.doctor_id, s.active, s.mobile, s.must_change_pin, d.name AS doctor FROM staff s LEFT JOIN doctors d ON d.id = s.doctor_id ORDER BY s.active DESC, s.id`)
+    .map((s) => ({ ...s, active: !!s.active, must_change_pin: !!s.must_change_pin }));
 }
 
 export function saveStaff(input, actor) {
@@ -95,19 +108,41 @@ export function saveStaff(input, actor) {
   }
   if (!input.id && !validPin(input.pin)) throw new AppError('bad_pin', 'Set a 4-digit PIN.');
   if (input.pin && !validPin(input.pin)) throw new AppError('bad_pin', 'The PIN must be 4 digits.');
+  const mobile = staffMobile(input.mobile);
   if (input.id) {
     const before = one('SELECT id, name, role, doctor_id, active FROM staff WHERE id = ?', input.id);
     if (!before) throw new AppError('not_found', 'Staff member not found.', 404);
     if (before.role === 'owner' && (input.role !== 'owner' || input.active === false) && one("SELECT COUNT(*) AS n FROM staff WHERE role = 'owner' AND active = 1").n <= 1) {
       throw new AppError('last_owner', 'The clinic needs at least one active owner.');
     }
-    run('UPDATE staff SET name = ?, role = ?, doctor_id = ?, active = ? WHERE id = ?', input.name.trim(), input.role, input.doctor_id || null, input.active === false ? 0 : 1, input.id);
-    if (input.pin) run('UPDATE staff SET pin_hash = ?, failed = 0, locked_until = 0 WHERE id = ?', hashPin(input.pin), input.id);
+    const keepMobile = input.mobile === undefined;
+    run('UPDATE staff SET name = ?, role = ?, doctor_id = ?, active = ?, mobile = CASE WHEN ? THEN mobile ELSE ? END WHERE id = ?', input.name.trim(), input.role, input.doctor_id || null, input.active === false ? 0 : 1, keepMobile ? 1 : 0, mobile, input.id);
+    if (input.pin) {
+      // A PIN the owner sets for someone else must be changed by that person at their next sign-in.
+      const mustChange = Number(actor?.id) === Number(input.id) ? 0 : 1;
+      run('UPDATE staff SET pin_hash = ?, must_change_pin = ?, failed = 0, locked_until = 0 WHERE id = ?', hashPin(input.pin), mustChange, input.id);
+      run('DELETE FROM staff_sessions WHERE staff_id = ?', input.id);
+    }
     if (input.active === false) run('DELETE FROM staff_sessions WHERE staff_id = ?', input.id);
-    audit(actor, 'staff.update', 'staff', input.id, before, { name: input.name, role: input.role, doctor_id: input.doctor_id, active: input.active !== false, pinChanged: !!input.pin });
+    audit(actor, input.active === false && before.active ? 'staff.deactivate' : 'staff.update', 'staff', input.id, before, { name: input.name, role: input.role, doctor_id: input.doctor_id, active: input.active !== false, pinReset: !!input.pin });
     return input.id;
   }
-  const id = Number(run('INSERT INTO staff (name, role, doctor_id, pin_hash) VALUES (?,?,?,?)', input.name.trim(), input.role, input.doctor_id || null, hashPin(input.pin)).lastInsertRowid);
-  audit(actor, 'staff.create', 'staff', id, null, { name: input.name, role: input.role, doctor_id: input.doctor_id });
+  const id = Number(run('INSERT INTO staff (name, role, doctor_id, pin_hash, mobile, must_change_pin) VALUES (?,?,?,?,?,1)', input.name.trim(), input.role, input.doctor_id || null, hashPin(input.pin), mobile).lastInsertRowid);
+  audit(actor, 'staff.create', 'staff', id, null, { name: input.name, role: input.role, doctor_id: input.doctor_id, mobile: !!mobile });
   return id;
+}
+
+// Upcoming booked/waiting appointments of a doctor whose time is no longer a slot (changed sessions,
+// slot length or the doctor made inactive). Nothing is changed; the desk decides what to do.
+export function affectedBookings(doctorId) {
+  const doc = one('SELECT active FROM doctors WHERE id = ?', doctorId);
+  const today = todayISO();
+  const rows = all(`SELECT a.id, a.date, a.time, a.token_no, a.status, p.name AS patient FROM appointments a JOIN patients p ON p.id = a.patient_id
+    WHERE a.doctor_id = ? AND a.date >= ? AND a.status IN ('booked','registered','vitals','waiting') ORDER BY a.date, a.time`, doctorId, today);
+  const cache = new Map();
+  return rows.filter((a) => {
+    if (!doc?.active) return true;
+    if (!cache.has(a.date)) cache.set(a.date, new Set(slotTimes(doctorId, a.date)));
+    return !cache.get(a.date).has(a.time);
+  });
 }

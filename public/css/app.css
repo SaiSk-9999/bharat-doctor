@@ -97,6 +97,12 @@ body.patient { background: var(--canvas); font-size: 17px; line-height: 1.5; pad
 .slots-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .slots-pick button { min-height: 46px; padding: 6px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-variant-numeric: tabular-nums; }
 .slots-pick button[aria-pressed='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.sheet.still { animation: none; }
+.date-strip { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 8px; scroll-snap-type: x proximity; }
+.date-strip button { flex: 0 0 auto; min-width: 68px; min-height: 72px; display: grid; gap: 2px; place-items: center; padding: 6px 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); scroll-snap-align: start; }
+.date-strip button b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.date-strip button[aria-selected='true'] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.date-strip button:disabled { opacity: .45; }
 .ask-fab { position: fixed; z-index: 31; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0; background: var(--primary); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 12px 28px rgba(23, 99, 220, .35); }
 .ask-fab .i { width: 24px; height: 24px; }
 body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }

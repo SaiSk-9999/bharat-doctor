@@ -1,9 +1,13 @@
 // Staff API: owner, doctor, desk. Every route checks the role server-side.
 import express from 'express';
+import { otpStatus } from '../otp.js';
+import * as V from '../visits.js';
+import { walkinPct, setWalkinPct } from '../booking.js';
+import QRCode from 'qrcode';
 import { one, all, run, json, audit, nowISO, track } from '../db.js';
 import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
-import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin } from '../auth.js';
+import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
 import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
@@ -46,7 +50,14 @@ r.get('/public/clinic', (req, res) => {
 r.post('/staff/login', wrap((req, res) => {
   const t = staffLogin(Number(req.body.staffId), String(req.body.pin || ''));
   setCookie(res, 'bd_staff', t, 12 * 3600 * 1000);
-  res.json({ ok: true, me: one('SELECT id, name, role, doctor_id FROM staff WHERE id = ?', Number(req.body.staffId)) });
+  const me = one('SELECT id, name, role, doctor_id, must_change_pin FROM staff WHERE id = ?', Number(req.body.staffId));
+  res.json({ ok: true, me: { ...me, must_change_pin: !!me.must_change_pin } });
+}));
+r.post('/staff/pin', staffAny, wrap((req, res) => {
+  changeStaffPin(req.staff.id, String(req.body.current || ''), String(req.body.pin || ''));
+  // Sign out this user's other devices; keep the current one.
+  run('DELETE FROM staff_sessions WHERE staff_id = ? AND token != ?', req.staff.id, readCookie(req, 'bd_staff') || '');
+  res.json({ ok: true });
 }));
 r.post('/staff/logout', (req, res) => {
   const t = readCookie(req, 'bd_staff');
@@ -452,13 +463,22 @@ r.get('/audit', ownerOnly, (req, res) => {
 });
 
 // ---------- setup ----------
-r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(), doctors: listDoctors(), staff: listStaff() }));
+r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(), doctors: listDoctors(), staff: listStaff(), otp: otpStatus(), walkinPct: walkinPct() }));
+// One-way safety switch: once a clinic holds real patient data, the demo OTP and last-4-digit PINs are refused.
+// Turning it back off is not possible from the app.
+r.post('/setup/real-data', ownerOnly, wrap((req, res) => {
+  if (req.body.confirm !== 'REAL DATA') throw new S.AppError('confirm', 'Type REAL DATA to confirm.');
+  run('UPDATE clinic SET real_data = 1 WHERE id = 1');
+  audit(req.staff, 'clinic.real_data_on', 'clinic', 1, null, { real_data: true });
+  res.json({ ok: true, otp: otpStatus() });
+}));
 r.put('/setup/clinic', ownerOnly, wrap((req, res) => res.json({ clinic: saveClinic(req.body, req.staff) })));
 r.post('/setup/doctors', ownerOnly, wrap((req, res) => res.json({ doctor: saveDoctor(req.body, req.staff) })));
 r.post('/setup/staff', ownerOnly, wrap((req, res) => res.json({ id: saveStaff(req.body, req.staff), staff: listStaff() })));
 r.post('/demo/reset', ownerOnly, wrap((req, res) => {
   if (req.body.confirm !== 'RESET') throw new S.AppError('confirm', 'Type RESET to confirm.');
   if (process.env.ALLOW_DEMO_RESET === '0') throw new S.AppError('disabled', 'Demo reset is turned off on this server.', 403);
+  if (otpStatus().realData) throw new S.AppError('real_data', 'This clinic holds real patient data, so demo reset is not allowed.', 403);
   seed();
   emit('reset');
   res.json({ ok: true });
@@ -508,6 +528,19 @@ r.post('/appointments/:id/urgent/clear', staffAny, wrap((req, res) => {
   res.json(S.clearUrgent(a.id, req.staff));
 }));
 r.post('/appointments/:id/checkin', deskOrOwner, wrap((req, res) => res.json(S.checkIn(Number(req.params.id), req.staff))));
+// Check in by token number (patient says "token 4") or by scanning the visit QR on the patient's phone.
+r.post('/checkin/find', deskOrOwner, wrap((req, res) => {
+  const q = String(req.body.query || '').trim();
+  if (q.startsWith(V.VISIT_PREFIX)) return res.json({ checkedIn: V.checkInByCode(q, req.staff) });
+  res.json({ matches: V.findByToken(q, req.body.doctorId) });
+}));
+// Clinic QR for the desk screen and the poster: opens the patient app for this clinic.
+r.get('/clinic-qr', deskOrOwner, wrap(async (req, res) => {
+  const url = `${req.protocol}://${req.get('host')}/c/${V.clinicQrKey()}`;
+  res.json({ url, svg: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
+}));
+r.put('/setup/walkin', ownerOnly, wrap((req, res) => res.json({ walkinPct: setWalkinPct(req.body.pct, req.staff) })));
+r.post('/setup/clinic-qr/regenerate', ownerOnly, wrap((req, res) => { V.regenerateClinicQr(req.staff); res.json({ ok: true }); }));
 
 // ---------- OPD Command Center: tasks that need a person ----------
 r.get('/opd/tasks', deskOrOwner, (req, res) => {

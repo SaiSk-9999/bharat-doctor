@@ -127,6 +127,13 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 `);
 
+// Additive migrations for databases created before a column existed.
+const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEXT');
+// real_data = 1 marks a clinic holding real patient records: the demo OTP is then refused.
+if (!hasCol('clinic', 'real_data')) db.exec('ALTER TABLE clinic ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0');
+if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 0');
+
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);
 export const run = (sql, ...p) => db.prepare(sql).run(...p);
@@ -183,6 +190,10 @@ export function wipe() {
     'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
     'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
     run(`DELETE FROM ${t}`);
+  }
+  // Tables owned by other modules (exist only once those modules are loaded). Leads are never wiped.
+  for (const t of ['visit_codes', 'otp_challenges']) {
+    if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t)) run(`DELETE FROM ${t}`);
   }
   for (const dir of ['uploads', 'audio']) {
     for (const f of fs.readdirSync(path.join(DATA_DIR, dir))) fs.rmSync(path.join(DATA_DIR, dir, f), { force: true });

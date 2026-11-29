@@ -26,7 +26,10 @@ async function load() {
 function draw() {
   if (!el) return;
   const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Sahayak & demo']];
+  const o = data.otp || {};
   mount(el, html`<div style="max-width:980px">
+    ${o.demo && !o.realData ? html`<div class="banner caution" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Demo phone sign-in is on.</b> Patients sign in with the last 4 digits of their mobile as the code, and their app PIN starts the same way. Anyone who knows a patient's number could open their records, so use fictional data only. Before real patients, set up text-message or WhatsApp codes and mark this clinic as holding real data (Sahayak &amp; demo tab).</div></div>` : ''}
+    ${o.realData && !o.usable ? html`<div class="banner critical" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Patient phone sign-up is off.</b> This clinic holds real data, so the demo code is refused. Patients can still sign in with the PIN from their slip.</div></div>` : ''}
     <div class="tabs" role="tablist">${T.map(([k, l]) => html`<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`)}</div>
     <div role="tabpanel">${{ clinic: clinicTab, doctors: doctorsTab, staff: staffTab, kiosk: kioskTab }[tab]()}</div></div>`);
 }
@@ -54,8 +57,12 @@ const weeklySlots = (doc) => doc.sessions.reduce((n, s) => n + Math.floor((toMin
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 function doctorsTab() {
-  return html`<div class="stack" style="gap:12px"><div class="row"><p class="muted grow">Slots are created automatically from each schedule for today and the next 14 days. Changing a schedule never moves booked patients.</p>
+  return html`<div class="stack" style="gap:12px"><div class="row"><p class="muted grow">Slots are created automatically from each schedule for today and the next 14 days. Changing a schedule never moves or cancels booked patients: any that no longer fit are listed for you to handle. New doctors start with 15-minute slots.</p>
     <button class="btn primary" data-act="editDoc">${ic('plus')} Add doctor</button></div>
+    <div class="card"><div class="card-b row wrap" style="gap:12px;align-items:end"><div class="field grow" style="min-width:220px"><label class="label" for="walkin">Kept for walk-ins</label>
+      <span class="xs faint">Share of each session the patient app can't book, so people who walk in still get a slot. Desk bookings are not limited. 0–80%, default 40%.</span></div>
+      <div class="row" style="gap:6px"><input id="walkin" class="input num" style="width:84px" inputmode="numeric" maxlength="2" value="${data.walkinPct ?? 40}" aria-describedby="walkin-u"><span id="walkin-u">%</span>
+      <button class="btn" data-act="saveWalkin">Save</button></div></div></div>
     <div class="card">${data.doctors.map((d) => html`<div class="doc-card ${d.active ? '' : 'inactive'}"><span class="avatar" style="background:${d.color}">${initials(d.name)}</span>
       <div class="grow" style="min-width:0"><b>${d.name}</b> <span class="muted small">${d.speciality || ''}</span> ${d.active ? '' : html`<span class="badge">Deactivated</span>`}
         <div class="sched-sum">${summarize(d.sessions)}</div><div class="xs faint">${d.slot_minutes}-minute slots · ${weeklySlots(d)} slots a week${d.reg_no ? ` · Reg. ${d.reg_no}` : html` · <span style="color:var(--caution)">registration no. missing (needed on prescriptions)</span>`}</div></div>
@@ -64,10 +71,11 @@ function doctorsTab() {
 
 function staffTab() {
   const R = { owner: 'Owner', doctor: 'Doctor', desk: 'Front desk' };
-  return html`<div class="stack" style="gap:12px"><div class="row"><p class="muted grow">Each person signs in with their own 4-digit PIN. Doctors only see their own patients and schedule.</p><button class="btn primary" data-act="editStaff">${ic('plus')} Add staff</button></div>
+  return html`<div class="stack" style="gap:12px"><div class="row"><p class="muted grow">Add each person yourself and give them a first PIN. They choose their own PIN the first time they sign in. Doctors only see their own patients and schedule.</p><button class="btn primary" data-act="editStaff">${ic('plus')} Add staff</button></div>
     <div class="card">${data.staff.map((s) => html`<div class="doc-card ${s.active ? '' : 'inactive'}"><span class="avatar">${initials(s.name)}</span>
       <div class="grow"><b>${s.name}</b> <span class="badge ${s.role === 'owner' ? 'teal' : s.role === 'desk' ? 'violet' : 'blue'}">${R[s.role]}</span> ${s.active ? '' : html`<span class="badge">Inactive</span>`}
-        ${s.doctor ? html`<div class="xs faint">Doctor profile: ${s.doctor}</div>` : ''}</div>
+        ${s.must_change_pin && s.active ? html`<span class="badge amber">Must choose own PIN</span>` : ''}
+        ${s.doctor || s.mobile ? html`<div class="xs faint">${s.doctor ? `Doctor profile: ${s.doctor}` : ''}${s.doctor && s.mobile ? ' · ' : ''}${s.mobile ? `Mobile ${s.mobile}` : ''}</div>` : ''}</div>
       <button class="btn sm" data-act="editStaff" data-id="${s.id}">${ic('edit', 's')} Edit</button></div>`)}</div></div>`;
 }
 
@@ -77,6 +85,14 @@ function kioskTab() {
       <p>Any tablet or laptop can run Sahayak. Open the link below on it, then enter any staff PIN once to lock it to this clinic.</p>
       <div class="row wrap"><code style="padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px">${location.origin}/kiosk</code><a class="btn" href="/kiosk" target="_blank" rel="noopener">${ic('arrowR', 's')} Open Sahayak</a></div>
       <ul class="small muted" style="margin:0;padding-left:18px"><li>Put it in a quieter corner: patients say their symptoms aloud.</li><li>The microphone needs https on a deployed server (localhost is fine for testing).</li><li>Leaving Sahayak needs a staff PIN. The screen clears itself 60 seconds after each patient.</li></ul></div></div>
+    <div class="card"><div class="card-h">${ic('qr')}<h3 class="grow">Clinic QR code</h3></div><div class="card-b stack" style="gap:10px">
+      <p class="small">Patients scan it to open the patient app for this clinic. The front desk shows it on screen (OPD → Check in → Clinic QR) and can print an A4 poster.</p>
+      <p class="small muted">If a poster is misused or you want to retire it, make a new code. The old QR stops working at once.</p>
+      <div class="row wrap"><a class="btn" href="/print/clinic-qr" target="_blank" rel="noopener">${ic('printer', 's')} Print poster</a><button class="btn danger-ghost" data-act="regenQr">Make a new clinic QR</button></div></div></div>
+    <div class="card"><div class="card-h">${ic('shield')}<h3 class="grow">Real patient data</h3></div><div class="card-b stack" style="gap:10px">
+      ${data.otp?.realData ? html`<p class="small"><b>This clinic is marked as holding real patient data.</b> The demo sign-in code and last-4-digit PINs are refused. This can't be undone from the app.</p>`
+        : html`<p class="small">Mark the clinic before you enter any real patient. The demo sign-in code (last 4 digits of the mobile) and last-4-digit PINs are then refused. New patients get a random PIN on their slip. This can't be undone from the app.</p>
+      <div><button class="btn" data-act="realData">Mark as holding real patient data</button></div>`}</div></div>
     <div class="card" style="border-color:var(--critical-line)"><div class="card-h">${ic('alert')}<h3 class="grow">Demo data</h3></div><div class="card-b stack" style="gap:10px">
       <p class="small">Resets everything to the fictional Rao Family Clinic: doctors, patients, today's queue and history. Use it only for demos: <b>all changes are lost</b>.</p>
       <div><button class="btn danger-ghost" data-act="reset">Reset demo data</button></div></div></div></div>`;
@@ -129,11 +145,17 @@ function editDoctor(id) {
     save: (b) => busy(b, async () => {
       read();
       try {
-        await api('/api/setup/doctors', { method: 'POST', body: { ...doc, id: src?.id } });
+        const out = await api('/api/setup/doctors', { method: 'POST', body: { ...doc, id: src?.id } });
         toast(`${doc.name} saved. Slots updated.`, 'success');
         close();
         await loadDoctors();
         load();
+        const aff = out.doctor?.affected || [];
+        if (aff.length) {
+          confirmDialog({ title: `${aff.length} booking${aff.length === 1 ? '' : 's'} no longer fit${aff.length === 1 ? 's' : ''} the new timings`,
+            body: html`Nothing was cancelled. Please move or cancel ${aff.length === 1 ? 'this patient' : 'these patients'} from the Calendar:<ul style="margin:8px 0 0;padding-left:18px">${aff.slice(0, 8).map((a) => html`<li>${a.patient} · ${a.date} ${time12(a.time)} · token ${a.token_no}</li>`)}</ul>${aff.length > 8 ? html`<p>and ${aff.length - 8} more.</p>` : ''}`,
+            confirm: 'OK', cancel: 'Close' });
+        }
       } catch (e2) { err = e2.message; paint(); }
     }),
   });
@@ -150,11 +172,13 @@ function editStaff(id) {
     <div class="field"><span class="label">Role</span><div class="seg" role="group">${[['desk', 'Front desk'], ['doctor', 'Doctor'], ['owner', 'Owner']].map(([v, l]) => html`<button data-act="role" data-v="${v}" aria-pressed="${s.role === v}">${l}</button>`)}</div>
       <span class="hint">${{ desk: 'Calendar, queue, registration, blocking, call list and export.', doctor: 'Own queue, own patients, prescriptions and own schedule only.', owner: 'Everything, including setup and the audit log.' }[s.role]}</span></div>
     ${s.role !== 'desk' ? html`<div class="field"><label for="s-doc">Doctor profile ${s.role === 'owner' ? '(optional: lets the owner consult)' : ''}</label><select id="s-doc" class="input"><option value="">${s.role === 'owner' ? 'None' : 'Choose…'}</option>${data.doctors.map((x) => html`<option value="${x.id}" ${s.doctor_id === x.id ? 'selected' : ''}>${x.name}</option>`)}</select></div>` : ''}
-    <div class="field"><label for="s-pin">${src ? 'New PIN (leave empty to keep)' : '4-digit PIN'}</label><input id="s-pin" class="input num" inputmode="numeric" maxlength="4" autocomplete="new-password" style="max-width:160px"></div>
+    <div class="field"><label for="s-mobile">Mobile number (optional)</label><input id="s-mobile" class="input" type="tel" inputmode="numeric" maxlength="16" value="${s.mobile || ''}" placeholder="10-digit mobile" style="max-width:240px"></div>
+    <div class="field"><label for="s-pin">${src ? 'Reset PIN (leave empty to keep the current one)' : 'First PIN (4 digits)'}</label><input id="s-pin" class="input num" inputmode="numeric" maxlength="4" autocomplete="new-password" style="max-width:160px">
+      <span class="hint">${src && src.id === app.me.id ? 'This is your own PIN.' : 'Tell them this PIN in person. They must choose their own PIN when they next sign in.'}</span></div>
     ${src ? html`<label class="switch"><input type="checkbox" id="s-active" ${s.active ? 'checked' : ''}> Active (inactive staff are signed out and can't sign in)</label>` : ''}
     ${err ? html`<div class="banner critical" role="alert">${ic('alert')}<div>${err}</div></div>` : ''}</div>`);
   paint();
-  const read = () => { s.name = $('#s-name', d).value; s.doctor_id = $('#s-doc', d) ? Number($('#s-doc', d).value) || null : null; s.pin = $('#s-pin', d).value; if ($('#s-active', d)) s.active = $('#s-active', d).checked; };
+  const read = () => { s.name = $('#s-name', d).value; s.doctor_id = $('#s-doc', d) ? Number($('#s-doc', d).value) || null : null; s.pin = $('#s-pin', d).value; s.mobile = $('#s-mobile', d).value; if ($('#s-active', d)) s.active = $('#s-active', d).checked; };
   delegate(d, {
     role: (b) => { read(); s.role = b.dataset.v; paint(); },
     save: (b) => busy(b, async () => {
@@ -178,6 +202,21 @@ const actions = {
       toast('Clinic saved.', 'success');
     } catch (err) { toastError(err); }
   }),
+  saveWalkin: async () => {
+    const pct = Number($('#walkin').value);
+    if (!Number.isInteger(pct) || pct < 0 || pct > 80) { toast('Enter a whole number from 0 to 80.', 'error'); $('#walkin').focus(); return; }
+    try { data.walkinPct = (await api('/api/setup/walkin', { method: 'PUT', body: { pct } })).walkinPct; toast(`${data.walkinPct}% of each session is now kept for walk-ins.`, 'success'); } catch (err) { toastError(err); }
+  },
+  regenQr: async () => {
+    const ok = await confirmDialog({ title: 'Make a new clinic QR code?', body: 'Printed posters with the old code stop working. Print the new poster afterwards.', confirm: 'Make new code', danger: true });
+    if (!ok) return;
+    try { await api('/api/setup/clinic-qr/regenerate', { method: 'POST' }); toast('New clinic QR made. Print the new poster.', 'success'); } catch (err) { toastError(err); }
+  },
+  realData: async () => {
+    const v = await confirmDialog({ title: 'Mark this clinic as holding real patient data?', body: 'Phone sign-up with the demo code stops, and new patients get a random PIN. This can’t be undone from the app.', confirm: 'Mark as real data', input: { label: 'Type REAL DATA to confirm', required: true, placeholder: 'REAL DATA' } });
+    if (v !== 'REAL DATA') { if (v) toast('Type REAL DATA exactly to confirm.', 'error'); return; }
+    try { await api('/api/setup/real-data', { method: 'POST', body: { confirm: 'REAL DATA' } }); toast('Marked as holding real patient data.', 'success'); load(); } catch (err) { toastError(err); }
+  },
   reset: async () => {
     const v = await confirmDialog({ title: 'Reset all demo data?', body: 'Every appointment, patient and prescription returns to the fictional starting state. This can’t be undone.', confirm: 'Reset everything', danger: true, input: { label: 'Type RESET to confirm', required: true, placeholder: 'RESET' } });
     if (v !== 'RESET') { if (v) toast('Type RESET exactly to confirm.', 'error'); return; }

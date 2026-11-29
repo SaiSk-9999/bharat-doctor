@@ -11,16 +11,18 @@ import { parsePattern } from './lang.js';
 import { staffAlert } from './notices.js';
 import { emit } from './events.js';
 import { todayISO, addDaysISO, nowMinutes } from './time.js';
+import { proposeSlots } from './booking.js';
 
 export const PATIENT_INTENTS = ['appointment', 'wait', 'rx.play', 'meds.slot', 'followup', 'reports', 'update.missed', 'update.ranOut', 'update.unwell', 'update.report', 'book'];
 
 // Keywords in 4 languages (deterministic first).
 const K = {
+  // Booking first: "book me with Dr. Rao, I have fever" is a booking request (red flags are checked before this).
+  book: [/book|follow[- ]?up appointment|next appointment|new appointment|(want|need|get|make|fix)\b.{0,25}appointment|appointment.{0,25}\b(with|on|for)\b/, /బుక్|అపాయింట్.*కావాలి/, /बुक|अपॉइंटमेंट.*चाहिए/, /ಬುಕ್|ಅಪಾಯಿಂಟ್.*ಬೇಕು/],
   'update.missed': [/missed|forgot|skipped|didn'?t take|did not take/, /మర్చిపో|వేసుకోలేదు/, /भूल|नहीं ली|छूट/, /ಮರೆತ|ತೆಗೆದುಕೊಳ್ಳಲಿಲ್ಲ/],
   'update.ranOut': [/ran out|run out|finished|over|no more (tablets|medicine)/, /అయిపోయ/, /ख़त्म|खत्म/, /ಮುಗಿದ/],
   'update.unwell': [/not feeling well|unwell|feel(ing)? (bad|worse|sick)|pain|fever|vomit/, /బాగోలేదు|నొప్పి|జ్వరం/, /तबीयत|दर्द|बुखार|ठीक नहीं/, /ಆರೋಗ್ಯ ಸರಿಯಿಲ್ಲ|ನೋವು|ಜ್ವರ/],
   'update.report': [/new report|have a report|upload|lab report/, /రిపోర్ట్ ఉంది/, /नई रिपोर्ट/, /ಹೊಸ ವರದಿ/],
-  book: [/book|follow[- ]?up appointment|next appointment|new appointment/, /బుక్/, /बुक/, /ಬುಕ್/],
   'rx.play': [/read|play|listen|prescription/, /ప్రిస్క్రిప్షన్|చదువ|వినిపించ/, /पर्चा|सुनाओ|पढ़/, /ಪ್ರಿಸ್ಕ್ರಿಪ್ಷನ್|ಓದಿ|ಕೇಳಿಸಿ/],
   'meds.slot': [/tonight|night|morning|afternoon|now|which (medicine|tablet)|what (medicine|tablet)/, /రాత్రి|ఉదయం|మధ్యాహ్నం|ఏ మందు/, /रात|सुबह|दोपहर|कौन सी दवा/, /ರಾತ್ರಿ|ಬೆಳಿಗ್ಗೆ|ಮಧ್ಯಾಹ್ನ|ಯಾವ ಔಷಧ/],
   wait: [/wait|how long|my turn|ahead/, /ఎంతసేపు|వంతు/, /कितना इंतज़ार|कितनी देर|बारी/, /ಎಷ್ಟು ಹೊತ್ತು|ಸರದಿ/],
@@ -119,7 +121,17 @@ export async function ask(patientId, text) {
     }
     case 'reports': out = { status: 'answer', text: say('a_open'), action: { type: 'view', view: 'visits', anchor: 'reports' } }; break;
     case 'update.report': out = { status: 'answer', text: say('a_open'), action: { type: 'upload' } }; break;
-    case 'book': out = { status: 'answer', text: say('a_open'), action: { type: 'book' } }; break;
+    case 'book': {
+      // Sahayak voice booking: propose real free slots; the patient must tap one and confirm.
+      const prop = proposeSlots(patientId, said);
+      if (!prop.doctor) { out = { status: 'answer', text: say('a_open'), action: { type: 'book' } }; break; }
+      if (!prop.proposals.length) { out = { status: 'answer', text: say('b_none', { doctor: prop.doctor.name }), action: { type: 'book' } }; break; }
+      const d0 = prop.proposals[0].date;
+      const dayWord = d0 === today ? t('today', L) : d0 === addDaysISO(today, 1) ? t('tomorrow', L) : dateSpoken(d0, L);
+      const asked = prop.date || prop.part;
+      out = { status: 'answer', text: say(asked && !prop.exact ? 'b_nearest' : 'b_offer', { doctor: prop.doctor.name, day: dayWord }), proposals: prop.proposals, action: { type: 'book' } };
+      break;
+    }
     case 'update.missed': record(patientId, 'missed_dose', said, L); out = { status: 'recorded', text: say('a_doseAdvice') }; break;
     case 'update.ranOut': record(patientId, 'ran_out', said, L); out = { status: 'recorded', text: say('a_ranOut'), action: { type: 'view', view: 'meds' } }; break;
     case 'update.unwell': record(patientId, 'unwell', said, L); out = { status: 'recorded', text: say('a_noted') }; break;

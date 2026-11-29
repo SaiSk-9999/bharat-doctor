@@ -19,6 +19,7 @@ window.addEventListener('offline', () => { S.offline = true; draw(); });
 
 boot();
 async function boot() {
+  S.redraw = null;
   const hash = location.hash.replace(/^#\/?/, '');
   if (hash.startsWith('h/')) return handoff(hash.slice(2));
   try {
@@ -27,7 +28,7 @@ async function boot() {
     if (err.status === 401) return login();
     return offlineShell(err);
   }
-  S.lang = S.me.current?.lang || navigatorLang();
+  S.lang = S.me.current?.lang || S.lang || navigatorLang();
   if (!S.me.current) return pickPerson();
   if (S.me.needsPin) return setPin();
   start();
@@ -57,18 +58,23 @@ function authShell(content) {
     ${content}<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${LANGS.map(([l, n]) => html`<button class="chip-btn" data-act="setLangLocal" data-l="${l}" aria-pressed="${S.lang === l}">${n}</button>`)}</div></div>`);
 }
 async function login(err = '') {
+  S.redraw = null;
   let clinic = null;
   try { clinic = (await api('/api/kiosk/status')).clinic; } catch { /* offline */ }
+  try { S.otp = await api('/api/patient/otp/status'); } catch { S.otp = null; }
   S.me = { clinic };
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const phone = (q.get('phone') || '').replace(/\D/g, '').slice(0, 10);
   S.lang = S.lang || navigatorLang();
-  authShell(html`<h1>${clinic?.name || ''}</h1><p class="muted">${t('pinHint')}</p>
+  authShell(html`<h1>${clinic?.name || ''}</h1>${S.otp?.defaultPinLast4 ? '' : html`<p class="muted">${t('pinHint')}</p>`}
     <form class="box" data-form="login" autocomplete="off">
       <div class="field"><label for="lp">${t('phone')}</label><input id="lp" class="input phone" inputmode="numeric" maxlength="10" value="${phone}" required></div>
       <div class="field"><label for="lpin">${t('pin')}</label><input id="lpin" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="current-password" required></div>
       <p class="err" role="alert">${err}</p>
-      <button class="p-btn primary block" type="submit">${t('signIn')}</button><p class="small muted">${t('forgot')}</p></form>`);
+      ${S.otp?.defaultPinLast4 ? html`<p class="small muted">${t('pinHintLast4')}</p>` : ''}
+      <button class="p-btn primary block" type="submit">${t('signIn')}</button>
+      ${S.otp?.usable ? html`<button type="button" class="p-btn block" data-act="otpGo" data-p="signin">${t('newHere')}</button>
+        <button type="button" class="btn ghost" data-act="otpGo" data-p="reset">${t('forgotPin')}</button>` : html`<p class="small muted">${t('forgot')}</p>`}</form>`);
   (phone ? $('#lpin') : $('#lp'))?.focus();
 }
 
@@ -81,6 +87,72 @@ function setPin(step = 1, first = '', err = '') {
     <form class="box" data-form="pin" data-step="${step}" data-first="${first}"><input id="np" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password" required pattern="\\d{4}">
     <p class="err" role="alert">${err}</p><button class="p-btn primary block" type="submit">${t('save')}</button></form>`);
   $('#np')?.focus();
+}
+
+
+// ---------- Phone verification (sign up on a new phone, sign in on a new device, forgot PIN) ----------
+const O = { purpose: 'signin', phone: '', challenge: null, proof: null };
+function otpPhone(purpose = O.purpose, err = '') {
+  O.purpose = purpose;
+  S.redraw = () => otpPhone(purpose, err);
+  authShell(html`<h1>${purpose === 'reset' ? t('resetTitle') : t('signUpTitle')}</h1>
+    <form class="box" data-form="otpPhone" autocomplete="off">
+      <div class="field"><label for="op">${t('phone')}</label><input id="op" class="input phone" inputmode="numeric" maxlength="10" value="${O.phone}" required></div>
+      <p class="err" role="alert">${err}</p>
+      <button class="p-btn primary block" type="submit">${t('getCode')}</button>
+      <button type="button" class="btn ghost" data-act="toLogin">${t('back')}</button></form>`);
+  $('#op')?.focus();
+}
+function otpCode(err = '') {
+  S.redraw = () => otpCode(err);
+  const c = O.challenge;
+  authShell(html`<h1>${t('enterCode')}</h1><p class="muted">${t('codeFor', { p: c.phoneMasked })}</p>
+    ${c.mode === 'demo' ? html`<p class="small muted">${t('demoCodeHint')}</p>` : ''}
+    <form class="box" data-form="otpCode" autocomplete="off">
+      <input id="oc" class="input phone" inputmode="numeric" maxlength="4" autocomplete="one-time-code" aria-label="${t('enterCode')}" required>
+      <p class="err" role="alert">${err}</p>
+      <button class="p-btn primary block" type="submit">${t('verify')}</button>
+      <button type="button" class="btn ghost" data-act="otpResend">${t('newCode')}</button></form>`);
+  $('#oc')?.focus();
+}
+function profileForm(err = '', mode = 'signup') {
+  S.redraw = () => profileForm(err, mode);
+  authShell(html`<h1>${mode === 'family' ? t('addFamily') : t('aboutPatient')}</h1><p class="muted">${mode === 'family' ? t('addFamilyHint') : t('aboutOnce')}</p>
+    <form class="box" data-form="profile" data-mode="${mode}" autocomplete="off" style="text-align:left">
+      <div class="field"><label for="pf-name">${t('fullName')}</label><input id="pf-name" class="input" maxlength="80" autocomplete="name" required></div>
+      <div class="field"><label for="pf-age">${t('age')}</label><input id="pf-age" class="input" inputmode="numeric" maxlength="3" style="max-width:120px" required></div>
+      <div class="field"><span class="label">${t('gender')}</span><div class="row" style="gap:6px;flex-wrap:wrap">${[['female', 'female'], ['male', 'male'], ['other', 'otherG']].map(([v, k]) => html`<label class="chip-btn"><input type="radio" name="pf-g" value="${v}"> ${t(k)}</label>`)}</div></div>
+      <div class="field"><label for="pf-lang">${t('prefLang')}</label><select id="pf-lang" class="input">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></div>
+      <p class="err" role="alert">${err}</p>
+      <button class="p-btn primary block" type="submit">${mode === 'family' ? t('add') : t('createProfile')}</button>
+      ${mode === 'family' ? html`<button type="button" class="btn ghost" data-act="backToApp">${t('back')}</button>` : ''}</form>`);
+  $('#pf-name')?.focus();
+}
+const readProfile = () => ({ name: $('#pf-name').value, age: Number($('#pf-age').value), gender: $('input[name="pf-g"]:checked')?.value || null, lang: $('#pf-lang').value });
+// The PIN is shown once, right after it is created.
+function pinCreated(pin) {
+  S.redraw = () => pinCreated(pin);
+  authShell(html`<h1>${t('yourPinIs')}</h1><p style="font-size:40px;font-weight:800;letter-spacing:0.2em;font-variant-numeric:tabular-nums">${pin}</p>
+    <p class="muted">${t('rememberPin')}</p><div class="box"><button class="p-btn primary block" data-act="afterPin">${t('continueBtn')}</button></div>`);
+}
+// New PIN after an OTP reset (no old PIN), or "Change PIN" from the profile while signed in.
+function newPinForm(mode, step = 1, first = '', err = '') {
+  S.redraw = () => newPinForm(mode, step, first, err);
+  authShell(html`<h1>${step === 1 ? t('newPin') : t('pinAgain')}</h1><p class="muted">${t('changePinHint')}</p>
+    <form class="box" data-form="newPin" data-mode="${mode}" data-step="${step}" data-first="${first}"><input id="nnp" class="input phone" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password" aria-label="${t('newPin')}" required>
+    <p class="err" role="alert">${err}</p><button class="p-btn primary block" type="submit">${t('save')}</button>
+    <button type="button" class="btn ghost" data-act="${mode === 'change' ? 'backToApp' : 'toLogin'}">${t('back')}</button></form>`);
+  $('#nnp')?.focus();
+}
+function profileSheet() {
+  sheet(() => html`<h2>${t('profile')}</h2>
+    <p class="small muted">${t('people')}</p>
+    <div class="stack" style="gap:8px;margin:8px 0 14px">${S.me.people.map((p) => html`<button class="p-btn block" data-act="pick" data-id="${p.id}" ${p.id === S.me.current?.id ? 'aria-current="true"' : ''} style="justify-content:flex-start;gap:10px"><span class="avatar">${initials(p.name)}</span>${p.name}${p.id === S.me.current?.id ? html` <span class="small muted">· ${t('current')}</span>` : ''}</button>`)}</div>
+    <div class="stack" style="gap:8px">
+      <button class="p-btn block" data-act="addFamily">${ic('plus', 's')} ${t('addFamily')}</button>
+      <button class="p-btn block" data-act="changePin">${ic('lock', 's')} ${t('changePin')}</button>
+      <button class="btn ghost" data-act="signOut">${ic('logout', 's')} ${t('signOut')}</button>
+      <button class="btn ghost" data-act="closeSheet">${t('back')}</button></div>`);
 }
 
 function offlineShell(err) {
@@ -137,7 +209,7 @@ function draw() {
   const views = { today: viewToday, meds: viewMeds, visits: viewVisits, notices: viewNotices };
   mount(root, html`
     <header class="p-head"><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
-      <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="switchPerson" aria-label="${t('switch')}">${ic('user', 's')} ${p.name}${S.me.people.length > 1 ? html` · ${t('switch')}` : ''}</button></div>
+      <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="profile" aria-label="${t('profile')}">${ic('user', 's')} ${p.name} · ${S.me.people.length > 1 ? t('switch') : t('profile')}</button></div>
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
@@ -154,9 +226,11 @@ function viewToday() {
   const a = d.appointments[0];
   const out = [];
   if (a) out.push(apptCard(a, d.today));
-  d.appointments.slice(1, 3).forEach((x) => out.push(html`<div class="p-card"><div class="p-row"><span class="tok">${x.token}</span><div class="grow"><b>${x.doctor}</b><div class="muted small">${day(x.date)} · ${x.label}</div></div></div></div>`));
+  d.appointments.slice(1).forEach((x) => out.push(html`<div class="p-card"><div class="p-row"><span class="tok">${x.token}</span><div class="grow"><b>${x.doctor}</b><div class="muted small">${day(x.date)} · ${x.label}</div></div></div>
+    ${x.canCancel ? html`<div class="p-row" style="flex-wrap:wrap"><button class="p-btn" data-act="pickTime" data-id="${x.id}">${t('pickAnother')}</button><button class="p-btn ghost" data-act="cancelAppt" data-id="${x.id}">${t('cancelVisit')}</button></div>` : ''}</div>`));
   for (const cx of d.cancelled) out.push(html`<div class="p-card" style="border-color:var(--line)"><div class="p-row">${ic('ban')}<div><b>${t('cancelled')}</b><div class="muted small">${cx.doctor} · ${day(cx.date)} ${cx.label}${cx.reason ? ` · ${cx.reason}` : ''}</div></div></div></div>`);
-  if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('book')}</button></div>`);
+  if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`);
+  else out.push(html`<button class="p-btn primary block" data-act="book">${ic('plus')} ${t('bookVisit')}</button>`);
   if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#B3CDF4;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
     <button class="p-btn primary block" data-act="go" data-v="visits">${ic('volume')} ${t('listenRx')}</button></div>`);
   if (d.nextMeds) out.push(html`<div class="p-card"><div class="slot-h"><span class="ill ${d.nextMeds.slot}">${ic({ m: 'sun', a: 'afternoon', n: 'moon' }[d.nextMeds.slot], 'l')}</span><div><b>${t(d.nextMeds.slot)}</b><div class="muted small">${time12(d.nextMeds.time)}</div></div></div>
@@ -187,7 +261,20 @@ function apptCard(a, today) {
       <div class="p-row" style="flex-wrap:wrap"><button class="p-btn primary" data-act="confirmMove" data-id="${a.id}">${ic('check')} ${t('ok')}</button><button class="p-btn" data-act="pickTime" data-id="${a.id}">${t('pickAnother')}</button></div></div>`
       : moved ? html`<div class="q-pill">${ic('calendar')}<div><b style="font-size:16px">${t('moved')}</b><div class="small"><span style="text-decoration:line-through;opacity:.8">${time12(a.movedFrom.time)}</span> → ${a.label}</div></div>
         <button class="p-btn white" style="margin-left:auto;min-height:44px" data-act="pickTime" data-id="${a.id}">${t('pickAnother')}</button></div>` : ''}
+    ${a.status !== 'with_doctor' ? qrBlock(a) : ''}
+    ${a.canCancel && !moved ? html`<div class="p-row" style="flex-wrap:wrap"><button class="p-btn white" data-act="pickTime" data-id="${a.id}">${t('pickAnother')}</button><button class="p-btn white" data-act="cancelAppt" data-id="${a.id}">${t('cancelVisit')}</button></div>` : ''}
   </section>`;
+}
+// Expandable "Show my QR": the visit QR the desk scans (opaque code, no personal data). Loaded only when opened.
+function qrBlock(a) {
+  const q = S.qr?.[a.id];
+  if (!q) return html`<button class="p-btn white" data-act="showQr" data-id="${a.id}" aria-expanded="false">${ic('qr', 's')} ${t('showQr')}</button>`;
+  return html`<div class="p-card" style="color:var(--ink);text-align:center;display:grid;gap:8px;justify-items:center">
+    ${q === 'loading' ? html`<div class="skel" style="width:200px;height:200px;border-radius:12px"></div>`
+      : q.error ? html`<p class="small">${q.error}</p>`
+      : html`<div style="width:min(220px,70vw);background:#fff;padding:8px;border-radius:12px" aria-label="${t('showQr')}">${raw(q.svg)}</div>
+        <b style="font-size:18px">${t('token')} ${a.token}</b><p class="small" style="color:var(--ink-2);opacity:1">${q.checkedIn || a.checkedIn ? t('checkedInNote') : t('qrHint')}</p>`}
+    <button class="p-btn" data-act="hideQr" data-id="${a.id}" aria-expanded="true">${t('hideQr')}</button></div>`;
 }
 
 function installCard() {
@@ -363,10 +450,14 @@ function viewNotices() {
 }
 
 // ---------- Sheets: refill, times, pick a time, voice note, book ----------
-function sheet(content) {
-  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true">${content()}</div>`;
+// Repainting an open sheet keeps its scroll position and doesn't replay the slide-up animation.
+function sheet(content, { focus = true } = {}) {
+  const prev = S.sheet ? $('.sheet') : null;
+  const top = prev?.scrollTop || 0;
+  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet ${prev ? 'still' : ''}" role="dialog" aria-modal="true">${content()}</div>`;
   draw();
-  setTimeout(() => $('.sheet input')?.focus(), 50);
+  if (prev) { const el = $('.sheet'); if (el) el.scrollTop = top; }
+  if (focus && !prev) setTimeout(() => $('.sheet input')?.focus(), 50);
 }
 const closeSheet = () => { S.sheet = null; draw(); };
 
@@ -383,18 +474,51 @@ async function pickTime(id) {
   S.pickGet = () => sel;
 }
 
-async function bookSheet(doctorId) {
-  let opts = null;
-  let sel = null;
-  const paint = () => sheet(() => html`<h2>${t('book')}</h2>${!opts ? html`<div class="skel" style="height:120px"></div>` : html`
-    <div class="field"><label for="bk-doc">${t('doctor')}</label><select id="bk-doc" class="input lg" data-onchange="bookDoc">${opts.doctors.map((d) => html`<option value="${d.id}" ${d.id === opts.doctorId ? 'selected' : ''}>${d.name} · ${d.speciality || ''}</option>`)}</select></div>
-    ${opts.days.map((dd) => html`<div><b>${day(dd.date)}</b><div class="slots-pick" style="margin-top:6px">${dd.free.length ? dd.free.slice(0, 12).map((s) => html`<button data-act="selBook" data-date="${dd.date}" data-time="${s.time}" aria-pressed="${sel?.date === dd.date && sel?.time === s.time}">${s.label}</button>`) : html`<span class="muted small">${t('noSlots')}</span>`}</div></div>`)}`}
-    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doBook" ${sel ? '' : 'disabled'}>${t('confirmTime')}</button></div>`);
-  paint();
-  try { opts = await api(`/api/patient/book/options${doctorId ? `?doctor=${doctorId}` : ''}`); } catch (err) { toastError(err); }
-  paint();
-  S.bookSel = (s) => { sel = s; paint(); };
-  S.bookGet = () => ({ ...sel, doctorId: opts.doctorId });
+// Calendar booking: doctor → day (next 14) → free time → optional reason → confirm. Only real free slots are shown;
+// the clinic's walk-in share is held back by the server. Also used to confirm a Sahayak voice proposal.
+const BK = { opts: null, date: null, sel: null, reason: '', done: null, busy: false };
+async function bookSheet(doctorId, preset = null) {
+  Object.assign(BK, { opts: null, date: preset?.date || null, sel: preset || null, reason: BK.reason && preset ? BK.reason : '', done: null, busy: false });
+  paintBook();
+  try { BK.opts = await api(`/api/patient/book/options${doctorId ? `?doctor=${doctorId}` : ''}`); } catch (err) { toastError(err); }
+  const days = BK.opts?.days || [];
+  if (!BK.date || !days.some((d) => d.date === BK.date)) BK.date = (days.find((d) => d.free.length) || days[0])?.date || null;
+  paintBook();
+}
+function paintBook() {
+  const o = BK.opts;
+  if (BK.done) {
+    const a = BK.done;
+    return sheet(() => html`<div style="display:grid;gap:12px;justify-items:center;text-align:center">${ic('checkCircle', 'xl')}<h2>${t('bookedTitle')}</h2>
+      <div class="tok-big" style="color:var(--primary)"><span class="n">${a.token}</span><span class="l">${t('token')}</span></div>
+      <b style="font-size:19px">${a.doctor}</b><div class="muted">${day(a.date)} · ${a.label}</div><p class="small muted">${t('bookedSub')}</p></div>
+      <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('done')}</button><button class="p-btn primary grow" data-act="bookedQr" data-id="${a.id}">${ic('qr', 's')} ${t('showQr')}</button></div>`, { focus: false });
+  }
+  const dd = o?.days.find((d) => d.date === BK.date);
+  sheet(() => html`<h2>${t('bookVisit')}</h2>${!o ? html`<div class="skel" style="height:160px"></div>` : html`
+    <div class="field"><label for="bk-doc">${t('doctor')}</label><select id="bk-doc" class="input lg" data-onchange="bookDoc">${o.doctors.map((d) => html`<option value="${d.id}" ${d.id === o.doctorId ? 'selected' : ''}>${d.name}${d.speciality ? ` · ${d.speciality}` : ''}</option>`)}</select></div>
+    <div><b>${t('chooseDate')}</b><div class="date-strip" role="listbox" aria-label="${t('chooseDate')}">${o.days.map((x) => {
+      const dt = new Date(`${x.date}T00:00:00+05:30`);
+      const sub = !x.working ? t('closedDay') : x.free.length ? t('freeN', { n: x.free.length }) : t('fullDay');
+      return html`<button role="option" data-act="bkDate" data-date="${x.date}" aria-selected="${x.date === BK.date}" ${x.free.length ? '' : 'disabled'}>
+        <span class="xs">${dt.toLocaleDateString(LOCALE[S.lang], { weekday: 'short', timeZone: 'Asia/Kolkata' })}</span><b>${dt.toLocaleDateString(LOCALE[S.lang], { day: 'numeric', timeZone: 'Asia/Kolkata' })}</b><span class="xs">${sub}</span></button>`;
+    })}</div></div>
+    ${dd ? html`<div><b>${t('chooseTime')} · ${day(dd.date)}</b><div class="slots-pick" style="margin-top:6px">${dd.free.length ? dd.free.map((x) => html`<button data-act="selBook" data-date="${dd.date}" data-time="${x.time}" aria-pressed="${BK.sel?.date === dd.date && BK.sel?.time === x.time}">${x.label}</button>`) : html`<span class="muted small">${t('noSlots')}</span>`}</div>
+      <p class="xs muted" style="margin-top:6px">${t('walkinNote')}</p></div>` : ''}
+    <div class="field"><label for="bk-reason">${t('reasonOpt')}</label><input id="bk-reason" class="input lg" maxlength="200" autocomplete="off" value="${BK.reason}"></div>`}
+    <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('cancel')}</button><button class="p-btn primary grow" data-act="doBook" ${BK.sel && !BK.busy ? '' : 'disabled'}>${t('confirmBooking')}</button></div>`, { focus: false });
+}
+async function doBook(via = 'calendar', pick = BK.sel, doctorId = BK.opts?.doctorId) {
+  if (!pick || BK.busy) return;
+  BK.reason = $('#bk-reason')?.value ?? BK.reason;
+  BK.busy = true;
+  try {
+    const r = await api('/api/patient/book', { method: 'POST', body: { doctorId, date: pick.date, time: pick.time, reason: BK.reason, via } });
+    BK.done = r.appointment;
+    paintBook();
+    refresh();
+  } catch (err) { toastError(err); if (BK.opts) paintBook(); }
+  BK.busy = false;
 }
 
 function refillSheet(rx, item, name) {
@@ -434,7 +558,7 @@ function voiceSheet() {
 
 // ---------- Ask (voice or text): answers only from this patient's approved records ----------
 const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 20000 });
-const A = { state: 'idle', res: null, heard: '' };
+const A = { state: 'idle', res: null, heard: '', pick: null, busy: false };
 function askSheet() {
   sheet(() => html`<h2>${ic('mic')} ${t('askTitle')}</h2>
     <div style="display:grid;place-items:center;gap:8px">
@@ -443,8 +567,11 @@ function askSheet() {
     ${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
     ${A.res ? html`<div class="p-card" style="background:${A.res.status === 'urgent' ? 'var(--critical-soft)' : 'var(--primary-soft)'};border-color:transparent">
       <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.text}</p>
-      ${A.res.status === 'recorded' ? html`<span class="badge teal">${ic('check', 's')} ${t('noted')}</span>` : A.res.status === 'answer' && A.res.intent !== 'advice' ? html`<span class="xs muted">${t('fromRecords')}</span>` : ''}
-      ${A.res.action ? html`<button class="p-btn primary" data-act="askDo">${A.res.action.type === 'play' ? html`${ic('play')} ${t('listenRx')}` : html`${ic('arrowR')} ${t('openIt')}`}</button>` : ''}
+      ${A.res.status === 'recorded' ? html`<span class="badge teal">${ic('check', 's')} ${t('noted')}</span>` : A.res.status === 'answer' && !['advice', 'book'].includes(A.res.intent) ? html`<span class="xs muted">${t('fromRecords')}</span>` : ''}
+      ${A.res.proposals?.length ? html`<p class="small">${t('pickOne')}</p><div class="slots-pick">${A.res.proposals.map((x, i) => html`<button data-act="askPick" data-i="${i}" aria-pressed="${A.pick === i}">${day(x.date)} · ${x.label}</button>`)}</div>
+        <button class="p-btn primary" data-act="askBook" ${A.pick == null || A.busy ? 'disabled' : ''}>${ic('check')} ${t('confirmBooking')}</button>
+        <button class="p-btn ghost" data-act="askDo">${t('otherTimes')} →</button>`
+      : A.res.action ? html`<button class="p-btn primary" data-act="askDo">${A.res.action.type === 'play' ? html`${ic('play')} ${t('listenRx')}` : html`${ic('arrowR')} ${t('openIt')}`}</button>` : ''}
       ${A.res.status === 'urgent' ? html`<a class="p-btn" href="tel:108" style="background:var(--critical);color:#fff;border-color:var(--critical)">${ic('phone')} 108</a>` : ''}</div>` : ''}
     <form class="p-row" data-form="ask"><input id="ask-in" class="input lg grow" placeholder="${t('askType')}" autocomplete="off"><button class="p-btn primary">${t('askSend')}</button></form>
     ${!A.res ? html`<div class="chips">${['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].map((k) => html`<button class="chip-btn" data-act="askQ" data-q="${t(k)}">${t(k)}</button>`)}</div>` : html`<button class="p-btn ghost" data-act="askReset">${t('ask')} …</button>`}
@@ -457,6 +584,7 @@ async function askSend(body) {
   try {
     const res = body instanceof Blob ? await api('/api/patient/ask', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api('/api/patient/ask', { method: 'POST', body });
     A.res = res;
+    A.pick = null;
     A.heard = res.heard || (body instanceof Blob ? '' : body.text || '');
     A.state = 'idle';
     askSheet();
@@ -485,7 +613,7 @@ async function askDo() {
     S.view = 'visits'; history.replaceState(null, '', '#/visits');
     await refresh();
     play(a.rxId);
-  } else if (a.type === 'book') { bookSheet(); }
+  } else if (a.type === 'book') { bookSheet(A.res?.proposals?.[0]?.doctorId); }
   else if (a.type === 'upload') { closeSheet(); S.view = 'today'; await refresh(); $('input[data-onchange=upload]')?.click(); }
   else if (a.type === 'view') { closeSheet(); S.view = a.view; history.replaceState(null, '', `#/${a.view}`); refresh(); }
 }
@@ -501,7 +629,7 @@ delegate(root, {
     stopAudio();
     await api('/api/patient/logout', { method: 'POST' }).catch(() => {});
     clearDeviceCopies();
-    S.pl = null;
+    S.pl = null; S.qr = null;
     stopLive?.();
     S.me = null; S.data = {};
     history.replaceState(null, '', '/app#/login');
@@ -514,7 +642,22 @@ delegate(root, {
   askReset: () => { A.res = null; A.heard = ''; askSheet(); },
   go: (b) => { S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
   toLogin: () => login(),
-  setLangLocal: (b) => { S.lang = b.dataset.l; boot(); },
+  showQr: async (b) => {
+    const id = Number(b.dataset.id);
+    S.qr = { ...(S.qr || {}), [id]: 'loading' }; draw();
+    try { S.qr[id] = await api(`/api/patient/appointments/${id}/qr`); } catch (err) { S.qr[id] = { error: err.message }; }
+    draw();
+  },
+  hideQr: (b) => { delete S.qr[Number(b.dataset.id)]; draw(); },
+  otpGo: (b) => { O.phone = $('#lp')?.value.replace(/\D/g, '').slice(0, 10) || O.phone; otpPhone(b.dataset.p); },
+  otpResend: () => otpPhone(O.purpose),
+  afterPin: () => { history.replaceState(null, '', '/app#/today'); boot(); },
+  profile: async () => { try { S.me = await api('/api/patient/me'); } catch { /* keep the cached profile */ } profileSheet(); },
+  addFamily: () => { S.sheet = null; stopLive?.(); profileForm('', 'family'); },
+  changePin: () => { S.sheet = null; stopLive?.(); newPinForm('change'); },
+  backToApp: () => boot(),
+  // Language chips on sign-in screens: redraw the current step instead of starting over.
+  setLangLocal: (b) => { S.lang = b.dataset.l; if (S.redraw) S.redraw(); else boot(); },
   pick: async (b) => { try { await api('/api/patient/select', { method: 'POST', body: { patientId: Number(b.dataset.id) } }); boot(); } catch (err) { toastError(err); } },
   switchPerson: async () => { S.me = await api('/api/patient/me'); if (S.me.people.length > 1) pickPerson(); },
   take: (b) => busy(b, async () => {
@@ -531,8 +674,30 @@ delegate(root, {
   selSlot: (b) => S.pickSel({ date: b.dataset.date, time: b.dataset.time }),
   doReschedule: async (b) => { const s = S.pickGet(); try { await api(`/api/patient/appointments/${b.dataset.id}/reschedule`, { method: 'POST', body: s }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
   book: () => bookSheet(),
-  selBook: (b) => S.bookSel({ date: b.dataset.date, time: b.dataset.time }),
-  doBook: async () => { const s = S.bookGet(); try { await api('/api/patient/book', { method: 'POST', body: s }); closeSheet(); refresh(); } catch (err) { toastError(err); } },
+  bkDate: (b) => { BK.reason = $('#bk-reason')?.value ?? BK.reason; BK.date = b.dataset.date; BK.sel = null; paintBook(); },
+  selBook: (b) => { BK.reason = $('#bk-reason')?.value ?? BK.reason; BK.sel = { date: b.dataset.date, time: b.dataset.time }; paintBook(); },
+  doBook: () => doBook('calendar'),
+  bookedQr: (b) => { closeSheet(); S.view = 'today'; history.replaceState(null, '', '#/today'); refresh().then(() => $(`[data-act=showQr][data-id="${b.dataset.id}"]`)?.click()); },
+  // Sahayak voice booking: a proposal becomes a booking only after the patient taps a time AND Confirm.
+  askPick: (b) => { A.pick = Number(b.dataset.i); askSheet(); },
+  askBook: async () => {
+    const x = A.res?.proposals?.[A.pick];
+    if (!x || A.busy) return;
+    stopSpeaking();
+    A.busy = true; askSheet();
+    BK.reason = '';
+    try {
+      const r = await api('/api/patient/book', { method: 'POST', body: { doctorId: x.doctorId, date: x.date, time: x.time, via: 'voice' } });
+      A.busy = false;
+      BK.done = r.appointment; BK.opts = null;
+      paintBook();
+      refresh();
+    } catch (err) { A.busy = false; toastError(err); askSheet(); }
+  },
+  cancelAppt: async (b) => {
+    if (!confirm(t('cancelConfirm'))) return;
+    try { await api(`/api/patient/appointments/${b.dataset.id}/cancel`, { method: 'POST' }); toast(t('cancelledOk'), 'success'); refresh(); } catch (err) { toastError(err); }
+  },
   play: (b) => play(Number(b.dataset.id)),
   replay: () => { if (audioEl) { audioEl.currentTime = 0; audioEl.play().catch(() => {}); } },
   speed: () => { const order = [0.85, 1, 1.25]; const next = order[(order.indexOf(S.pl?.rate || 1) + 1) % order.length]; S.pl.rate = next; if (audioEl) audioEl.playbackRate = next; draw(); },
@@ -579,6 +744,50 @@ root.addEventListener('submit', async (e) => {
       history.replaceState(null, '', '/app#/today');
       boot();
     } catch (err) { login(err.message); }
+  }
+  if (form === 'otpPhone') {
+    O.phone = $('#op').value.replace(/\D/g, '').slice(0, 10);
+    if (!/^[6-9]\d{9}$/.test(O.phone)) return otpPhone(O.purpose, t('phone'));
+    try { O.challenge = await api('/api/patient/otp/start', { method: 'POST', body: { phone: O.phone, purpose: O.purpose } }); otpCode(); } catch (err) { otpPhone(O.purpose, err.message); }
+    return;
+  }
+  if (form === 'otpCode') {
+    const code = $('#oc').value.trim();
+    if (!/^\d{4}$/.test(code)) return otpCode(t('enterCode'));
+    try {
+      const out = await api('/api/patient/otp/verify', { method: 'POST', body: { challengeId: O.challenge.challengeId, code } });
+      if (out.signedIn) { history.replaceState(null, '', '/app#/today'); return boot(); }
+      O.proof = out.proof;
+      if (out.purpose === 'reset') return newPinForm('reset');
+      return profileForm();
+    } catch (err) { otpCode(err.message); }
+    return;
+  }
+  if (form === 'profile') {
+    const body = readProfile();
+    try {
+      if (e.target.dataset.mode === 'family') { await api('/api/patient/people', { method: 'POST', body }); return boot(); }
+      await api('/api/patient/signup', { method: 'POST', body: { ...body, proof: O.proof } });
+      S.lang = body.lang;
+      S.me = await api('/api/patient/me');
+      if (S.me.defaultPinLast4) return pinCreated(O.phone.slice(-4));
+      return boot(); // real-data clinic: the random PIN flow (needsPin) asks for a new PIN
+    } catch (err) { profileForm(err.message, e.target.dataset.mode); }
+    return;
+  }
+  if (form === 'newPin') {
+    const v = $('#nnp').value; const d = e.target.dataset;
+    if (!/^\d{4}$/.test(v)) return;
+    if (d.step === '1') return newPinForm(d.mode, 2, v);
+    if (v !== d.first) return newPinForm(d.mode, 1, '', t('pinMismatch'));
+    try {
+      if (d.mode === 'reset') await api('/api/patient/pin/reset', { method: 'POST', body: { proof: O.proof, pin: v } });
+      else await api('/api/patient/pin', { method: 'POST', body: { pin: v } });
+      toast(t('pinSaved'), 'success');
+      history.replaceState(null, '', '/app#/today');
+      boot();
+    } catch (err) { newPinForm(d.mode, 1, '', err.message); }
+    return;
   }
   if (form === 'ask') {
     const v = $('#ask-in').value.trim();

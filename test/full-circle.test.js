@@ -1,0 +1,190 @@
+// Part 0 §0.7 full circle, end to end over HTTP on fictional data, with a controlled clock:
+// clinic QR → phone sign-up (code = last 4 digits) → problem + booking → token + visit QR → desk check-in by QR →
+// doctor glance, consented recording, approve Rx → patient's talking prescription → next visit booked by Sahayak →
+// desk + doctor calendars show it → next day the patient returns, checks in by token, doctor sees the history.
+// No provider keys: speech-to-text, AI extraction and text-to-speech run their no-key paths (typed text, rules, text/browser speech).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+if (process.env.DB_FILE !== ':memory:') throw new Error('Run with npm test (DB_FILE=:memory:); refusing to touch a real database file.');
+
+// Controlled clock: day 1 = the next Monday 10:00 IST, regardless of when the suite runs.
+const RealDate = Date;
+let offset = 0;
+globalThis.Date = class extends RealDate {
+  constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + offset); }
+  static now() { return RealDate.now() + offset; }
+};
+function setClock(isoUtc) { offset = new RealDate(isoUtc).getTime() - RealDate.now(); }
+const real = new RealDate();
+const ist = new RealDate(real.getTime() + 5.5 * 3600e3);
+const daysToMon = ((8 - ist.getUTCDay()) % 7) || 7;
+const MON = new RealDate(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + daysToMon)).toISOString().slice(0, 10);
+const TUE = new RealDate(new RealDate(`${MON}T00:00:00Z`).getTime() + 86400e3).toISOString().slice(0, 10);
+setClock(`${MON}T04:30:00Z`); // 10:00 IST
+
+const express = (await import('express')).default;
+const { run, one, all, wipe } = await import('../src/db.js');
+const { hashPin } = await import('../src/auth.js');
+const { todayISO } = await import('../src/time.js');
+const { clinicQrKey, clinicQrValid, regenerateClinicQr } = await import('../src/visits.js');
+const staffRoutes = (await import('../src/routes/staff.js')).default;
+const patientRoutes = (await import('../src/routes/patient.js')).default;
+const { resetGuessLimits } = await import('../src/routes/patient.js');
+
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json());
+app.use('/api', staffRoutes);
+app.use('/api/patient', patientRoutes);
+app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, code: err.code, issues: err.issues }));
+const server = app.listen(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() => server.close());
+
+function device(ip) {
+  let cookies = {};
+  return async (path, body, method = body ? 'POST' : 'GET') => {
+    const cookie = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
+    const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', cookie, 'X-Forwarded-For': ip }, body: body ? JSON.stringify(body) : undefined });
+    for (const c of r.headers.getSetCookie?.() || []) { const [kv] = c.split(';'); const i = kv.indexOf('='); cookies[kv.slice(0, i)] = kv.slice(i + 1); }
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+}
+const ok = (r, msg) => { assert.ok(r.status < 300, `${msg}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+
+wipe(); resetGuessLimits();
+run('DELETE FROM otp_challenges');
+run("INSERT INTO clinic (id, name, default_lang, languages, setup_done, real_data) VALUES (1, 'Test Circle Clinic', 'te-IN', '[\"te-IN\",\"hi-IN\",\"kn-IN\",\"en-IN\"]', 1, 0)");
+run("INSERT INTO doctors (id, name, speciality, slot_minutes, active, color) VALUES (1, 'Dr. Test Rao', 'General Physician', 15, 1, '#2563eb'), (2, 'Dr. Test Khan', 'Paediatrics', 15, 1, '#0d9488')");
+for (const d of [1, 2]) for (let wd = 1; wd <= 6; wd++) run("INSERT INTO sessions (doctor_id, weekday, start, end) VALUES (?, ?, '09:00', '13:00'), (?, ?, '17:00', '20:00')", d, wd, d, wd);
+run("INSERT INTO staff (id, name, role, doctor_id, pin_hash, must_change_pin) VALUES (1, 'Dr. Test Rao', 'owner', 1, ?, 0), (2, 'Dr. Test Khan', 'doctor', 2, ?, 0), (4, 'Test Desk', 'desk', NULL, ?, 0)",
+  hashPin('5813'), hashPin('5824'), hashPin('5846'));
+
+const phone = device('10.1.0.1');
+const desk = device('10.1.0.2');
+const doctor = device('10.1.0.3');
+const PHONE = '9876543210';
+const ctx = {};
+
+test('1. clinic QR opens the app; a regenerated key retires the old one', () => {
+  assert.equal(todayISO(), MON);
+  const key = clinicQrKey();
+  assert.ok(clinicQrValid(key));
+  assert.ok(!clinicQrValid('not-the-key'));
+  regenerateClinicQr({ id: 1, name: 'Dr. Test Rao', role: 'owner' });
+  assert.ok(!clinicQrValid(key), 'old poster retired');
+  assert.ok(clinicQrValid(clinicQrKey()));
+});
+
+test('2. new patient signs up with the demo code (last 4 digits); PIN starts as the last 4', async () => {
+  const s = ok(await phone('/api/patient/otp/start', { phone: PHONE, purpose: 'signin' }), 'otp start');
+  assert.equal(s.mode, 'demo');
+  const v = ok(await phone('/api/patient/otp/verify', { challengeId: s.challengeId, code: '3210' }), 'otp verify');
+  assert.equal(v.isNew, true);
+  ok(await phone('/api/patient/signup', { proof: v.proof, name: 'Test Meena', age: 41, gender: 'female', lang: 'te-IN' }), 'signup');
+  const me = ok(await phone('/api/patient/me'), 'me');
+  assert.equal(me.current.name, 'Test Meena');
+  assert.equal(me.defaultPinLast4, true);
+  ctx.patientId = me.current.id;
+});
+
+test('3. patient describes the problem (typed; voice needs the speech key) and books today: token + visit QR', async () => {
+  const told = ok(await phone('/api/patient/ask', { text: 'I am not feeling well, fever and cough for 3 days' }), 'ask unwell');
+  assert.equal(told.status, 'recorded');
+  const opts = ok(await phone('/api/patient/book/options?doctor=1'), 'options');
+  const today = opts.days.find((d) => d.date === MON);
+  assert.ok(today.free.length > 0);
+  assert.ok(today.free.every((s) => s.time >= '10:00'), 'past times are not offered');
+  const b = ok(await phone('/api/patient/book', { doctorId: 1, date: MON, time: today.free[0].time, reason: 'Fever and cough for 3 days' }), 'book');
+  assert.ok(b.appointment.token > 0);
+  ctx.visit1 = b.appointment;
+  const qr = ok(await phone(`/api/patient/appointments/${b.appointment.id}/qr`), 'qr');
+  assert.match(qr.payload, /^BDV1\./);
+  assert.match(qr.svg, /<svg/);
+  ctx.qr = qr.payload;
+});
+
+test('4. desk checks the patient in by scanning the visit QR (a replay is refused)', async () => {
+  ok(await desk('/api/staff/login', { staffId: 4, pin: '5846' }), 'desk login');
+  const r = ok(await desk('/api/checkin/find', { query: ctx.qr }), 'checkin by QR');
+  assert.equal(r.checkedIn.id, ctx.visit1.id);
+  assert.ok(one('SELECT checked_in_at FROM appointments WHERE id = ?', ctx.visit1.id).checked_in_at);
+  assert.equal((await desk('/api/checkin/find', { query: ctx.qr })).status, 409);
+  // The desk cannot open clinical details.
+  assert.equal((await desk(`/api/consult/${ctx.visit1.id}`)).status, 403);
+});
+
+test('5. doctor sees the summary, records with consent (typed transcript), approves the Rx', async () => {
+  ok(await doctor('/api/staff/login', { staffId: 1, pin: '5813' }), 'doctor login');
+  const c = ok(await doctor(`/api/consult/${ctx.visit1.id}/call`, {}), 'call in');
+  assert.equal(c.intake.complaint, 'Fever and cough for 3 days');
+  assert.ok(c.updates.some((u) => u.kind === 'unwell' && /fever/i.test(u.text)), 'patient-reported update visible');
+  assert.equal((await doctor(`/api/consult/${ctx.visit1.id}/recording`, { patientConsent: false })).status >= 400, true, 'no recording without consent');
+  const rec = ok(await doctor(`/api/consult/${ctx.visit1.id}/recording`, { patientConsent: true }), 'start recording');
+  const sid = rec.id;
+  ok(await doctor(`/api/consult/${ctx.visit1.id}/recording/${sid}/segment?seq=0`, { text: 'Patient says fever and cough for three days. Take paracetamol 500 mg 1-0-1 after food for 5 days. Come back tomorrow.' }), 'segment');
+  ok(await doctor(`/api/consult/${ctx.visit1.id}/recording/${sid}/stop`, {}), 'stop');
+  const g = ok(await doctor(`/api/consult/${ctx.visit1.id}/recording/${sid}/generate`, {}), 'generate');
+  assert.equal(g.draft?.via, 'rules', 'no AI key: rules draft');
+  const draft = ok(await doctor(`/api/consult/${ctx.visit1.id}/rx/draft`, {}), 'rx draft').rx;
+  ok(await doctor(`/api/rx/${draft.id}`, { items: [{ drug: 'Paracetamol', strength: '500 mg', form: 'tab', dose_pattern: '1-0-1', food: 'after', days: 5 }], advice: 'Drink plenty of fluids.', follow_up_date: TUE }, 'PUT'), 'save draft');
+  const ap = ok(await doctor(`/api/rx/${draft.id}/approve`, {}), 'approve').rx;
+  assert.equal(ap.status, 'approved');
+  ctx.rxId = ap.id;
+  assert.equal(one('SELECT status FROM appointments WHERE id = ?', ctx.visit1.id).status, 'done');
+});
+
+test('6. patient gets the talking prescription (text now; audio needs the speech key)', async () => {
+  const v = ok(await phone('/api/patient/visits'), 'visits');
+  const visit = v.visits.find((x) => x.id === ctx.visit1.id);
+  assert.equal(visit.rx.id, ctx.rxId);
+  assert.equal(visit.rx.items[0].drug, 'Paracetamol');
+  const voice = ok(await phone(`/api/patient/rx/${ctx.rxId}/voice`), 'voice');
+  assert.equal(voice.status, 'unavailable');
+  assert.ok(voice.text && voice.text.length > 20, 'spoken text is ready for browser speech');
+  ok(await phone(`/api/patient/rx/${ctx.rxId}/played`, {}), 'played');
+  const meds = ok(await phone('/api/patient/meds'), 'meds');
+  assert.ok(JSON.stringify(meds).includes('Paracetamol'));
+});
+
+test('7. patient books the next visit by Sahayak: proposal → tap → confirm', async () => {
+  const before = one('SELECT COUNT(*) AS n FROM appointments').n;
+  const a = ok(await phone('/api/patient/ask', { text: 'Book me with Dr. Rao tomorrow morning' }), 'ask book');
+  assert.equal(a.intent, 'book');
+  assert.ok(a.proposals.length >= 1);
+  assert.ok(a.proposals.every((p) => p.date === TUE && p.time < '12:00' && p.doctorId === 1));
+  assert.equal(one('SELECT COUNT(*) AS n FROM appointments').n, before, 'no booking until confirmed');
+  const p = a.proposals[0];
+  const b = ok(await phone('/api/patient/book', { doctorId: p.doctorId, date: p.date, time: p.time, via: 'voice' }), 'confirm voice booking');
+  ctx.visit2 = b.appointment;
+  assert.ok(one("SELECT 1 FROM audit WHERE action = 'appointment.book' AND actor LIKE '%Sahayak voice%' AND entity_id = ?", b.appointment.id));
+});
+
+test('8. desk and doctor calendars show the new booking', async () => {
+  const dc = ok(await desk(`/api/calendar?date=${TUE}`), 'desk calendar');
+  assert.ok(JSON.stringify(dc).includes('Test Meena'), 'desk sees it');
+  const doc = ok(await doctor(`/api/calendar?date=${TUE}`), 'doctor calendar');
+  assert.ok(JSON.stringify(doc).includes('Test Meena'), 'doctor sees it');
+  const other = device('10.1.0.4');
+  ok(await other('/api/staff/login', { staffId: 2, pin: '5824' }), 'other doctor login');
+  const oc = ok(await other(`/api/calendar?date=${TUE}`), 'other doctor calendar');
+  assert.ok(!JSON.stringify(oc).includes('Test Meena'), 'another doctor does not see it');
+});
+
+test('9. next day: patient returns, desk checks in by token, doctor sees the history', async () => {
+  setClock(`${TUE}T04:00:00Z`); // 09:30 IST
+  assert.equal(todayISO(), TUE);
+  const t = ok(await phone('/api/patient/today'), 'today');
+  assert.equal(t.appointments[0].id, ctx.visit2.id);
+  const f = ok(await desk('/api/checkin/find', { query: String(ctx.visit2.token) }), 'find by token');
+  const match = f.matches.find((m) => m.id === ctx.visit2.id);
+  assert.ok(match, `token finds today's visit: ${JSON.stringify(f)}`);
+  ok(await desk(`/api/appointments/${ctx.visit2.id}/checkin`, {}), 'check in');
+  const c = ok(await doctor(`/api/consult/${ctx.visit2.id}/call`, {}), 'doctor opens visit 2');
+  const h = c.history.find((x) => x.id === ctx.visit1.id);
+  assert.ok(h, 'previous visit in history');
+  assert.equal(h.complaint, 'Fever and cough for 3 days');
+  assert.equal(h.rx_items[0].drug, 'Paracetamol');
+  assert.equal(c.lastRx.id, ctx.rxId);
+  assert.ok(c.followUps.some((x) => x.due === TUE && x.state === 'on_time'));
+});

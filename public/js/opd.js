@@ -1,6 +1,6 @@
 // OPD Command Center: the receptionist's single workspace for the day.
 // Expected → Needs vitals → Ready for doctor → With doctor → Done, with the next action on every card.
-import { api, html, mount, ic, $, delegate, toast, toastError, busy, statusBadge, docStatusLabel, DOC_STATUS, LANG_LABEL, ago, time12, dateLabel, speakBrowser } from './core.js';
+import { api, html, raw, mount, ic, $, delegate, toast, toastError, busy, overlay, statusBadge, docStatusLabel, DOC_STATUS, LANG_LABEL, ago, time12, dateLabel, speakBrowser } from './core.js';
 import { app, openRegister, openAppointment, loadDoctors } from './staff.js';
 import { openCommand } from './command.js';
 
@@ -68,6 +68,15 @@ async function draw(quiet) {
         ${laneCol('With doctor', 'stethoscope', lane.room, () => html`<span class="badge teal">In room</span>`, '')}
       </div>
       <aside class="opd-side">
+        <section class="card"><div class="card-h">${ic('qr')}<h3 class="grow">Check in</h3><button class="btn ghost sm" data-act="clinicQr">Clinic QR</button></div>
+          <form class="card-b stack" id="ci-form" style="gap:8px">
+            <label class="small muted" for="ci-q">Type the token number the patient says, or scan the QR on their phone.</label>
+            <div class="row" style="gap:8px"><input id="ci-q" class="input grow" inputmode="numeric" autocomplete="off" placeholder="Token, e.g. 4" value="${ci.q}">
+              <button class="btn primary" type="submit">Find</button><button class="btn" type="button" data-act="scan" aria-label="Scan the patient's QR">${ic('qr', 's')} Scan</button></div>
+            ${ci.msg ? html`<div class="banner ${ci.ok ? 'success' : 'caution'}" role="status">${ic(ci.ok ? 'checkCircle' : 'alert')}<div>${ci.msg}</div></div>` : ''}
+            ${ci.matches.map((m) => html`<div class="opd-task"><span class="tok">${m.token_no}</span><span class="grow"><b>${m.patient}</b><span>${m.doctor} · ${m.label}${m.checkedIn ? ' · already checked in' : ''}</span></span>
+              ${m.checkedIn ? html`<span class="badge green">Here</span>` : html`<button class="btn sm primary" type="button" data-act="ciDo" data-id="${m.id}">${ic('check', 's')} Check in</button>`}</div>`)}
+          </form></section>
         ${urgent.length ? html`<section class="card" style="border-color:var(--critical-line)"><div class="card-h" style="color:var(--critical)">${ic('alert')}<h3>Urgent now</h3></div>
           ${urgent.map((r) => html`<button class="opd-task" data-act="open" data-id="${r.id}"><span class="tok urgent">${r.token_no}</span><span class="grow"><b>${r.patient}</b><span>${r.red_flag} · ${r.doctor.name}</span></span></button>`)}</section>` : ''}
         <section class="card"><div class="card-h">${ic('bell')}<h3 class="grow">Needs a person</h3></div>
@@ -111,7 +120,80 @@ async function onStatus(e) {
   } catch (err) { toastError(err); draw(true); }
 }
 
+// Desk check-in state (kept across live redraws).
+const ci = { q: '', msg: '', ok: false, matches: [] };
+async function findCheckin(query) {
+  ci.q = query; ci.msg = ''; ci.matches = [];
+  try {
+    const out = await api('/api/checkin/find', { method: 'POST', body: { query } });
+    if (out.checkedIn) {
+      const a = out.checkedIn;
+      ci.q = ''; ci.ok = true;
+      ci.msg = a.already ? `Token ${a.token_no}, ${a.patient}: was already checked in.` : `Token ${a.token_no}, ${a.patient} (${a.doctor}): checked in.`;
+    } else if (!out.matches.length) { ci.ok = false; ci.msg = `No open visit today with token ${query}.`; }
+    else ci.matches = out.matches;
+  } catch (err) { ci.ok = false; ci.msg = err.message; }
+  draw(true);
+}
+// Keep what the desk is typing if a live update redraws the screen.
+document.addEventListener('input', (e) => { if (e.target.id === 'ci-q') ci.q = e.target.value; });
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'ci-form') return;
+  e.preventDefault();
+  const q = $('#ci-q').value.trim();
+  if (q) findCheckin(q);
+});
+
+// Camera scan of the patient's visit QR (browsers with BarcodeDetector: Chrome/Edge/Android). Others: type the token.
+async function scanQr() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    toast('This browser can’t scan QR codes. Type the token number instead (or use Chrome).', 'error');
+    return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch { toast('Camera not available or permission denied. Type the token number instead.', 'error'); return; }
+  let stopped = false;
+  const stop = () => { stopped = true; stream.getTracks().forEach((t) => t.stop()); };
+  const { el: d, close } = overlay('modal', html`<div class="modal-b"><h2>Scan the patient’s QR</h2><p class="muted small">Hold the phone’s “Show my QR” code in front of the camera.</p>
+    <video id="scan-v" playsinline muted style="width:100%;border-radius:12px;background:#000;margin-top:10px"></video></div>
+    <div class="modal-f"><button class="btn" data-close>Cancel</button></div>`, { label: 'Scan QR', onClose: stop });
+  const v = $('#scan-v', d);
+  v.srcObject = stream;
+  await v.play().catch(() => {});
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const codes = await det.detect(v);
+      const hit = codes.find((c) => c.rawValue);
+      if (hit) { stop(); close(); return findCheckin(hit.rawValue); }
+    } catch { /* frame not ready */ }
+    setTimeout(tick, 250);
+  };
+  tick();
+}
+
+async function showClinicQr() {
+  try {
+    const q = await api('/api/clinic-qr');
+    overlay('modal', html`<div class="modal-b" style="text-align:center"><h2>Patients: scan to check in or book</h2>
+      <div style="width:min(340px,80vw);margin:16px auto;background:#fff;padding:10px;border-radius:12px">${raw(q.svg)}</div>
+      <p class="small muted">Opens the patient app for this clinic. Turn this screen towards the patient.</p></div>
+      <div class="modal-f"><a class="btn" href="/print/clinic-qr" target="_blank" rel="noopener">${ic('printer', 's')} Print A4 poster</a><button class="btn primary" data-close>Done</button></div>`, { label: 'Clinic QR' });
+  } catch (err) { toastError(err); }
+}
+
 const actions = {
+  scan: () => scanQr(),
+  clinicQr: () => showClinicQr(),
+  ciDo: (b) => busy(b, async () => {
+    try {
+      const a = await api(`/api/appointments/${b.dataset.id}/checkin`, { method: 'POST' });
+      Object.assign(ci, { q: '', matches: [], ok: true, msg: a.already ? `Token ${a.token_no}, ${a.patient}: was already checked in.` : `Token ${a.token_no}, ${a.patient}: checked in.` });
+      draw(true);
+    } catch (err) { toastError(err); }
+  }),
   register: () => openRegister(),
   speak: () => openCommand(true),
   open: (b) => openAppointment(Number(b.dataset.id)),

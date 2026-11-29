@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { run, one, all, wipe } from '../src/db.js';
-import { hashPin } from '../src/auth.js';
+import { hashPin, checkPin } from '../src/auth.js';
 import * as S from '../src/schedule.js';
 import { todayISO, addDaysISO, weekdayOf } from '../src/time.js';
 import { detectRedFlag } from '../src/safety.js';
@@ -227,7 +227,14 @@ test('spoken phone numbers, vitals and language detection', () => {
 test('registration links returning patients by phone and creates a PIN for new phones', () => {
   fresh();
   const out = registerVisit({ phone: '9876543210', name: 'New Person', complaint: 'Cough', doctorId: 1, date: D1, time: '10:30' }, actor);
-  assert.match(out.printablePin, /^\d{4}$/);
+  // Demo clinic: the starting app PIN is the last 4 digits of the mobile, so nothing secret is printed.
+  assert.equal(out.printablePin, null);
+  assert.ok(checkPin('3210', one('SELECT pin_hash FROM phones WHERE phone = ?', '9876543210').pin_hash));
+  // A clinic marked real_data gets a random PIN, printed once on the slip.
+  run('UPDATE clinic SET real_data = 1 WHERE id = 1');
+  const realOut = registerVisit({ phone: '9876500077', name: 'Real Person', complaint: 'Cough', doctorId: 1, date: D1, time: '10:15' }, actor);
+  assert.match(realOut.printablePin, /^\d{4}$/);
+  run('UPDATE clinic SET real_data = 0 WHERE id = 1');
   assert.equal(out.appointment.token_no, 1);
   const again = registerVisit({ patientId: out.patientId, phone: '9876543210', name: 'New Person', complaint: 'Cough again', doctorId: 1, date: addDaysISO(D1, 1), time: '10:45' }, actor);
   assert.throws(() => registerVisit({ phone: '9876543210', name: 'new person', complaint: 'again', doctorId: 1, date: D1, time: '10:45' }, actor), /already has token/, 'same person, same day → duplicate refused');
