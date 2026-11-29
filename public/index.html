@@ -47,12 +47,7 @@
     .steps li { list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; font-size: 14px; color: var(--ink-2); }
     .steps li::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700; margin-bottom: 10px; }
     .steps b { display: block; color: var(--ink); margin-bottom: 4px; }
-    .film { margin-top: 24px; position: relative; aspect-ratio: 16 / 9; max-width: 860px; border-radius: 18px; overflow: hidden; background: linear-gradient(135deg, #0F2A5C, #1763DC); border: 0; width: 100%; cursor: pointer; color: #fff; display: grid; place-items: center; }
-    .film .play { display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; }
-    .film .play span.c { width: 76px; height: 76px; border-radius: 50%; background: rgba(255,255,255,0.18); display: grid; place-items: center; }
-    .film .play .i { width: 34px; height: 34px; }
-    .film small { font-weight: 500; opacity: 0.85; font-size: 13px; }
-    .film iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .film { display:block;margin-top:24px;max-width:860px;width:100%;aspect-ratio:16/9;border-radius:18px;background:#142c50; }
     .demo-banner { display: flex; gap: 10px; align-items: center; background: var(--caution-soft); border: 1px solid var(--caution-line); color: var(--caution); padding: 12px 14px; border-radius: 12px; font-weight: 600; margin-top: 18px; }
     .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin-top: 18px; }
     .role { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
@@ -131,7 +126,7 @@
         <div class="actions">
           <a class="btn primary lg" href="#register">Register your clinic</a>
           <a class="btn lg" href="#demo-section" id="hero-demo">Try the demo</a>
-          <a class="btn ghost lg" href="#film" id="hero-film"><span data-i="play"></span>Watch the 90-second film</a>
+          <a class="btn ghost lg" href="#film" id="hero-film"><span data-i="play"></span>Watch the demo</a>
         </div>
       </section>
 
@@ -164,12 +159,13 @@
       </section>
 
       <section id="film" aria-labelledby="film-h">
-        <span class="kicker">The film</span>
-        <h2 class="h" id="film-h">See a real OPD visit in 90 seconds</h2>
-        <p class="lead">Every product screen in the film is the real app with fictional demo data.</p>
-        <button class="film" id="film-btn" type="button" aria-label="Play the 90-second Bharat Doctor film (loads YouTube)">
-          <span class="play"><span class="c" data-i="play"></span>Play the 90-second film<small>Loads the video from YouTube when you press play</small></span>
-        </button>
+        <h2 class="h" id="film-h">See a clinic visit from booking to follow-up</h2>
+        <p class="lead">A walkthrough of the Bharat Doctor 5.0 hackathon candidate, recorded with fictional patients.</p>
+        <video class="film" controls playsinline preload="none" poster="/demo/poster.webp" aria-label="Bharat Doctor 5.0 demo">
+          <source src="/demo/bharat-doctor-5.mp4" type="video/mp4">
+          <track kind="captions" src="/demo/captions.vtt" srclang="en" label="English">
+          <a href="/demo/bharat-doctor-5.mp4">Download the demo video</a>
+        </video>
       </section>
 
       <section id="demo-section" aria-labelledby="demo-h" hidden>

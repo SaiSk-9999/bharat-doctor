@@ -1,317 +1,91 @@
 <!doctype html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
-<title>Bharat Doctor: Pitch Deck (Wispr Flow × Scaler, India Runs on Voice, Healthcare access)</title>
+<title>Bharat Doctor 5.0 Hackathon Candidate</title>
 <style>
-  @page { size: 1280px 720px; margin: 0; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body { font-family: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Kannada', -apple-system, 'Segoe UI', Roboto, sans-serif; color: #172B2A; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .s { width: 1280px; height: 720px; padding: 56px 72px 48px; position: relative; overflow: hidden; page-break-after: always; break-after: page; background: #fff; display: flex; flex-direction: column; }
-  .s:last-child { page-break-after: auto; break-after: auto; }
-  .s::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: #076B66; }
-  .kicker { font-size: 15px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #076B66; margin: 0 0 10px; }
-  h1 { font-size: 46px; line-height: 1.12; margin: 0 0 18px; letter-spacing: -.015em; }
-  h2 { font-size: 36px; line-height: 1.15; margin: 0 0 22px; letter-spacing: -.01em; }
-  h3 { font-size: 21px; margin: 0 0 6px; }
-  p, li, td, th { font-size: 19px; line-height: 1.45; }
-  p { margin: 0 0 12px; }
-  ul { margin: 0; padding-left: 22px; }
-  li { margin: 0 0 8px; }
-  .lead { font-size: 23px; line-height: 1.45; color: #2C4442; max-width: 1060px; }
-  .muted { color: #53646A; }
-  .small, .small li, .small td, .small th, .small p { font-size: 16px; }
-  .xs, .xs li, .xs p { font-size: 13.5px; line-height: 1.4; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
-  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
-  .card { border: 1.5px solid #D9E3E1; border-radius: 14px; padding: 18px 20px; background: #FAFBFB; }
-  .card.hl { border-color: #076B66; background: #F1F8F6; }
-  .big { font-size: 44px; font-weight: 800; color: #076B66; line-height: 1.05; margin-bottom: 6px; letter-spacing: -.02em; }
-  table { border-collapse: collapse; width: 100%; }
-  th { text-align: left; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #53646A; border-bottom: 2px solid #172B2A; padding: 8px 10px; }
-  td { border-bottom: 1px solid #E3EAE9; padding: 9px 10px; vertical-align: top; }
-  .foot { position: absolute; left: 72px; right: 72px; bottom: 22px; display: flex; justify-content: space-between; font-size: 13px; color: #6A7A7E; }
-  .src { margin-top: auto; padding-top: 10px; font-size: 13px; color: #53646A; }
-  .tag { display: inline-block; font-size: 14px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #E5F4F1; color: #04443F; margin: 0 6px 6px 0; }
-  .flow { display: flex; align-items: stretch; gap: 10px; }
-  .flow .card { flex: 1; }
-  .arrow { align-self: center; font-size: 26px; color: #076B66; font-weight: 800; }
-  .title { justify-content: center; }
-  .title h1 { font-size: 64px; }
-  .quote { font-size: 26px; line-height: 1.4; font-weight: 600; color: #04443F; border-left: 5px solid #076B66; padding-left: 20px; margin: 10px 0 18px; }
-  .ok { color: #147447; font-weight: 700; }
-  .todo { color: #8A5700; font-weight: 700; }
+@page { size: 13.333in 7.5in; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #17253c; font-family: Arial, sans-serif; }
+section { width: 13.333in; height: 7.5in; padding: .62in .72in; break-after: page; background: #f5f8fc; position: relative; overflow: hidden; }
+section:last-child { break-after: auto; }
+.cover { background: #11294d; color: #fff; }
+.label { color: #1557ae; font-size: 16px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.cover .label { color: #a5d0ff; }
+h1 { font-size: 83px; letter-spacing: -5px; line-height: 1; margin: .78in 0 .3in; }
+h2 { font-size: 52px; line-height: 1.08; letter-spacing: -1.5px; margin: .19in 0 .3in; max-width: 10.7in; }
+h3 { font-size: 23px; margin: 0 0 13px; }
+p, li { font-size: 21px; line-height: 1.38; margin: 0 0 13px; }
+.cover p { font-size: 28px; max-width: 9in; color: #deebfd; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .20in; }
+.two { grid-template-columns: repeat(2, 1fr); }
+.card { padding: .22in; border-radius: 14px; border: 1px solid #d5e1ee; background: white; }
+.card p { font-size: 19px; }
+.band { margin-top: .25in; padding: .16in .22in; background: #deebfc; border-radius: 10px; }
+.band p { margin: 0; font-size: 19px; }
+footer { position: absolute; left: .72in; right: .72in; bottom: .34in; color: #455a76; font-size: 15px; display: flex; justify-content: space-between; border-top: 1px solid #cfdded; padding-top: 12px; }
+.cover footer { color: #b8cce5; border-color: #416085; }
+code { font-family: monospace; font-size: 26px; }
+ul { padding-left: 24px; margin: 0; }
+a { color: #1557ae; }
 </style>
-</head>
-<body>
-
-<!-- 1 -->
-<section class="s title">
-  <p class="kicker">Wispr Flow × Scaler · India Runs on Voice · Theme: Healthcare access</p>
-  <h1>Bharat Doctor</h1>
-  <p class="lead"><b>A voice-first OPD (outpatient) system for India's small clinics.</b> Patients check in by talking to <b>Sahayak</b>, our waiting-room voice check-in, in Telugu, Hindi, Kannada or English. The front desk runs the day by voice, the doctor dictates the prescription, and elders hear it read back at home in their own language.</p>
-  <p class="quote">"Tell your story once."</p>
-  <p class="small"><b>Live prototype:</b> https://bharat-doctor.onrender.com &nbsp;·&nbsp; <b>Code:</b> https://github.com/SaiSk-9999/bharat-doctor &nbsp;·&nbsp; Runs with <code>docker compose up</code>, no keys needed.</p>
-  <p class="small muted">Built by Sai Shaik (solo). All demo data is fictional.</p>
+<section class="cover">
+  <div class="label">Scaler · India Runs on Voice · Healthcare access</div>
+  <h1>Bharat Doctor 5.0</h1>
+  <p>A clinic workspace that carries the patient’s story from booking to a doctor-approved prescription and the next visit.</p>
+  <footer><span>Hackathon release candidate 1</span><span>Fictional demo clinic</span></footer>
 </section>
-
-<!-- 2 -->
-<section class="s">
-  <p class="kicker">The problem</p>
-  <h2>In a small Indian clinic, the patient's story is typed, written and repeated, in a language that isn't theirs</h2>
-  <div class="grid2">
-    <div>
-      <h3>What happens today</h3>
-      <ul>
-        <li>The patient tells their complaint to the receptionist, again to the nurse, and again to the doctor.</li>
-        <li>Registration means a paper register or a form-heavy app; staff type names, phone numbers and complaints all day.</li>
-        <li>Many patients, especially elders, cannot read or type in English, and many cannot read their prescription at home.</li>
-        <li>Queues are opaque: patients don't know their wait, and doctor delays are shouted across the waiting room.</li>
-      </ul>
-    </div>
-    <div>
-      <h3>Why it matters</h3>
-      <ul>
-        <li><b>Private doctors and clinics are the single largest source of care:</b> they treated 43% of ailments in India (NSS 75th round, 2017–18), more than private hospitals (23%).</li>
-        <li><b>Digital tools have not reached them:</b> of 3.63 lakh facilities on India's Health Facility Registry, only 1.59 lakh used ABDM-enabled software (Feb 2025).</li>
-        <li>Existing clinic software assumes typing and English. The people who most need the clinic are the least able to use it.</li>
-      </ul>
-    </div>
+<section>
+  <div class="label">Problem</div>
+  <h2>Small clinics lose time at each handoff</h2>
+  <div class="grid">
+    <div class="card"><h3>Front desk</h3><p>Repeat registration, track arrivals and keep patients informed as the clinic gets busy.</p></div>
+    <div class="card"><h3>Doctor</h3><p>Recover previous history, review the patient’s account and approve the new prescription.</p></div>
+    <div class="card"><h3>Patient</h3><p>Find the token, understand approved instructions and arrange a follow-up.</p></div>
   </div>
-  <p class="src">Sources: MoSPI/NSO, "Household Social Consumption in India: Health", NSS 75th round (PIB release 1593246); MoHFW, ABDM implementation update, Rajya Sabha reply, 11 Feb 2025 (PIB release 2101737).</p>
+  <div class="band"><p>One visit links queue position, measured vitals, clinician review, the approved prescription and billing.</p></div>
+  <footer><span>Bharat Doctor 5.0</span><span>2 / 6</span></footer>
 </section>
-
-<!-- 3 -->
-<section class="s">
-  <p class="kicker">Who it is for</p>
-  <h2>Four users, one clinic, and voice is the main input for all of them</h2>
-  <div class="grid4">
-    <div class="card hl"><h3>Patient (and family)</h3><p class="small">Elders, people with low literacy, first-time smartphone users. They speak Telugu, Hindi, Kannada or English. They want a token, their wait time, and to understand their medicines.</p></div>
-    <div class="card"><h3>Front desk</h3><p class="small">One or two staff running registration, the queue, doctor delays and calls. They want to stop typing and stop repeating announcements.</p></div>
-    <div class="card"><h3>Doctor</h3><p class="small">5–10 minutes per patient. They want what changed since the last visit at a glance, and a prescription they can dictate, not type, with full control over what is sent.</p></div>
-    <div class="card"><h3>Clinic owner</h3><p class="small">Often also a doctor. They want to see where the queue is stuck and whether the tools are actually saving time.</p></div>
+<section>
+  <div class="label">Demonstrated workflow</div>
+  <h2>From the clinic QR to the next visit</h2>
+  <div class="grid">
+    <div class="card"><h3>Booking and arrival</h3><p>Fictional signup, booked slot, visit token and single-use QR. Front desk logs vitals.</p></div>
+    <div class="card"><h3>Consult and approve</h3><p>Review the visit and consent to draft preparation. The assigned clinician approves before the patient can see the prescription.</p></div>
+    <div class="card"><h3>Checkout and return</h3><p>Issue a bill, record UPI, verify independently, open the receipt, and book the next visit.</p></div>
   </div>
-  <p style="margin-top:24px"><b>Beachhead:</b> private clinics with 1–6 doctors in Telangana, Andhra Pradesh and Karnataka (Telugu and Kannada speaking), then Hindi-speaking states. The prototype is set in a fictional Hyderabad clinic.</p>
+  <div class="band"><p>Staff can also register patients without a mobile number and print a token slip.</p></div>
+  <footer><span>Bharat Doctor 5.0</span><span>3 / 6</span></footer>
 </section>
-
-<!-- 4 -->
-<section class="s">
-  <p class="kicker">The solution</p>
-  <h2>One voice flow from the waiting room to the patient's home</h2>
-  <div class="flow">
-    <div class="card hl"><h3>1 · Sahayak (voice check-in)</h3><p class="small">The patient taps once and talks in their language. It asks for consent, phone, name, complaint, medicines and doctor, reads key facts back, then gives a <b>token number and QR code</b>. Danger signs (e.g. chest pain) trigger an <b>urgent alert</b> to staff.</p></div>
-    <div class="arrow">→</div>
-    <div class="card"><h3>2 · Front desk</h3><p class="small">"Dr. Rao is 30 minutes late." "Token 9 has arrived." Bharat Doctor <b>previews every change</b>, then acts after a spoken or tapped "yes". Waiting patients are notified automatically.</p></div>
-    <div class="arrow">→</div>
-    <div class="card"><h3>3 · Doctor</h3><p class="small">A one-glance summary with the source of every fact. The doctor <b>dictates</b> the prescription or <b>records the consultation with consent</b>; AI drafts, flags anything unclear, and <b>only the doctor's tap</b> approves it.</p></div>
-    <div class="arrow">→</div>
-    <div class="card"><h3>4 · Patient at home</h3><p class="small">A phone web app (no install needed): token and live queue, medicine reminders, and a <b>talking prescription</b> read aloud in their language. They can ask questions by voice.</p></div>
+<section>
+  <div class="label">Voice and safe defaults</div>
+  <h2>One assistant entry point per role</h2>
+  <div class="grid two">
+    <div class="card"><h3>Runs without provider keys</h3><p>Type intake answers or staff commands. Rules interpret supported requests. The patient sees approved instructions and can use device read-aloud when available.</p></div>
+    <div class="card"><h3>Optional provider speech</h3><p>A configured speech provider enables microphone input and generated replies. The release walkthrough uses the typed path on the same app.</p></div>
+    <div class="card"><h3>Explicit control</h3><p>Check-in and other staff changes use validated actions. Prescription approval stays with the assigned clinician.</p></div>
+    <div class="card"><h3>Separated accounts</h3><p>Clinic-scoped records, expiring sessions, protected reports and role checks are enforced by the server.</p></div>
   </div>
-  <p style="margin-top:22px">Plus an <b>owner dashboard</b> (live bottleneck, measured time saved) and printable A4 prescriptions and token slips.</p>
+  <footer><span>Bharat Doctor 5.0</span><span>4 / 6</span></footer>
 </section>
-
-<!-- 5 -->
-<section class="s">
-  <p class="kicker">What works today (Round 2 prototype)</p>
-  <h2>A working end-to-end product, not a mock-up</h2>
-  <div class="grid2">
-    <ul>
-      <li><span class="ok">Working</span> Voice check-in with Sahayak in <b>4 languages</b>, hands-free: spoken yes/no, corrections ("No, the last four are 4321"), and the patient's words shown on screen as "What I heard".</li>
-      <li><span class="ok">Working</span> Staff voice commands with preview and confirmation, and role-based limits.</li>
-      <li><span class="ok">Working</span> Prescription dictation with "unclear" and "missing" flags; consented consultation recording that produces a source-tagged draft note.</li>
-      <li><span class="ok">Working</span> Talking prescription in Telugu, Hindi, Kannada and English, with versioning when the doctor edits it.</li>
-    </ul>
-    <ul>
-      <li><span class="ok">Working</span> Patient app: phone + PIN, family members, medicine reminders, voice "Ask".</li>
-      <li><span class="ok">Working</span> Urgent danger-sign escalation from Sahayak and the patient app.</li>
-      <li><span class="ok">Working</span> <b>Runs without any keys</b>: typed intake, rules-based understanding, the phone's own voice. Same app, gracefully reduced.</li>
-      <li><span class="ok">Working</span> Public demo link over https, with daily caps that protect the paid voice quota.</li>
-    </ul>
+<section>
+  <div class="label">Technology and operating model</div>
+  <h2>Designed for a one-doctor clinic</h2>
+  <div class="grid two">
+    <div class="card"><h3>Clinic screens</h3><p>Today, Patients, Billing and More for desk and owner. Consult and Calendar for the doctor. Home, Appointments, Care and Records for the patient.</p></div>
+    <div class="card"><h3>Technical foundation</h3><p>Node, Express and SQLite in one persistent Compose container. PostgreSQL import and protected report storage have isolated tests.</p></div>
+    <div class="card"><h3>Interest and onboarding</h3><p>The landing page captures clinic interest. Pilot access requires manual review and provisioning.</p></div>
+    <div class="card"><h3>Release boundary</h3><p>Fictional data only. Clinical PostgreSQL runtime, caregiver delegation, physical-device installation and clinical validation remain pilot gates.</p></div>
   </div>
-  <p class="small muted" style="margin-top:14px">Stack: Node.js 24, Express, built-in SQLite, vanilla JavaScript (no build step), Docker Compose. Voice: Sarvam AI (Saarika speech-to-text, Bulbul text-to-speech). Understanding: Gemini via an OpenAI-compatible API, with a rules fallback.</p>
+  <footer><span>Bharat Doctor 5.0</span><span>5 / 6</span></footer>
 </section>
-
-<!-- 6 -->
-<section class="s">
-  <p class="kicker">Why voice, why now</p>
-  <h2>Indian-language speech AI is finally good and cheap enough for a ₹-sensitive clinic</h2>
-  <div class="grid3">
-    <div class="card"><h3>Patients already talk</h3><p class="small">A clinic visit is a conversation. Typing is the unnatural step. In our beachhead alone, Telugu has about 8.1 crore speakers and Kannada about 4.4 crore; Hindi has about 52.8 crore (Census 2011).</p></div>
-    <div class="card"><h3>The models exist</h3><p class="small">Sarvam's Indian-language models handle speech in Telugu, Hindi and Kannada, including code-mixed speech, for ₹0.49 per minute of audio. In our live test they returned transcripts in about 0.2–0.4 s per turn.</p></div>
-    <div class="card"><h3>The rails exist</h3><p class="small">ABDM has created 73.98 crore ABHA health IDs and registered 3.63 lakh facilities (Feb 2025). Clinics are being asked to go digital, and voice lowers the cost of doing so.</p></div>
+<section>
+  <div class="label">Judge’s quick start</div>
+  <h2>Fresh clone. One command.</h2>
+  <div class="card"><p><code>docker compose up</code></p><p>Open <strong>http://localhost:3000</strong>. No API keys or <code style="font-size:20px">.env</code> required.</p></div>
+  <div class="grid two" style="margin-top:.21in">
+    <div class="card"><h3>Try the fictional clinic</h3><p>Front desk PIN 4444. Dr. Rao PIN 1111. Patient 9848012345 / 2345.</p></div>
+    <div class="card"><h3>Release materials</h3><p><a href="https://github.com/SaiSk-9999/bharat-doctor/tree/v5.0-hackathon-rc1">Repository, video and test evidence</a> for the same candidate.</p></div>
   </div>
-  <p style="margin-top:24px"><b>Our bet:</b> the clinic of the future in Bharat is not a screen full of forms. It is a conversation that the software quietly turns into a record, safely, in the patient's language.</p>
-  <p class="src">Sources: Census of India 2011, language data (Statement 1); Sarvam AI pricing docs (docs.sarvam.ai, accessed 28 Nov 2026); PIB release 2101737 (ABDM, 11 Feb 2025). The latency figure is from our own test on the live prototype on 28 Nov 2026.</p>
+  <footer><span>Hackathon release candidate 1</span><span>6 / 6</span></footer>
 </section>
-
-<!-- 7 -->
-<section class="s">
-  <p class="kicker">Safety and trust by design</p>
-  <h2>In healthcare, voice must never act alone</h2>
-  <div class="grid2">
-    <ul>
-      <li><b>The AI only drafts.</b> Prescriptions reach the patient only after the doctor taps "Approve &amp; share". Saying "approve it" is refused and logged.</li>
-      <li><b>Preview before change.</b> Every voice command that changes data shows exactly what will happen and waits for a "yes". Retrying after a dropped connection never runs it twice.</li>
-      <li><b>Unclear means flagged.</b> Medicine names heard unclearly are highlighted; a missing dose or duration blocks approval until it is filled in.</li>
-      <li><b>Every fact shows its source:</b> patient-said, desk-entered, doctor-said, or AI.</li>
-    </ul>
-    <ul>
-      <li><b>Consent first.</b> Sahayak asks before recording, and consultation recording needs the patient's explicit agreement. Audio is not stored.</li>
-      <li><b>Identity checks.</b> The phone number is read back; returning patients confirm "Is this you?"; the patient app uses phone + PIN and a one-time QR code.</li>
-      <li><b>Danger signs escalate at once</b> (chest pain, breathlessness, stroke signs and more): a full-screen alert with the 108 ambulance number, and staff are alerted.</li>
-      <li><b>Audit log</b> of every action, by person and role.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- 8 -->
-<section class="s">
-  <p class="kicker">Evidence so far (honest numbers)</p>
-  <h2>Tested like a product: what passed, and what is still open</h2>
-  <div class="grid4" style="margin-bottom:20px">
-    <div class="card hl"><div class="big">146 / 169</div><p class="small">user-acceptance cases passed cleanly (86.4%). The rest are listed openly: 3 with friction, 9 blocked, 10 not run, 1 not applicable.</p></div>
-    <div class="card"><div class="big">57 / 57</div><p class="small">automated tests pass with all AI keys removed, which proves the no-AI path works.</p></div>
-    <div class="card"><div class="big">19 / 19</div><p class="small">live checks against the real Sarvam and Gemini APIs, on fictional data.</p></div>
-    <div class="card"><div class="big">4 / 4</div><p class="small">languages passed a voice round-trip on the public link (Telugu, Hindi, Kannada, English).</p></div>
-  </div>
-  <p><b>Still open (we say so):</b> native-speaker accuracy recordings in each language, testing on real Android and iPhone devices, user studies with patients and doctors, native review of the Kannada copy, and a decision on the caregiver access model. These are the first tasks of our pilot plan.</p>
-  <p class="src">Source: project UAT report <code>uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md</code> and test suite, in the public repository.</p>
-</section>
-
-<!-- 9 -->
-<section class="s">
-  <p class="kicker">Addressable market</p>
-  <h2>Lakhs of doctors, most of India's outpatient care, almost no voice tools</h2>
-  <div class="grid3" style="margin-bottom:18px">
-    <div class="card hl"><div class="big">13.9 lakh</div><p class="small">registered allopathic doctors in India (NMC data, 13,88,185), plus 7.5 lakh registered AYUSH practitioners.</p></div>
-    <div class="card"><div class="big">43%</div><p class="small">of ailments were treated by private doctors and clinics, the largest single provider type (NSS 75th round).</p></div>
-    <div class="card"><div class="big">2.04 lakh</div><p class="small">facilities on the national registry did not yet use ABDM-enabled software (3.63 lakh registered minus 1.59 lakh using it, Feb 2025).</p></div>
-  </div>
-  <table class="small">
-    <tr><th>Layer</th><th>How we size it</th><th>What we will measure in pilots</th></tr>
-    <tr><td><b>TAM</b></td><td>Every private outpatient practice in India: the doctors above, practising in clinics of 1–6 doctors.</td><td>The share of practices that are clinic-based versus hospital-based.</td></tr>
-    <tr><td><b>SAM</b></td><td>Small private clinics in Telugu-, Kannada- and Hindi-speaking states, where our 4 languages cover most patients.</td><td>Clinic counts per city from registry data, and daily patient volume.</td></tr>
-    <tr><td><b>SOM (first 18 months)</b></td><td>Clinics in Hyderabad and Bengaluru reached through direct sales and doctor networks (see go-to-market).</td><td>Pilot conversion and retention.</td></tr>
-  </table>
-  <p class="src">Sources: PIB, "Measures taken to Increase Availability of Doctors" (NMC data: 13,88,185 allopathic, 7,51,768 AYUSH); NSS 75th round (PIB 1593246); ABDM update (PIB 2101737). We have deliberately not put an unverified rupee figure on the TAM; pilots will give us real per-clinic revenue.</p>
-</section>
-
-<!-- 10 -->
-<section class="s">
-  <p class="kicker">Third-party dependencies, costs and risks</p>
-  <h2>What we depend on, and what happens if it fails</h2>
-  <table class="small">
-    <tr><th style="width:17%">Dependency</th><th style="width:24%">Used for</th><th style="width:20%">Cost (as listed, 28 Nov 2026)</th><th style="width:18%">Availability risk</th><th>Our mitigation</th></tr>
-    <tr><td><b>Sarvam AI</b><br>Saarika STT, Bulbul TTS</td><td>Hearing patients and staff in 4 languages; speaking replies and talking prescriptions</td><td>STT ₹0.49 per minute (billed per second); TTS ₹3.00 per 1,000 characters; ₹100 free credit</td><td>Single vendor; rate limit of 60 requests/min on pay-as-you-go</td><td>Falls back to typing and the phone's own voice; daily caps; the adapter is swappable for another Indic speech provider</td></tr>
-    <tr><td><b>Google Gemini</b><br>3.5 Flash-Lite (OpenAI-compatible API)</td><td>Understanding answers, drafting prescriptions and consultation notes</td><td>$0.30 per 1M input tokens, $2.50 per 1M output tokens; free tier available</td><td>The free tier rate-limits (we saw HTTP 429s); data-handling terms on free tiers</td><td>Rules-based fallback for every step; any OpenAI-compatible model can be used (base URL is configurable); paid tier and no real data on free tiers for pilots</td></tr>
-    <tr><td><b>Hosting</b><br>Render (demo), any Docker host</td><td>The public prototype link</td><td>Free plan for the demo</td><td>The free plan sleeps when idle and has no persistent disk</td><td>Docker Compose runs anywhere; pilots run on an Indian-region paid host with backups</td></tr>
-    <tr><td><b>Browser microphone</b></td><td>Capturing speech</td><td>Free</td><td>Needs https and permission; varies by device</td><td>Typed and keypad paths on every step; tested on desktop Chrome, phones still to test</td></tr>
-  </table>
-  <p class="src">Sources: docs.sarvam.ai/api/getting-started/pricing; ai.google.dev/gemini-api/docs/pricing (both accessed 28 Nov 2026).</p>
-</section>
-
-<!-- 11 -->
-<section class="s">
-  <p class="kicker">Unit economics (our estimate)</p>
-  <h2>Voice costs about ₹5 per patient visit today, with a clear path below ₹2</h2>
-  <div class="grid2">
-    <div>
-      <table class="small">
-        <tr><th>Per patient visit (assumptions)</th><th>Est. cost</th></tr>
-        <tr><td>Sahayak speech-to-text: about 8 answers × 4 s ≈ 32 s of audio at ₹0.49/min</td><td>≈ ₹0.26</td></tr>
-        <tr><td>Sahayak spoken replies: about 8 × 120 characters ≈ 1,000 characters at ₹3.00 per 1,000</td><td>≈ ₹3.00</td></tr>
-        <tr><td>Talking prescription: about 350 characters</td><td>≈ ₹1.05</td></tr>
-        <tr><td>Understanding and drafting: about 10 calls, ≈ 15k input and 2k output tokens</td><td>≈ $0.01</td></tr>
-        <tr><td><b>Total</b></td><td><b>≈ ₹5 per visit</b></td></tr>
-      </table>
-    </div>
-    <div>
-      <h3>How it falls below ₹2</h3>
-      <ul class="small">
-        <li><b>Cache the fixed prompts.</b> Most Sahayak lines (greeting, consent, "tell me your phone number") are the same for every patient and can be generated once per language. Spoken replies are more than half of the cost.</li>
-        <li><b>Returning patients skip questions</b>: name, age and doctor are already known.</li>
-        <li><b>Volume tiers</b>: Sarvam lists lower rates on its Pro and Growth plans (STT ₹0.45 and ₹0.41 per minute).</li>
-        <li><b>Typing stays free</b>: the desk and doctor only use voice when it saves time.</li>
-      </ul>
-      <p class="xs muted">These are our calculations from list prices, not measured billing. Pilots will replace them with real per-visit costs.</p>
-    </div>
-  </div>
-</section>
-
-<!-- 12 -->
-<section class="s">
-  <p class="kicker">Business model</p>
-  <h2>A monthly subscription per clinic, priced against the cost of a receptionist's time</h2>
-  <div class="grid3">
-    <div class="card hl"><h3>Clinic plan (hypothesis)</h3><p class="small">A monthly fee per doctor that includes a fair-use voice allowance; voice above the allowance billed at cost plus a margin. Sahayak runs on any tablet the clinic already has.</p></div>
-    <div class="card"><h3>Why clinics pay</h3><p class="small">Less typing at the desk, fewer repeated questions, a calmer waiting room, and patients who follow their prescriptions. The owner dashboard measures the time saved from real events, so the value is visible, not claimed.</p></div>
-    <div class="card"><h3>What we will validate</h3><p class="small">Willingness to pay per doctor, voice usage per visit, and retention after 60 days. We will run the first pilots free in exchange for data and testimonials.</p></div>
-  </div>
-  <p style="margin-top:22px"><b>Later revenue lines (not built yet):</b> ABDM-linked records and claims support, multi-branch clinic chains, and a white-label Sahayak for diagnostic centres. All of them need the same voice core.</p>
-</section>
-
-<!-- 13 -->
-<section class="s">
-  <p class="kicker">Go-to-market plan</p>
-  <h2>Win one city's clinics by voice, then expand language by language</h2>
-  <table class="small">
-    <tr><th style="width:18%">Phase</th><th style="width:42%">What we do</th><th>Success measure</th></tr>
-    <tr><td><b>0–1 month</b><br>Pilot-ready</td><td>Run the native-speaker accuracy tests in each language; test on real Android phones and iPhones; native review of Kannada and Telugu text; clinical review of the danger-sign list; a paid AI tier for pilot data.</td><td>≥ 80% of fields correct per language; zero wrong-patient or wrong-action errors.</td></tr>
-    <tr><td><b>1–3 months</b><br>3–5 pilot clinics, Hyderabad</td><td>Direct, founder-led onboarding of 1–6-doctor clinics, introduced through doctors we know and local doctor associations. Set up Sahayak on an existing tablet in under an hour.</td><td>Sahayak check-in in under 2 minutes; doctors open the glance before 7 of 10 consultations; voice notes played voluntarily.</td></tr>
-    <tr><td><b>3–9 months</b><br>Paid clinics, Hyderabad + Bengaluru</td><td>Convert pilots to paid; referral incentives from doctor to doctor; partnerships with medical-equipment and pharma field teams who already visit clinics daily.</td><td>Paid clinics retained after 60 days; cost of voice per visit under ₹2.</td></tr>
-    <tr><td><b>9–18 months</b><br>Hindi belt + ABDM</td><td>Hindi-first launch in a second region; ABDM integration (ABHA-linked records); channel partners who resell clinic software.</td><td>Growth in clinics and languages without growing support costs.</td></tr>
-  </table>
-</section>
-
-<!-- 14 -->
-<section class="s">
-  <p class="kicker">Next 90 days (Round 3 and beyond)</p>
-  <h2>From prototype to a clinic we can hand it to</h2>
-  <div class="grid2">
-    <ul>
-      <li><b>Prove accuracy with real voices:</b> 10 consented, scripted recordings per language, with ground truth and a published score.</li>
-      <li><b>Real devices:</b> QR scan, install, offline mode and audible playback on Android Chrome and iPhone Safari.</li>
-      <li><b>Caregiver access:</b> a separate sign-in for each family member, with permission per patient that can be revoked.</li>
-      <li><b>Cheaper voice:</b> cache fixed prompts; measure real cost per visit.</li>
-    </ul>
-    <ul>
-      <li><b>Design uplift:</b> a full design audit is done; next is a tighter design system and a stronger brand. Readability and the Sahayak colours are already improved.</li>
-      <li><b>Pilot operations:</b> an Indian-region host, backups, a privacy review against the DPDP Act, and a clinical safety sign-off.</li>
-      <li><b>One pilot clinic live</b> with weekly measured outcomes.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- 15 -->
-<section class="s title">
-  <p class="kicker">Summary</p>
-  <h1 style="font-size:52px">Bharat Doctor turns a clinic visit into a conversation, in the patient's own language</h1>
-  <ul class="lead">
-    <li>Voice does the main job end to end: check-in, queue, prescription, and understanding it at home.</li>
-    <li>Safe by design: the AI drafts, people confirm, and the doctor approves.</li>
-    <li>Never stuck: if the AI or the network fails, it falls back to typing and the phone's own voice, and the clinic keeps running.</li>
-    <li>Built for Bharat: Telugu, Hindi, Kannada and English from day one.</li>
-  </ul>
-  <p class="small" style="margin-top:18px"><b>Try it:</b> https://bharat-doctor.onrender.com (Sahayak PIN 4444; doctor PIN 1111; patient 9848012345 / 2345) &nbsp;·&nbsp; <b>Code:</b> https://github.com/SaiSk-9999/bharat-doctor</p>
-</section>
-
-<!-- 16 -->
-<section class="s">
-  <p class="kicker">Sources</p>
-  <h2>Every number in this deck</h2>
-  <ul class="small">
-    <li>Private doctors/clinics treated 43% of ailments; private hospitals 23%: Ministry of Statistics, NSS 75th round (July 2017 – June 2018), "Household Social Consumption in India: Health", PIB release ID 1593246.</li>
-    <li>3.63 lakh facilities on the Health Facility Registry; 1.59 lakh using ABDM-enabled software; 73.98 crore ABHA IDs (as of 6 Feb 2025): MoHFW written reply in the Rajya Sabha, 11 Feb 2025, PIB release ID 2101737.</li>
-    <li>13,88,185 registered allopathic doctors and 7,51,768 registered AYUSH practitioners (NMC data): PIB, "Measures taken to Increase Availability of Doctors", release ID 2245966.</li>
-    <li>Speakers by language (Hindi ≈ 52.8 crore, Telugu ≈ 8.1 crore, Kannada ≈ 4.4 crore): Census of India 2011, language data, Statement 1.</li>
-    <li>Sarvam AI prices and rate limits: docs.sarvam.ai/api/getting-started/pricing, accessed 28 Nov 2026.</li>
-    <li>Gemini 3.5 Flash-Lite prices: ai.google.dev/gemini-api/docs/pricing, accessed 28 Nov 2026.</li>
-    <li>Prototype test results: <code>uat/BHARAT_DOCTOR_POST_UAT_GAP_REPORT.md</code>, the test suite, and our live-link voice test on 28 Nov 2026, all in the public repository.</li>
-    <li>Unit-economics figures are our own estimates from the list prices above, clearly labelled as such.</li>
-  </ul>
-</section>
-
-</body>
 </html>

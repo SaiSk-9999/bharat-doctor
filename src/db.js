@@ -315,16 +315,15 @@ export function track(kind, { role = null, intent = null, outcome = null, ms = n
 }
 
 export function wipe() {
-  // OTP challenges now reference clinic, so clear them before deleting clinic rows.
-  if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'otp_challenges'")) run('DELETE FROM otp_challenges');
+  // Optional modules may own rows referencing visits or clinics. Delete children first.
+  // Leads are independent of demo encounters and survive a reset.
+  for (const table of ['payments', 'bill_items', 'bills', 'visit_codes', 'otp_challenges']) {
+    if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table)) run(`DELETE FROM ${table}`);
+  }
   for (const t of ['consult_sessions', 'events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',
     'prescriptions', 'vitals', 'intakes', 'appointments', 'handoffs', 'patient_sessions', 'patients', 'phones',
     'kiosk_devices', 'staff_sessions', 'staff', 'doctor_status', 'blocks', 'sessions', 'doctors', 'clinic', 'audit']) {
     run(`DELETE FROM ${t}`);
-  }
-  // Tables owned by other modules (exist only once those modules are loaded). Leads are never wiped.
-  for (const t of ['visit_codes', 'otp_challenges']) {
-    if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t)) run(`DELETE FROM ${t}`);
   }
   for (const dir of ['uploads', 'audio']) {
     for (const f of fs.readdirSync(path.join(DATA_DIR, dir))) fs.rmSync(path.join(DATA_DIR, dir, f), { force: true });

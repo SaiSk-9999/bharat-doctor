@@ -14,9 +14,6 @@ const DESK = { id: 4, name: 'Desk', role: 'desk' };
 const OWNER = { id: 1, name: 'Owner', role: 'owner' };
 let apptId;
 function fresh() {
-  // Billing tables aren't part of db.js's own wipe() list (owned by billing.js); clear them first
-  // so wipe() can delete appointments without a dangling foreign key from a previous test's bill.
-  run("DELETE FROM payments"); run("DELETE FROM bill_items"); run("DELETE FROM bills");
   wipe();
   run("INSERT INTO clinic (id, name, default_lang, setup_done) VALUES (1, 'Test Clinic', 'te-IN', 1)");
   run("INSERT INTO doctors (id, name, slot_minutes, active, clinic_id) VALUES (1, 'Dr. A', 15, 1, 1)");
@@ -218,4 +215,16 @@ test('Clinic B cannot see, bill, pay, verify, void or receipt Clinic A’s bill 
   const totalsB = B.dailyTotals(todayISO(), CLINIC_B);
   assert.equal(totalsA.collectedPaise, 10000, "Clinic A's total is exactly its own money");
   assert.equal(totalsB.collectedPaise, 30000, "Clinic B's total is exactly its own money, never A's");
+});
+
+test('demo reset clears billed visits and their dependent rows', () => {
+  fresh();
+  const draft = B.ensureDraft(apptId, CLINIC, DESK);
+  B.setItems(draft.id, CLINIC, [{ name: 'Consultation', unitPricePaise: 10000 }], DESK);
+  const bill = B.issueBill(draft.id, CLINIC, DESK);
+  B.recordPayment(bill.id, CLINIC, { amountPaise: 10000, method: 'cash' }, DESK);
+  wipe();
+  for (const table of ['payments', 'bill_items', 'bills', 'appointments']) {
+    assert.equal(one(`SELECT count(*) AS n FROM ${table}`).n, 0);
+  }
 });

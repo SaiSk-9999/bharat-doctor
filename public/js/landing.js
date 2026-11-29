@@ -1,4 +1,4 @@
-// Landing page: icons, live status, demo panel (demo servers only), film facade, clinic registration.
+// Landing page: icons, live status, demo panel (demo servers only), clinic registration.
 import { icon } from '/js/icons.js';
 
 for (const el of document.querySelectorAll('[data-i]')) el.insertAdjacentHTML('afterbegin', icon(el.dataset.i));
@@ -16,18 +16,6 @@ fetch('/api/status').then((r) => r.json()).then((s) => {
     $('demo-section').hidden = false;
   }
 }).catch(() => { $('live-t').textContent = 'Offline'; $('live').classList.add('off'); });
-
-// Film: load YouTube only when the visitor presses play (privacy-enhanced domain).
-const playFilm = () => {
-  const b = $('film-btn');
-  if (b.querySelector('iframe')) return;
-  // referrerpolicy: the page sends "same-origin" everywhere else (no referrer leaves the site), but
-  // YouTube's embedded player needs to see where it was loaded from or it refuses to play (Error 153).
-  // This exposes only our origin to this one iframe, nothing else about the visit.
-  b.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/ptpuvGFVUK0?autoplay=1&rel=0" title="Bharat Doctor: 90-second film" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="origin"></iframe>';
-};
-$('film-btn').addEventListener('click', playFilm);
-$('hero-film').addEventListener('click', () => setTimeout(playFilm, 400));
 
 // Registration.
 const form = $('reg-form');

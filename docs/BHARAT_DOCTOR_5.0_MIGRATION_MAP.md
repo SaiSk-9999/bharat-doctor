@@ -221,3 +221,11 @@ offline backup can package referenced report bytes with the clinical snapshot.
 Restoring a bundle rewrites those references to protected files in the new data directory.
 Use `BHARAT_MIGRATION_DATABASE_URL` with `npm test` to run the PostgreSQL integration tests
 against an isolated database. They create and remove their own disposable schemas.
+
+## 14. Scaler hackathon candidate 1
+
+The [release evidence and rollback](HACKATHON_RELEASE.md) records the frozen no-key
+candidate, clean application startup, complete fictional OPD acceptance and 148
+passing regressions. The same tag contains the video and pitch PDF. The demo reset
+now removes dependent billing records before clearing appointments. External
+microphone and generated speech verification and the hosted release remain open.
