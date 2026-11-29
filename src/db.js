@@ -15,7 +15,7 @@ db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeou
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS clinic (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
+  id INTEGER PRIMARY KEY,
   name TEXT NOT NULL, address TEXT, logo TEXT, languages TEXT NOT NULL DEFAULT '["te-IN","hi-IN","kn-IN","en-IN"]',
   default_lang TEXT NOT NULL DEFAULT 'te-IN', setup_done INTEGER NOT NULL DEFAULT 0
 );
@@ -133,6 +133,24 @@ if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEX
 // real_data = 1 marks a clinic holding real patient records: the demo OTP is then refused.
 if (!hasCol('clinic', 'real_data')) db.exec('ALTER TABLE clinic ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0');
 if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 0');
+
+// ---------- Multi-clinic foundation (5.0 priority 1, first slice) ----------
+// `clinic` is now a real tenant registry (its old CHECK(id=1) is gone above - on a FRESH database
+// only; an existing physical .db file keeps the old constraint until it is rebuilt, since SQLite
+// can't drop a CHECK via ALTER TABLE. Flagging that honestly rather than pretending otherwise).
+// clinic_id scopes the clinic's own operational data: which doctors/staff it has, which
+// appointments and bills belong to it. Existing rows default to clinic 1, so nothing already
+// seeded moves or breaks.
+// Known, explicitly NOT covered by this slice: `phones`/`patients` are still a single global
+// registry keyed by phone number only, not per clinic - two clinics cannot yet each have their
+// own patient under the same phone number, and patient login does not disambiguate by clinic.
+// Fixing that needs its own pass through auth.js/otp.js/the patient routes; tracked, not silently
+// assumed safe. Likewise: consult/rx/vitals/notes/uploads/notices/meds/visits-QR/kiosk/leads/print/
+// exports/SSE are not yet clinic-scoped either - appointments and bills are the first slice.
+if (!hasCol('doctors', 'clinic_id')) db.exec('ALTER TABLE doctors ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
+if (!hasCol('staff', 'clinic_id')) db.exec('ALTER TABLE staff ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
+if (!hasCol('patients', 'clinic_id')) db.exec('ALTER TABLE patients ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
+if (!hasCol('appointments', 'clinic_id')) db.exec('ALTER TABLE appointments ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);

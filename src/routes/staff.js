@@ -66,13 +66,13 @@ r.post('/staff/logout', (req, res) => {
   clearCookie(res, 'bd_staff');
   res.json({ ok: true });
 });
-r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() }));
+r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, today: todayISO() }));
 r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, { kind: 'staff', staffId: req.staff.id }));
 
 // ---------- doctors, calendar, slots ----------
 r.get('/doctors', staffAny, (req, res) => {
   const today = todayISO();
-  res.json({ doctors: listDoctors().map((d) => ({ ...d, status: S.doctorStatus(d.id, today), workingToday: S.isWorkingDay(d.id, today) })) });
+  res.json({ doctors: listDoctors(req.staff.clinic_id).map((d) => ({ ...d, status: S.doctorStatus(d.id, today), workingToday: S.isWorkingDay(d.id, today) })) });
 });
 
 r.get('/calendar', staffAny, (req, res) => {
@@ -319,16 +319,18 @@ function billForAppt(req) {
   if (!canSeePatient(req.staff, a.patient_id)) throw new S.AppError('forbidden', 'Not your patient.', 403);
   return a;
 }
-r.get('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.billForAppointment(Number(req.params.id)) }); }));
-r.post('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.ensureDraft(Number(req.params.id), req.staff) }); }));
-r.put('/bills/:id/items', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.setItems(Number(req.params.id), req.body.items, req.staff) })));
-r.post('/bills/:id/issue', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.issueBill(Number(req.params.id), req.staff) })));
-r.post('/bills/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidBill(Number(req.params.id), req.body.reason, req.staff) })));
-r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.recordPayment(Number(req.params.id), req.body, req.staff) })));
-r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff) })));
-r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.body.reason, req.staff) })));
-r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id)) })));
-r.get('/billing/today', deskOrOwner, (req, res) => res.json(BILL.dailyTotals(req.query.date && ISO_DATE.test(req.query.date) ? req.query.date : todayISO())));
+// clinicId is always req.staff.clinic_id - the caller's own clinic from their session, never a
+// value taken from the URL or body. That's what makes every billing lookup below tenant-safe.
+r.get('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.billForAppointment(Number(req.params.id), req.staff.clinic_id) }); }));
+r.post('/appointments/:id/bill', deskOrOwner, wrap((req, res) => { billForAppt(req); res.json({ bill: BILL.ensureDraft(Number(req.params.id), req.staff.clinic_id, req.staff) }); }));
+r.put('/bills/:id/items', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.setItems(Number(req.params.id), req.staff.clinic_id, req.body.items, req.staff) })));
+r.post('/bills/:id/issue', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.issueBill(Number(req.params.id), req.staff.clinic_id, req.staff) })));
+r.post('/bills/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidBill(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
+r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.recordPayment(Number(req.params.id), req.staff.clinic_id, req.body, req.staff) })));
+r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff.clinic_id, req.staff) })));
+r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
+r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id), req.staff.clinic_id) })));
+r.get('/billing/today', deskOrOwner, (req, res) => res.json(BILL.dailyTotals(req.query.date && ISO_DATE.test(req.query.date) ? req.query.date : todayISO(), req.staff.clinic_id)));
 
 r.post('/uploads/:id/open', requireStaff('doctor', 'owner'), wrap((req, res) => {
   const u = one('SELECT * FROM uploads WHERE id = ?', Number(req.params.id));
@@ -482,7 +484,7 @@ r.get('/audit', ownerOnly, (req, res) => {
 });
 
 // ---------- setup ----------
-r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(), doctors: listDoctors(), staff: listStaff(), otp: otpStatus(), walkinPct: walkinPct() }));
+r.get('/setup', ownerOnly, (req, res) => res.json({ clinic: clinicPublic(req.staff.clinic_id), doctors: listDoctors(req.staff.clinic_id), staff: listStaff(req.staff.clinic_id), otp: otpStatus(), walkinPct: walkinPct() }));
 // One-way safety switch: once a clinic holds real patient data, the demo OTP and last-4-digit PINs are refused.
 // Turning it back off is not possible from the app.
 r.post('/setup/real-data', ownerOnly, wrap((req, res) => {
@@ -491,9 +493,9 @@ r.post('/setup/real-data', ownerOnly, wrap((req, res) => {
   audit(req.staff, 'clinic.real_data_on', 'clinic', 1, null, { real_data: true });
   res.json({ ok: true, otp: otpStatus() });
 }));
-r.put('/setup/clinic', ownerOnly, wrap((req, res) => res.json({ clinic: saveClinic(req.body, req.staff) })));
-r.post('/setup/doctors', ownerOnly, wrap((req, res) => res.json({ doctor: saveDoctor(req.body, req.staff) })));
-r.post('/setup/staff', ownerOnly, wrap((req, res) => res.json({ id: saveStaff(req.body, req.staff), staff: listStaff() })));
+r.put('/setup/clinic', ownerOnly, wrap((req, res) => res.json({ clinic: saveClinic(req.body, req.staff, req.staff.clinic_id) })));
+r.post('/setup/doctors', ownerOnly, wrap((req, res) => res.json({ doctor: saveDoctor(req.body, req.staff, req.staff.clinic_id) })));
+r.post('/setup/staff', ownerOnly, wrap((req, res) => res.json({ id: saveStaff(req.body, req.staff, req.staff.clinic_id), staff: listStaff(req.staff.clinic_id) })));
 r.post('/demo/reset', ownerOnly, wrap((req, res) => {
   if (req.body.confirm !== 'RESET') throw new S.AppError('confirm', 'Type RESET to confirm.');
   if (process.env.ALLOW_DEMO_RESET === '0') throw new S.AppError('disabled', 'Demo reset is turned off on this server.', 403);

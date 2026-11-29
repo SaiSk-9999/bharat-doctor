@@ -1,6 +1,8 @@
 // Public "Register your clinic" endpoint + the founder's lead list (secret-key protected).
 import express from 'express';
 import { founderKeyOk, LeadError, listLeads, registerLead, STAGES, updateLead } from '../leads.js';
+import { createClinic } from '../clinic.js';
+import { AppError } from '../schedule.js';
 
 const r = express.Router();
 
@@ -48,6 +50,14 @@ r.get('/founder/leads', founderOnly, (req, res) => {
 r.patch('/founder/leads/:id', founderOnly, (req, res, next) => {
   try { res.json({ ok: true, lead: updateLead(Number(req.params.id), req.body || {}) }); }
   catch (e) { if (e instanceof LeadError) return res.status(e.status).json({ error: e.message, code: e.code, fields: e.fields }); next(e); }
+});
+// Clinic provisioning (5.0 priority 1): the founder creates a new, independent, clinic-scoped
+// tenant - this never happens from public sign-up. The new clinic's owner still has to be set up
+// as staff separately (today, by someone with direct database/ops access - no admin UI for that
+// yet; tracked as a remaining gap, not hidden).
+r.post('/founder/clinics', founderOnly, (req, res, next) => {
+  try { res.json({ ok: true, clinic: createClinic(req.body?.name, { name: 'Founder', role: 'founder' }) }); }
+  catch (e) { if (e instanceof AppError) return res.status(e.status).json({ error: e.message, code: e.code }); next(e); }
 });
 
 export default r;

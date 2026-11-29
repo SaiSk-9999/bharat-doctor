@@ -67,7 +67,7 @@ export function staffLogin(staffId, pin) {
 export function staffFromReq(req) {
   const t = readCookie(req, 'bd_staff');
   if (!t) return null;
-  const s = one(`SELECT s.id, s.name, s.role, s.doctor_id, s.must_change_pin FROM staff_sessions ss JOIN staff s ON s.id = ss.staff_id
+  const s = one(`SELECT s.id, s.name, s.role, s.doctor_id, s.must_change_pin, s.clinic_id FROM staff_sessions ss JOIN staff s ON s.id = ss.staff_id
     WHERE ss.token = ? AND s.active = 1`, t);
   if (!s) return null;
   s.must_change_pin = !!s.must_change_pin;
