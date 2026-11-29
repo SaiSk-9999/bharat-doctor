@@ -238,6 +238,15 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.equal((await staffB(`/api/appointments/${idB}/reschedule`, { doctorId: 1, date: TUE, time: '10:15' })).status, 404);
   assert.equal(one('SELECT doctor_id FROM appointments WHERE id = ?', idB).doctor_id, docB.id);
 
+  const voiceB = await (await staffB('/api/voice/command', { text: `Token ${visitB.appointment.token_no}. BP 130 by 80, sugar 120, weight 64` })).json();
+  assert.equal(voiceB.status, 'preview');
+  assert.match(JSON.stringify(voiceB), /Second Clinic Patient/);
+  assert.doesNotMatch(JSON.stringify(voiceB), /Test Meena/);
+  const wrongContext = ok(await desk('/api/voice/command', { text: 'Take vitals', ctx: { appointmentId: idB } }), 'foreign voice context');
+  assert.doesNotMatch(JSON.stringify(wrongContext), /Second Clinic Patient/);
+  const otherConfirmation = ok(await desk(`/api/voice/command/${voiceB.id}/confirm`, {}), 'foreign voice confirmation');
+  assert.equal(otherConfirmation.status, 'expired');
+
   const { staffAlert } = await import('../src/notices.js');
   const alertB = staffAlert('kiosk_help', 'warning', 'Second clinic needs help', {}, null, clinicB.id);
   const alertsA = ok(await desk('/api/alerts'), 'Clinic A alerts');
