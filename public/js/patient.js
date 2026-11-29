@@ -457,7 +457,7 @@ async function askSend(body) {
   try {
     const res = body instanceof Blob ? await api('/api/patient/ask', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api('/api/patient/ask', { method: 'POST', body });
     A.res = res;
-    A.heard = res.heard || body.text || '';
+    A.heard = res.heard || (body instanceof Blob ? '' : body.text || '');
     A.state = 'idle';
     askSheet();
     if (res.audio) await playB64(res.audio);

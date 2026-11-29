@@ -149,7 +149,8 @@ async function send(body) {
   S.state = 'processing';
   S.err = null;
   S.lastVoice = body instanceof Blob;
-  if (body.text) S.text = body.text;
+  // A recorded Blob also has a .text() method: only copy typed text, never the function.
+  if (!(body instanceof Blob) && typeof body.text === 'string') S.text = body.text;
   draw();
   const ctx = { view: app.view, appointmentId: app.ctx?.appointmentId || null, date: app.ctx?.date || null };
   try {

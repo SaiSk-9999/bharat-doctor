@@ -312,7 +312,7 @@ async function send(body) {
     const opts = body instanceof Blob ? { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } } : { method: 'POST', body };
     const out = await api(`/api/intake/${S.session}/turn?seq=${S.seq}`, opts);
     S.out = out;
-    S.heard = out.heard || (body.text ?? '');
+    S.heard = out.heard || (body instanceof Blob ? '' : body.text ?? '');
     if (out.lang && out.lang !== S.lang) S.lang = out.lang;
     if (out.helpRequested || out.helpSuggested) S.help = true;
     if (out.done) return finish(out);

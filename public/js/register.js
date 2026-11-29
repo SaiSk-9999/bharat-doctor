@@ -261,7 +261,7 @@ export function openRegister(prefill = {}) {
       thinkingTone(true);
       try {
         const out = await api(`/api/intake/${v.session}/turn`, body instanceof Blob ? { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } } : { method: 'POST', body });
-        v.heard = out.heard || (body.text ?? '');
+        v.heard = out.heard || (body instanceof Blob ? '' : body.text ?? '');
         apply(out);
         draw();
         await speak(out.reply);
