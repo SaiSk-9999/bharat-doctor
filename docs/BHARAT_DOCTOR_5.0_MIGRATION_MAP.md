@@ -49,7 +49,7 @@ quirk — see risk list below.
 | Phase | Scope | This session |
 |---|---|---|
 | **P0 — release safety & baseline** | This document; reconcile audit; fix date-dependent fixtures; rotate founder key; staff session expiry; Rx object-level check | **In progress** — map done, fixture fix and session/IDOR fixes next |
-| **P1 — sellable solo-clinic core** | Tenant model; durable DB; unified Today/visit workspace; basic billing + cash/UPI verification + receipt; UI consolidation to the 4-nav-item rule | Not started — largest phase, multiple sessions |
+| **P1 — sellable solo-clinic core** | Tenant model; durable DB; unified Today/visit workspace; basic billing + cash/UPI verification + receipt; UI consolidation to the 4-nav-item rule | **Billing: delivered** (src/billing.js, 11 tests, verified end to end in the browser). Tenant model, durable DB, and the broader UI consolidation: not started. |
 | **P2 — unified assistant** | One voice orchestrator + action contract across all 4 roles; spoken booking/registration/billing end to end | Not started |
 | **P3 — pilot gates** | Real-device tests, native language review, security/accessibility regression, pilot evidence | Not started |
 
@@ -64,3 +64,7 @@ quirk — see risk list below.
   module, a full voice-orchestrator rewrite, a 4-role UI redesign). I'm continuing into the P0
   fixes I can finish safely now; P1 is a new, much larger undertaking I'll scope concretely before
   starting rather than guess at silently.
+
+## 6. Update - billing vertical slice delivered
+
+Since this map was first written: the lightweight visit-based billing module (priority 4 of the 5 you asked me to prioritize) is built, tested (11/11), and verified end to end in the browser on a throwaway local instance - draft, issue, verified cash payment, owner's Collections glance. Commit `a5e187c` on `v5-pivot`. Still not started: the tenant/multi-clinic model (priority 1), the UI redesign (priority 2), and the unified voice assistant (priority 3) - each is its own large slice, sequenced next.
