@@ -11,17 +11,28 @@ import { emit } from './events.js';
 export const clinicRow = (clinicId = 1) => one('SELECT * FROM clinic WHERE id = ?', clinicId) || { name: 'Your Clinic', default_lang: 'te-IN', languages: '[]' };
 export const clinicPublic = (clinicId = 1) => {
   const c = clinicRow(clinicId);
-  return { name: c.name, address: c.address, logo: c.logo, languages: json(c.languages, []), defaultLang: c.default_lang, setupDone: !!c.setup_done };
+  return { name: c.name, address: c.address, logo: c.logo, languages: json(c.languages, []), defaultLang: c.default_lang, setupDone: !!c.setup_done, slug: c.slug };
 };
+
+// A unique, URL-safe handle for /clinic/:slug links (e.g. "rao-family") - routing/discovery only,
+// never an authorization decision by itself (see src/routes/public.js).
+function makeSlug(name) {
+  const base = String(name).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'clinic';
+  let slug = base; let n = 1;
+  while (one('SELECT 1 FROM clinic WHERE slug = ?', slug)) slug = `${base}-${++n}`;
+  return slug;
+}
+export const clinicBySlug = (slug) => (slug ? one('SELECT id FROM clinic WHERE slug = ?', String(slug).toLowerCase()) ?? null : null);
 
 // Founder-only: creates a new clinic tenant. Nothing else in this file can call this - saveClinic
 // below only ever updates an existing clinic, it never creates one out of thin air.
 export function createClinic(name, actor) {
   const trimmed = String(name || '').trim();
   if (!trimmed) throw new AppError('name_required', 'Enter the clinic name.');
-  const id = Number(run("INSERT INTO clinic (name, default_lang, setup_done) VALUES (?, 'te-IN', 0)", trimmed).lastInsertRowid);
-  audit(actor, 'clinic.provision', 'clinic', id, null, { name: trimmed });
-  return { id, ...clinicPublic(id) };
+  const slug = makeSlug(trimmed);
+  const id = Number(run("INSERT INTO clinic (name, default_lang, setup_done, slug) VALUES (?, 'te-IN', 0, ?)", trimmed, slug).lastInsertRowid);
+  audit(actor, 'clinic.provision', 'clinic', id, null, { name: trimmed, slug });
+  return { id, slug, ...clinicPublic(id) };
 }
 
 export function saveClinic({ name, address, logo, languages, defaultLang }, actor, clinicId = 1) {

@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { one, all, run, json, audit, nowISO, track } from '../db.js';
 import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
-import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin } from '../auth.js';
+import { requireStaff, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
 import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
@@ -43,8 +43,11 @@ const visibleDoctorIds = (staff, requested) => {
 };
 
 // ---------- public bits for the sign-in screen ----------
+// Which clinic to show on the sign-in screen: from the /clinic/:slug or /c/:key routing cookie
+// (see server.js), default clinic 1 if absent - routing only, never an authorization decision.
 r.get('/public/clinic', (req, res) => {
-  res.json({ clinic: clinicPublic(), staff: staffList(), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, demo: config.demoMode, today: todayISO() });
+  const clinicId = clinicIdFromReq(req);
+  res.json({ clinic: clinicPublic(clinicId), staff: staffList(clinicId), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, demo: config.demoMode, today: todayISO() });
 });
 
 // ---------- auth ----------
@@ -131,8 +134,8 @@ r.get('/patients/lookup', deskOrOwner, (req, res) => {
   const phone = String(req.query.phone || '').replace(/\D/g, '');
   if (!validPhone(phone)) return res.json({ people: [] });
   res.json({
-    people: peopleOnPhone(phone).map((p) => {
-      const c = patientCard(p.id);
+    people: peopleOnPhone(phone, req.staff.clinic_id).map((p) => {
+      const c = patientCard(p.id, req.staff.clinic_id);
       return { id: c.id, name: c.name, age: c.age, gender: c.gender, lang: c.lang, lastVisit: c.lastVisit, visits: c.visits, medicines: c.medicines, allergies: c.allergies, allergies_status: c.allergies_status };
     }),
   });
@@ -557,11 +560,11 @@ r.post('/checkin/find', deskOrOwner, wrap((req, res) => {
 }));
 // Clinic QR for the desk screen and the poster: opens the patient app for this clinic.
 r.get('/clinic-qr', deskOrOwner, wrap(async (req, res) => {
-  const url = `${req.protocol}://${req.get('host')}/c/${V.clinicQrKey()}`;
+  const url = `${req.protocol}://${req.get('host')}/c/${V.clinicQrKey(req.staff.clinic_id)}`;
   res.json({ url, svg: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
 }));
 r.put('/setup/walkin', ownerOnly, wrap((req, res) => res.json({ walkinPct: setWalkinPct(req.body.pct, req.staff) })));
-r.post('/setup/clinic-qr/regenerate', ownerOnly, wrap((req, res) => { V.regenerateClinicQr(req.staff); res.json({ ok: true }); }));
+r.post('/setup/clinic-qr/regenerate', ownerOnly, wrap((req, res) => { V.regenerateClinicQr(req.staff, req.staff.clinic_id); res.json({ ok: true }); }));
 
 // ---------- OPD Command Center: tasks that need a person ----------
 r.get('/opd/tasks', deskOrOwner, (req, res) => {

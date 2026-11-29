@@ -151,6 +151,23 @@ if (!hasCol('doctors', 'clinic_id')) db.exec('ALTER TABLE doctors ADD COLUMN cli
 if (!hasCol('staff', 'clinic_id')) db.exec('ALTER TABLE staff ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 if (!hasCol('patients', 'clinic_id')) db.exec('ALTER TABLE patients ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
 if (!hasCol('appointments', 'clinic_id')) db.exec('ALTER TABLE appointments ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id)');
+// A unique, URL-safe handle for /clinic/:slug links - discovery/routing only (see src/routes/public.js),
+// never used for authorization by itself. SQLite's ALTER TABLE ADD COLUMN can't carry a UNIQUE
+// constraint directly, so the column and its uniqueness are added as two separate statements.
+if (!hasCol('clinic', 'slug')) db.exec('ALTER TABLE clinic ADD COLUMN slug TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS clinic_slug ON clinic(slug)');
+// Backfill: any clinic without a slug yet (created before the column existed, or just seeded -
+// seed() runs after this module loads) gets one derived from its name, so every clinic has a
+// working /clinic/:slug link, not just newly created ones. Called again after seed() in server.js.
+export function ensureClinicSlugs() {
+  for (const c of db.prepare('SELECT id, name FROM clinic WHERE slug IS NULL').all()) {
+    let base = String(c.name).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'clinic';
+    let slug = base; let n = 1;
+    while (db.prepare('SELECT 1 FROM clinic WHERE slug = ? AND id != ?').get(slug, c.id)) slug = `${base}-${++n}`;
+    db.prepare('UPDATE clinic SET slug = ? WHERE id = ?').run(slug, c.id);
+  }
+}
+ensureClinicSlugs();
 
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);

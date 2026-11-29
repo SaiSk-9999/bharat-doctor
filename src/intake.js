@@ -29,11 +29,12 @@ const doctorsToday = () => {
   return (working.length ? working : docs).map((d) => ({ id: d.id, name: d.name, speciality: d.speciality }));
 };
 
-export function startSession(mode, lang) {
-  const clinic = clinicRow();
+export function startSession(mode, lang, clinicId = 1) {
+  const clinic = clinicRow(clinicId);
   const s = {
     id: crypto.randomUUID(),
     mode, // 'kiosk' | 'desk'
+    clinicId, // carried through to the registerVisit() actor at the end of the conversation
     lang: LANGS.includes(lang) ? lang : clinic.default_lang,
     langChosen: LANGS.includes(lang),
     step: 'consent',
@@ -415,7 +416,7 @@ function urgent(s, flag) {
   if (s.mode === 'kiosk') {
     try {
       if (validPhone(f.phone) && (f.name || f.patientId)) {
-        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Sahayak (voice check-in)', role: 'kiosk' }).appointment;
+        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Sahayak (voice check-in)', role: 'kiosk', clinic_id: s.clinicId }).appointment;
       }
     } catch (err) {
       console.warn('[intake] urgent booking failed:', err.message);
@@ -446,7 +447,7 @@ function finalize(s) {
     s.outcome = 'filled';
     return view(s, null, { form: visitInput(s) });
   }
-  const { appointment } = registerVisit(visitInput(s), { name: 'Sahayak (voice check-in)', role: 'kiosk' });
+  const { appointment } = registerVisit(visitInput(s), { name: 'Sahayak (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
   track('intake', { role: 'kiosk', outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
   const handoff = createHandoff(appointment.patient_id, appointment.id);
   s.done = true;

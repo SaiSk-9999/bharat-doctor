@@ -3,7 +3,7 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { keys } from '../config.js';
-import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus } from '../auth.js';
+import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus, clinicIdFromReq } from '../auth.js';
 import { startSession, getSession, endSession, turn, view, submitForm, doctorChoices } from '../intake.js';
 import { speechToText, textToSpeech } from '../sarvam.js';
 import { clinicPublic } from '../clinic.js';
@@ -15,18 +15,21 @@ import { LANGS, LANG_NAMES, PENDING_REVIEW } from '../lang.js';
 const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-// Who owns an intake session: the kiosk device, or a desk/owner staff member.
+// Who owns an intake session: the kiosk device, or a desk/owner staff member. Either way, also
+// resolves which clinic they actually belong to (never the routing cookie) - a kiosk always acts
+// within its unlocking staff member's own clinic, same for signed-in desk/owner staff.
 function owner(req) {
   const k = kioskFromReq(req);
-  if (k) return `kiosk:${k.token}`;
+  if (k) return { label: `kiosk:${k.token}`, clinicId: k.clinic_id };
   const s = staffFromReq(req);
-  if (s && (s.role === 'desk' || s.role === 'owner')) return `staff:${s.id}`;
+  if (s && (s.role === 'desk' || s.role === 'owner')) return { label: `staff:${s.id}`, clinicId: s.clinic_id };
   return null;
 }
 const requireOwner = (req, res, next) => {
   const o = owner(req);
   if (!o) return res.status(401).json({ error: 'Sahayak is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
-  req.owner = o;
+  req.owner = o.label;
+  req.clinicId = o.clinicId;
   next();
 };
 const own = (req) => {
@@ -38,15 +41,18 @@ const own = (req) => {
 // ---------- kiosk device ----------
 r.get('/kiosk/status', (req, res) => {
   res.json({
-    unlocked: !!kioskFromReq(req), clinic: clinicPublic(),
+    unlocked: !!kioskFromReq(req), clinic: clinicPublic(clinicIdFromReq(req)),
     voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm },
     languages: LANGS.map((l) => ({ code: l, name: LANG_NAMES[l], pendingReview: !!PENDING_REVIEW[l] })),
+    // NOTE (5.0 priority 1, remaining gap): doctorChoices()/earliestAny() below are not yet
+    // clinic-scoped - a multi-clinic kiosk would currently offer every clinic's doctors. Tracked,
+    // not hidden; see docs/BHARAT_DOCTOR_5.0_MIGRATION_MAP.md.
     doctors: doctorChoices(),
     bookingAvailable: !!earliestAny(),
   });
 });
 r.post('/kiosk/unlock', wrap((req, res) => {
-  const t = kioskUnlock(String(req.body.pin || ''));
+  const t = kioskUnlock(String(req.body.pin || ''), clinicIdFromReq(req));
   setCookie(res, 'bd_kiosk', t, 365 * 24 * 3600 * 1000);
   res.json({ ok: true });
 }));
@@ -79,7 +85,7 @@ const origin = (req) => `${req.headers['x-forwarded-proto'] || req.protocol}://$
 
 r.post('/intake', requireOwner, wrap(async (req, res) => {
   const mode = req.owner.startsWith('kiosk:') ? 'kiosk' : 'desk';
-  const { session, reply } = startSession(mode, req.body.lang);
+  const { session, reply } = startSession(mode, req.body.lang, req.clinicId);
   session.owner = req.owner;
   if (req.body.phone && mode === 'desk') session.fields.phone = String(req.body.phone).replace(/\D/g, '');
   res.json(await withVoice(view(session, reply), req.body.voice !== false));

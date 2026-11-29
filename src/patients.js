@@ -10,10 +10,13 @@ import { todayISO, label12 } from './time.js';
 export const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || ''));
 
 // Family members on one phone: names only (no clinical details) for public identification.
-export const peopleOnPhone = (phone) => all('SELECT id, name, age FROM patients WHERE phone = ? ORDER BY id', phone);
+// clinicId scopes this to the desk's own clinic - the same phone number used at two different
+// clinics (patients/phones is still a single global registry, a known remaining gap) must not mix
+// one clinic's family list into another's.
+export const peopleOnPhone = (phone, clinicId = 1) => all('SELECT id, name, age FROM patients WHERE phone = ? AND clinic_id = ? ORDER BY id', phone, clinicId);
 
-export function patientCard(id) {
-  const p = one('SELECT * FROM patients WHERE id = ?', id);
+export function patientCard(id, clinicId = 1) {
+  const p = one('SELECT * FROM patients WHERE id = ? AND clinic_id = ?', id, clinicId);
   if (!p) return null;
   const last = one(`SELECT a.date, d.name AS doctor FROM appointments a JOIN doctors d ON d.id = a.doctor_id
     WHERE a.patient_id = ? AND a.status = 'done' ORDER BY a.date DESC, a.time DESC LIMIT 1`, id);
@@ -36,17 +39,24 @@ export function medList(input) {
 
 export function savePatient(f0, actor) {
   let f = f0;
+  // clinicId is always the acting staff/kiosk's own clinic (actor.clinic_id), never a value from
+  // the form itself - see src/intake.js and src/routes/staff.js for how actor carries it.
+  const clinicId = actor?.clinic_id ?? 1;
   if (!validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
   if (!String(f.name || '').trim()) throw new AppError('name_required', 'Enter the patient’s name.');
   ensurePhone(f.phone);
-  // Same phone + same name is the same person: never create a duplicate record.
+  // Same phone + same name, in the SAME clinic, is the same person: never create a duplicate
+  // record. The same phone+name at a different clinic is a distinct record - patients/phones is
+  // still a single global registry (a known remaining gap: see the migration map), but each
+  // clinic's own patient rows are kept separate here.
   if (!f.id) {
-    const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', f.phone, String(f.name));
+    const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', f.phone, String(f.name), clinicId);
     if (same) f = { ...f, id: same.id };
   }
   const meds = f.medicines !== undefined ? JSON.stringify(medList(f.medicines)) : undefined;
   if (f.id) {
-    const before = one('SELECT * FROM patients WHERE id = ?', f.id);
+    // Scoped by clinic_id - updating another clinic's patient by guessing their id reads as "not found".
+    const before = one('SELECT * FROM patients WHERE id = ? AND clinic_id = ?', f.id, clinicId);
     if (!before) throw new AppError('not_found', 'Patient not found.', 404);
     run(`UPDATE patients SET name = ?, age = ?, gender = ?, lang = ?, medicines = COALESCE(?, medicines),
          allergies = COALESCE(?, allergies), allergies_status = COALESCE(?, allergies_status) WHERE id = ?`,
@@ -54,10 +64,10 @@ export function savePatient(f0, actor) {
       f.allergies ?? null, f.allergies_status ?? null, f.id);
     return f.id;
   }
-  const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+  const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at, clinic_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
     f.phone, String(f.name).trim(), f.age ?? null, f.gender || null, f.lang || 'en-IN', meds ?? '[]',
-    f.allergies ?? null, f.allergies_status || 'unknown', nowISO());
+    f.allergies ?? null, f.allergies_status || 'unknown', nowISO(), clinicId);
   const id = Number(r.lastInsertRowid);
   audit(actor, 'patient.create', 'patient', id, null, { name: f.name, source: f.source });
   return id;
@@ -80,11 +90,12 @@ const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null 
 // One path for every registration. Returns the appointment, plus a printable PIN
 // the first time a phone number is registered (for the desk slip).
 export function registerVisit(input, actor) {
+  const clinicId = actor?.clinic_id ?? 1;
   return tx(() => {
     const source = input.source || 'desk';
     // One open visit per person per day: a repeated submit returns the existing token instead.
     if (!input.allowDuplicate && !input.redFlag && validPhone(input.phone)) {
-      const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?))', input.phone, String(input.name || ''))?.id;
+      const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', input.phone, String(input.name || ''), clinicId)?.id;
       // A dated booking checks that day; an undated one ("earliest slot") checks any upcoming open visit
       // with the same doctor, because the earliest slot may fall on a later day.
       const today = todayISO();

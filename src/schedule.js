@@ -128,10 +128,13 @@ export function book({ doctorId, patientId, source, date, time, redFlag = null, 
     const doc = doctorRow(dId);
     if (!doc?.active) throw new AppError('doctor_inactive', 'This doctor is deactivated and cannot take bookings.', 409);
     const token = nextToken(dId, slot.date);
+    // clinic_id always comes from the doctor's own row, never a client-supplied value - this is
+    // the invariant canActForDoctor()'s tenant check in auth.js relies on: a doctor can only ever
+    // have appointments in their own clinic.
     const r = run(
-      `INSERT INTO appointments (doctor_id, patient_id, date, time, token_no, status, source, red_flag, created_at, checked_in_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      dId, patientId, slot.date, slot.time, token, status, source, redFlag, nowISO(), slot.date === today && source !== 'app' ? nowISO() : null,
+      `INSERT INTO appointments (doctor_id, patient_id, date, time, token_no, status, source, red_flag, created_at, checked_in_at, clinic_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      dId, patientId, slot.date, slot.time, token, status, source, redFlag, nowISO(), slot.date === today && source !== 'app' ? nowISO() : null, doc.clinic_id,
     );
     const id = Number(r.lastInsertRowid);
     audit(actor, 'appointment.book', 'appointment', id, null, { doctorId: dId, patientId, ...slot, token, source, redFlag });

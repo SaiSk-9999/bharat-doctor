@@ -16,21 +16,28 @@ const rand = (n) => crypto.randomBytes(n).toString('base64url');
 export const VISIT_PREFIX = 'BDV1.';
 
 // ---------- Clinic QR ----------
-export function clinicQrKey() {
-  const c = one('SELECT qr_key FROM clinic WHERE id = 1');
+// clinicId is always the caller's own clinic (from their staff session) - every function here
+// only ever reads or writes that one clinic's own key.
+export function clinicQrKey(clinicId = 1) {
+  const c = one('SELECT qr_key FROM clinic WHERE id = ?', clinicId);
   if (!c) return null;
   if (c.qr_key) return c.qr_key;
   const key = rand(9);
-  run('UPDATE clinic SET qr_key = ? WHERE id = 1', key);
+  run('UPDATE clinic SET qr_key = ? WHERE id = ?', key, clinicId);
   return key;
 }
-export function regenerateClinicQr(actor) {
+export function regenerateClinicQr(actor, clinicId = 1) {
   const key = rand(9);
-  run('UPDATE clinic SET qr_key = ? WHERE id = 1', key);
-  audit(actor, 'clinic.qr_regenerated', 'clinic', 1);
+  run('UPDATE clinic SET qr_key = ? WHERE id = ?', key, clinicId);
+  audit(actor, 'clinic.qr_regenerated', 'clinic', clinicId);
   return key;
 }
-export const clinicQrValid = (key) => !!key && key === one('SELECT qr_key FROM clinic WHERE id = 1')?.qr_key;
+// A physical QR code carries only the opaque key, not which clinic it belongs to - so resolving
+// it searches across clinics and returns which one matched (or null). This is routing/discovery
+// only, exactly like the new /clinic/:slug links: it decides which clinic's public pages to show,
+// never an authorization decision by itself.
+export const clinicQrValid = (key) => !!key && !!one('SELECT id FROM clinic WHERE qr_key = ?', key);
+export const clinicIdForQrKey = (key) => (key ? one('SELECT id FROM clinic WHERE qr_key = ?', key)?.id ?? null : null);
 
 // ---------- Visit QR ----------
 // Valid until the end of the visit day (IST). Contains only an opaque random code: no name, phone or health data.

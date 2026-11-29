@@ -40,8 +40,14 @@ export function setCookie(res, name, value, maxAgeMs) {
 }
 export const clearCookie = (res, name) => setCookie(res, name, '', 0);
 
+// Which clinic an unauthenticated browser means, from the routing cookie /clinic/:slug and /c/:key
+// set (see server.js). Routing/discovery only - which clinic's names and sign-in list to show -
+// never an authorization decision; every real permission check below uses a signed-in session's
+// own clinic_id instead, never this.
+export const clinicIdFromReq = (req) => Number(readCookie(req, 'bd_clinic')) || 1;
+
 // ---------- staff ----------
-export const staffList = () => all('SELECT id, name, role, doctor_id FROM staff WHERE active = 1 ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'doctor\' THEN 1 ELSE 2 END, id');
+export const staffList = (clinicId = 1) => all('SELECT id, name, role, doctor_id FROM staff WHERE active = 1 AND clinic_id = ? ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'doctor\' THEN 1 ELSE 2 END, id', clinicId);
 
 export function staffLogin(staffId, pin) {
   const s = one('SELECT * FROM staff WHERE id = ? AND active = 1', staffId);
@@ -117,17 +123,22 @@ export function canSeePatient(staff, patientId) {
 }
 
 // ---------- kiosk ----------
-export function kioskUnlock(pin) {
-  const s = all('SELECT * FROM staff WHERE active = 1').find((x) => x.locked_until < Date.now() && checkPin(pin, x.pin_hash));
+// clinicId (from the routing cookie - see clinicIdFromReq) scopes which clinic's staff PINs can
+// unlock this device, so a kiosk only ever matches its own clinic's staff, never another one's.
+export function kioskUnlock(pin, clinicId = 1) {
+  const s = all('SELECT * FROM staff WHERE active = 1 AND clinic_id = ?', clinicId).find((x) => x.locked_until < Date.now() && checkPin(pin, x.pin_hash));
   if (!s) throw new AppError('wrong_pin', 'That PIN didn’t match a staff member.', 401);
   const t = token();
   run('INSERT INTO kiosk_devices (token, created_by, created_at) VALUES (?,?,?)', t, s.id, Date.now());
   audit({ name: s.name, role: s.role }, 'kiosk.unlock', 'kiosk', null);
   return t;
 }
+// Joined to the unlocking staff member's own clinic, so a kiosk device always acts within the
+// clinic of whoever unlocked it - never a client-supplied value, never a guess.
 export const kioskFromReq = (req) => {
   const t = readCookie(req, 'bd_kiosk');
-  return t ? one('SELECT * FROM kiosk_devices WHERE token = ?', t) : null;
+  if (!t) return null;
+  return one('SELECT k.*, s.clinic_id FROM kiosk_devices k JOIN staff s ON s.id = k.created_by WHERE k.token = ?', t);
 };
 export const requireKiosk = (req, res, next) => {
   const k = kioskFromReq(req);
