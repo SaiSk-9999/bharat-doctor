@@ -19,6 +19,7 @@ import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
 import { detectRedFlag } from '../safety.js';
 import { speechToText } from '../sarvam.js';
+import { assistantInput, assistantTurn } from '../assistant.js';
 import { seed } from '../seed.js';
 import { todayISO, addDaysISO, label12, dayLabel } from '../time.js';
 import { LANG_EN, PENDING_REVIEW } from '../lang.js';
@@ -150,6 +151,22 @@ r.get('/patients/lookup', deskOrOwner, (req, res) => {
   });
 });
 
+r.get('/patients/search', deskOrOwner, (req, res) => {
+  const query = String(req.query.q || '').trim().slice(0, 80);
+  if (query.length < 2) return res.json({ people: [] });
+  const digits = query.replace(/\D/g, '');
+  const clinicId = req.staff.clinic_id;
+  const people = all(`SELECT id, name, age, substr(phone, -4) AS phoneLast4 FROM patients
+    WHERE clinic_id = ? AND (${validPhone(digits) ? 'phone = ?' : 'instr(lower(name), lower(?)) > 0'})
+    ORDER BY name, id LIMIT 20`, clinicId, validPhone(digits) ? digits : query);
+  for (const person of people) {
+    person.visits = all(`SELECT a.id, a.date, a.time, a.status, a.token_no, d.name AS doctor
+      FROM appointments a JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id
+      WHERE a.clinic_id = ? AND a.patient_id = ? ORDER BY a.date DESC, a.time DESC LIMIT 5`, clinicId, person.id);
+  }
+  res.json({ people });
+});
+
 // Typed registrations get the same danger-sign rules as voice (US-3.7 AC3).
 r.get('/safety/check', staffAny, (req, res) => res.json({ flag: detectRedFlag(String(req.query.text || '')) }));
 
@@ -210,6 +227,7 @@ const clean = (b) => Object.fromEntries(['bp_sys', 'bp_dia', 'sugar', 'weight'].
 r.post('/appointments/:id/reset-pin', deskOrOwner, wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id), req.staff.clinic_id);
   if (!a) throw new S.AppError('not_found', 'Not found.', 404);
+  if (!a.phone) throw new S.AppError('no_phone', 'This patient has no mobile number on file.', 409);
   res.json({ pin: resetPhonePin(a.phone, req.staff) });
 }));
 
@@ -243,7 +261,7 @@ function consultData(id, staff, markGlance = true) {
   const lastRx = one(`SELECT * FROM prescriptions WHERE patient_id = ? AND status IN ('approved','superseded') AND appointment_id != ? ORDER BY approved_at DESC LIMIT 1`, a.patient_id, id);
   return {
     appointment: { ...a, wait: S.waitFor(id) },
-    patient: { id: p.id, name: p.name, age: p.age, gender: p.gender, lang: p.lang, langName: LANG_EN[p.lang], phoneLast4: p.phone.slice(-4), conditions: p.conditions, allergies: p.allergies, allergies_status: p.allergies_status, medicines: json(p.medicines, []), langPendingReview: !!PENDING_REVIEW[p.lang] },
+    patient: { id: p.id, name: p.name, age: p.age, gender: p.gender, lang: p.lang, langName: LANG_EN[p.lang], phoneLast4: p.phone?.slice(-4), conditions: p.conditions, allergies: p.allergies, allergies_status: p.allergies_status, medicines: json(p.medicines, []), langPendingReview: !!PENDING_REVIEW[p.lang] },
     intake: intake && { ...intake, medicines: json(intake.medicines, []), transcript: json(intake.transcript, []), unsure: json(intake.unsure, []) },
     vitalsToday: today && { ...today, warnings: vitalWarnings(today) },
     trend,
@@ -345,6 +363,10 @@ r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: B
 r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff.clinic_id, req.staff) })));
 r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
 r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id), req.staff.clinic_id) })));
+r.get('/billing/visits', deskOrOwner, (req, res) => {
+  const date = dateParam(req.query.date);
+  res.json({ date, visits: BILL.billingVisits(date, req.staff.clinic_id) });
+});
 r.get('/billing/today', deskOrOwner, (req, res) => res.json(BILL.dailyTotals(req.query.date && ISO_DATE.test(req.query.date) ? req.query.date : todayISO(), req.staff.clinic_id)));
 
 r.post('/uploads/:id/open', requireStaff('doctor', 'owner'), wrap((req, res) => {
@@ -535,27 +557,21 @@ r.post('/demo/reset', ownerOnly, wrap((req, res) => {
 // ---------- Voice-to-Action (Speak to Bharat Doctor) ----------
 r.get('/voice/examples', staffAny, (req, res) => res.json({ examples: VA.examplesFor(req.staff.role, !!req.staff.doctor_id) }));
 r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
-  let text = req.body?.text;
-  let ctx = req.body?.ctx || {};
-  let sttMs = null;
+  const input = await assistantInput(req.body);
+  let context = req.body?.ctx || {};
   if (Buffer.isBuffer(req.body)) {
-    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    try { ctx = JSON.parse(decodeURIComponent(req.headers['x-ctx'] || '%7B%7D')); } catch { ctx = {}; }
-    const t0 = Date.now();
-    try { text = (await speechToText(req.body)).transcript; } catch (err) { return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true }); }
-    sttMs = Date.now() - t0;
-    if (!text) return res.json({ status: 'unclear', message: 'I didn’t catch that. Try again, or type it.' });
+    if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
+    if (!input.text) return res.json({ status: 'unclear', message: 'I didn’t catch that. Try again, or type it.' });
+    try { context = JSON.parse(decodeURIComponent(req.headers['x-ctx'] || '%7B%7D')) || {}; } catch { context = {}; }
   }
-  res.json({ ...(await VA.command(req.staff, text, ctx)), sttMs });
+  const out = await assistantTurn({ kind: 'staff', staff: req.staff, context }, input);
+  res.json({ ...out, sttMs: input.sttMs });
 }));
 r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  let text = req.body?.text;
-  if (Buffer.isBuffer(req.body)) {
-    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    text = (await speechToText(req.body)).transcript; // audio is never stored
-  }
-  res.json(await VA.reply(req.staff, req.params.id, text));
+  const input = await assistantInput(req.body);
+  if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
+  res.json(await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input));
 }));
 r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await VA.confirm(req.staff, req.params.id))));
 r.post('/voice/command/:id/cancel', staffAny, (req, res) => res.json(VA.cancel(req.staff, req.params.id)));

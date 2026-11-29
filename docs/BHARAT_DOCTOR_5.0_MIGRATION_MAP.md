@@ -193,3 +193,31 @@ provisioning, and cross-clinic scheduling denials. All 143 regression tests pass
 
 Milestone 1 remains open for the remaining endpoint audit, PostgreSQL runtime and
 migration, durable media, caregiver permissions, and staging verification.
+
+## 13. PostgreSQL rehearsal, protected reports, staff and patient workflows
+
+| Milestone | Delivered in this increment | Open acceptance work |
+| --- | --- | --- |
+| 1. Production foundations | The PostgreSQL rehearsal imports a read-only SQLite snapshot into a new schema, checks every copied row, preserves IDs and foreign keys, and empties session and temporary credential tables. PostgreSQL restarted successfully with the copied data. An optional private PostgreSQL report store uses clinic and patient ownership on every read. SQLite backup and restore can recover those report bytes into a separate data directory. | Clinical runtime still uses SQLite. Complete the PostgreSQL runtime adapter, database-level tenant integrity, remaining endpoint review, authenticated caregiver delegation, and a staging backup/restore and concurrent-booking rehearsal against the PostgreSQL runtime. |
+| 2. UX consolidation | Staff desktop and mobile navigation use Today, Patients, Billing and More for clinic assistants and owners. Doctors retain Consult and Calendar. Patient search and the Billing worklist open the existing visit drawer. Staff can register a patient without a mobile number and print a token slip without app credentials. Unfinished registration forms stay in page memory. Secondary staff tools remain reachable. Patients have Home, Appointments, Care and Records with Notices in the header. | Consolidate the clinical and operational visit workspaces, simplify staff Today and owner reports, and measure routine workflow click budgets. |
+| 3. Assistant | Waiting-room and patient controls use Bharat Doctor branding. Staff, patient and intake routes share spoken input handling and authenticated role dispatch while preserving existing clinical approval and confirmation rules. Typed entry remains available. Owners and assistants can query verified collections by payment date or outstanding balances across issued bills. | Providers, spoken clarification, shared action contracts, compound workflows and the full voice acceptance matrix remain open. |
+| 4. Clinic and patient journey | The appointment screen exposes upcoming visits, QR controls, rescheduling and new bookings. Android browser-menu and iPhone share-sheet guidance are available, and notices retain their own accessible control. | Verify actual installation and the full workflow on Android Chrome and iPhone Safari. Complete consent and caregiver behavior and test the full return-visit journey. |
+| 5. Quality and release | All 146 regression tests passed, including both PostgreSQL integration tests. Chromium exercised staff navigation at 1440px and 390px, patient search, the billing drawer, mobile patient navigation, assisted registration, and private report upload/read. iPhone and Android guidance was verified via user-agent emulation. The app and all test services were isolated from the existing deployment. | Complete role-by-role accessibility, clinical and native-language review, device tests, provider acceptance and staging performance verification before requesting release approval. |
+
+### PostgreSQL rehearsal and rollback
+
+Make an offline backup with the application stopped and use the bundled `bharat.db` as
+the rehearsal input. Keep the bundle beside the imported schema for the referenced
+local files. Set `BHARAT_MIGRATION_DATABASE_URL` to a dedicated non-production PostgreSQL
+database, then run `node scripts/sqlite-to-postgres.js <snapshot> <new-schema>`.
+The importer uses one database transaction, refuses an existing schema, preserves
+the source file, and copies tables and indexes from the app's SQLite schema. The
+rehearsal schema is disposable and does not change which database the running app uses.
+
+Set `BHARAT_REPORT_DATABASE_URL` only on an isolated instance to store new uploaded
+documents in a dedicated PostgreSQL database. Existing files are still read from local
+protected storage. For backup, provide the same report database connection so the
+offline backup can package referenced report bytes with the clinical snapshot.
+Restoring a bundle rewrites those references to protected files in the new data directory.
+Use `BHARAT_MIGRATION_DATABASE_URL` with `npm test` to run the PostgreSQL integration tests
+against an isolated database. They create and remove their own disposable schemas.

@@ -1,5 +1,9 @@
 // Patient app words in 4 languages. Kannada pending native review.
 export const P = {
+  homeNav: ['హోమ్', 'होम', 'ಮುಖಪುಟ', 'Home'],
+  appointmentsNav: ['అపాయింట్‌మెంట్లు', 'अपॉइंटमेंट', 'ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳು', 'Appointments'],
+  careNav: ['సంరక్షణ', 'देखभाल', 'ಆರೈಕೆ', 'Care'],
+  recordsNav: ['రికార్డులు', 'रिकॉर्ड', 'ದಾಖಲೆಗಳು', 'Records'],
   today: ['ఈ రోజు', 'आज', 'ಇಂದು', 'Today'],
   meds: ['మందులు', 'दवाएँ', 'ಔಷಧಿಗಳು', 'Medicines'],
   visits: ['విజిట్లు', 'विज़िट', 'ಭೇಟಿಗಳು', 'Visits'],
@@ -80,6 +84,7 @@ export const P = {
   forgot: ['PIN మర్చిపోయారా? ముందు డెస్క్‌ని అడగండి.', 'PIN भूल गए? फ्रंट डेस्क से पूछिए।', 'PIN ಮರೆತಿರಾ? ಮುಂಭಾಗದ ಡೆಸ್ಕ್ ಕೇಳಿ.', 'Forgot your PIN? Ask the front desk.'],
   signOut: ['బయటకు', 'लॉग आउट', 'ಲಾಗ್ ಔಟ್', 'Sign out'],
   install: ['ఈ యాప్‌ని హోమ్ స్క్రీన్‌కి జోడించండి', 'इस ऐप को होम स्क्रीन पर जोड़ें', 'ಈ ಆ್ಯಪ್ ಅನ್ನು ಹೋಮ್ ಸ್ಕ್ರೀನ್‌ಗೆ ಸೇರಿಸಿ', 'Add this app to your home screen'],
+  installAndroid: ['బ్రౌజర్ మెనూలో “Install app” లేదా “Add to Home screen” ఎంచుకోండి.', 'ब्राउज़र मेन्यू में “Install app” या “Add to Home screen” चुनें।', 'ಬ್ರೌಸರ್ ಮೆನುವಿನಲ್ಲಿ “Install app” ಅಥವಾ “Add to Home screen” ಆಯ್ಕೆಮಾಡಿ.', 'Open the browser menu and choose “Install app” or “Add to Home screen”.'],
   installIOS: ['Share బటన్ నొక్కి “Add to Home Screen” ఎంచుకోండి.', 'Share बटन दबाकर “Add to Home Screen” चुनें।', 'Share ಬಟನ್ ಒತ್ತಿ “Add to Home Screen” ಆರಿಸಿ.', 'Tap the Share button, then “Add to Home Screen”.'],
   installBtn: ['జోడించండి', 'जोड़ें', 'ಸೇರಿಸಿ', 'Install'],
   dismiss: ['తర్వాత', 'बाद में', 'ನಂತರ', 'Not now'],
@@ -111,8 +116,8 @@ export const P = {
   urgentAppt: ['అత్యవసరం: ముందు డెస్క్ దగ్గరకు వెళ్ళండి', 'ज़रूरी: फ्रंट डेस्क पर जाइए', 'ತುರ್ತು: ಮುಂಭಾಗದ ಡೆಸ್ಕ್‌ಗೆ ಹೋಗಿ', 'Urgent: please go to the front desk'],
   dayToday: ['ఈ రోజు', 'आज', 'ಇಂದು', 'Today'],
   language: ['భాష', 'भाषा', 'ಭಾಷೆ', 'Language'],
-  ask: ['అడగండి', 'पूछिए', 'ಕೇಳಿ', 'Ask'],
-  askTitle: ['క్లినిక్‌ని అడగండి లేదా చెప్పండి', 'क्लिनिक से पूछिए या बताइए', 'ಕ್ಲಿನಿಕ್ ಅನ್ನು ಕೇಳಿ ಅಥವಾ ತಿಳಿಸಿ', 'Ask or tell your clinic'],
+  ask: ['భారత్ డాక్టర్', 'भारत डॉक्टर', 'ಭಾರತ್ ಡಾಕ್ಟರ್', 'Bharat Doctor'],
+  askTitle: ['భారత్ డాక్టర్‌తో మాట్లాడండి', 'भारत डॉक्टर से बात करें', 'ಭಾರತ್ ಡಾಕ್ಟರ್ ಜೊತೆ ಮಾತನಾಡಿ', 'Speak to Bharat Doctor'],
   askHint: ['మైక్ నొక్కి మాట్లాడండి, లేదా టైప్ చేయండి.', 'माइक दबाकर बोलिए, या टाइप कीजिए।', 'ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ, ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.', 'Tap the mic and speak, or type.'],
   askListening: ['వింటున్నాను…', 'सुन रही हूँ…', 'ಕೇಳುತ್ತಿದ್ದೇನೆ…', 'Listening…'],
   askThinking: ['చూస్తున్నాను…', 'देख रही हूँ…', 'ನೋಡುತ್ತಿದ್ದೇನೆ…', 'Checking your records…'],

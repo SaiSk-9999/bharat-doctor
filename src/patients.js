@@ -42,11 +42,13 @@ export function savePatient(f0, actor) {
   // clinicId is always the acting staff/kiosk's own clinic (actor.clinic_id), never a value from
   // the form itself - see src/intake.js and src/routes/staff.js for how actor carries it.
   const clinicId = actor?.clinic_id ?? 1;
-  if (!validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
+  const withoutPhone = !String(f.phone ?? '').trim() && ['desk', 'owner'].includes(actor?.role);
+  if (!withoutPhone && !validPhone(f.phone)) throw new AppError('bad_phone', 'Enter a 10-digit mobile number.');
+  if (withoutPhone) f = { ...f, phone: null };
   if (!String(f.name || '').trim()) throw new AppError('name_required', 'Enter the patient’s name.');
   // Same phone + same name, in the SAME clinic, is the same person: never create a duplicate
   // record. The same phone+name at a different clinic has independent credentials and records.
-  if (!f.id) {
+  if (!f.id && f.phone) {
     const same = one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', f.phone, String(f.name), clinicId);
     if (same) f = { ...f, id: same.id };
   }
@@ -61,7 +63,7 @@ export function savePatient(f0, actor) {
       f.allergies ?? null, f.allergies_status ?? null, f.id);
     return f.id;
   }
-  ensurePhone(f.phone, clinicId);
+  if (f.phone) ensurePhone(f.phone, clinicId);
   const r = run(`INSERT INTO patients (phone, name, age, gender, lang, medicines, allergies, allergies_status, created_at, clinic_id)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     f.phone, String(f.name).trim(), f.age ?? null, f.gender || null, f.lang || 'en-IN', meds ?? '[]',
@@ -97,7 +99,7 @@ export function registerVisit(input, actor) {
     const source = input.source || 'desk';
     if (input.patientId && !one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', input.patientId, clinicId)) throw new AppError('not_found', 'Patient not found.', 404);
     // One open visit per person per day: a repeated submit returns the existing token instead.
-    if (!input.allowDuplicate && !input.redFlag && validPhone(input.phone)) {
+    if (!input.allowDuplicate && !input.redFlag && (input.patientId || validPhone(input.phone))) {
       const pidExisting = input.patientId || one('SELECT id FROM patients WHERE phone = ? AND lower(trim(name)) = lower(trim(?)) AND clinic_id = ?', input.phone, String(input.name || ''), clinicId)?.id;
       // A dated booking checks that day; an undated one ("earliest slot") checks any upcoming open visit
       // with the same doctor, because the earliest slot may fall on a later day.
@@ -133,6 +135,6 @@ export function registerVisit(input, actor) {
     let vitals = null;
     if (input.vitals) vitals = addVitals(patientId, appt.id, input.vitals, 'desk', actor);
     const phone = one('SELECT phone FROM patients WHERE id = ?', patientId).phone;
-    return { appointment: appt, patientId, vitals, printablePin: takePrintablePin(phone, clinicId) };
+    return { appointment: appt, patientId, vitals, printablePin: phone ? takePrintablePin(phone, clinicId) : null };
   });
 }

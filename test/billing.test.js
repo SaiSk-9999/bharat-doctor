@@ -148,12 +148,13 @@ test('daily totals use the clinic day across midnight in India', () => {
   const payment = B.recordPayment(bill.id, CLINIC, { amountPaise: 10000, method: 'cash' }, DESK).payments[0];
   B.verifyPayment(payment.id, CLINIC, DESK);
   const timestamp = '2026-11-29T18:31:00.000Z';
-  run('UPDATE bills SET issued_at = ? WHERE id = ?', timestamp, bill.id);
+  run('UPDATE bills SET issued_at = ? WHERE id = ?', '2026-11-29T17:00:00.000Z', bill.id);
   run('UPDATE payments SET verified_at = ? WHERE id = ?', timestamp, payment.id);
   assert.equal(B.dailyTotals('2026-11-29', CLINIC).collectedPaise, 0);
   const next = B.dailyTotals('2026-11-30', CLINIC);
   assert.equal(next.collectedPaise, 10000);
-  assert.equal(next.bills, 1);
+  assert.equal(next.bills, 0);
+  assert.equal(next.byMethodPaise.cash, 10000);
 });
 
 test('receipt text shows only the breakdown and payments, nothing clinical', () => {

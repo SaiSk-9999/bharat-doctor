@@ -4,8 +4,9 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { keys } from '../config.js';
 import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus, clinicIdFromReq } from '../auth.js';
-import { startSession, getSession, endSession, turn, view, submitForm, doctorChoices } from '../intake.js';
-import { speechToText, textToSpeech } from '../sarvam.js';
+import { startSession, getSession, endSession, view, submitForm, doctorChoices } from '../intake.js';
+import { textToSpeech } from '../sarvam.js';
+import { assistantInput, assistantTurn } from '../assistant.js';
 import { clinicPublic } from '../clinic.js';
 import { staffAlert } from '../notices.js';
 import { subscribe } from '../events.js';
@@ -27,7 +28,7 @@ function owner(req) {
 }
 const requireOwner = (req, res, next) => {
   const o = owner(req);
-  if (!o) return res.status(401).json({ error: 'Sahayak is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
+  if (!o) return res.status(401).json({ error: 'Check-in is locked on this device. A staff member must unlock it.', code: 'kiosk_locked' });
   req.owner = o.label;
   req.clinicId = o.clinicId;
   next();
@@ -61,7 +62,7 @@ r.post('/kiosk/lock', wrap((req, res) => {
   res.json({ ok: true });
 }));
 r.post('/kiosk/help', requireOwner, (req, res) => {
-  staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient tapped “Need help”. Please go to them.', {}, null, req.clinicId);
+  staffAlert('kiosk_help', 'warning', 'Bharat Doctor (waiting room): a patient tapped “Need help”. Please go to them.', {}, null, req.clinicId);
   res.json({ ok: true });
 });
 r.get('/kiosk/events', requireOwner, (req, res) => subscribe(req, res, {
@@ -105,26 +106,13 @@ r.post('/intake/:id/turn', requireOwner, express.raw({ type: 'audio/*', limit: '
   if (s.busy) return res.status(409).json({ error: 'Still working on your last answer.', code: 'busy' });
   s.busy = true;
   try {
-  const timings = {};
-  let input = {};
-  if (Buffer.isBuffer(req.body)) {
-    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    const t0 = Date.now();
-    try {
-      const stt = await speechToText(req.body);
-      timings.sttMs = Date.now() - t0;
-      input = { text: stt.transcript, sttLang: stt.language };
-    } catch (err) {
-      console.warn('[intake] STT failed:', err.message);
-      input = { silent: false, text: '' };
-      timings.sttError = true;
-    }
-    if (!input.text) input.silent = true;
-  } else {
-    input = { text: req.body.text, value: req.body.value, silent: !!req.body.silent };
-  }
+  const decoded = await assistantInput(req.body);
+  const timings = decoded.sttMs == null ? {} : decoded.providerDown ? { sttError: true } : { sttMs: decoded.sttMs };
+  const input = Buffer.isBuffer(req.body)
+    ? { text: decoded.text, sttLang: decoded.sttLang, silent: !decoded.text }
+    : { text: decoded.text, value: req.body?.value, silent: !!req.body?.silent };
   const t1 = Date.now();
-  let out = await turn(s, input);
+  let out = await assistantTurn({ kind: 'intake', session: s }, input);
   timings.thinkMs = Date.now() - t1;
   out = { ...out, heard: input.text || null, timings, origin: origin(req) };
   out = await withQR(await withVoice(out, req.query.voice !== '0'));

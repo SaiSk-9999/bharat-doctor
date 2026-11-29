@@ -200,7 +200,7 @@ function unclear(s) {
   s.fails[s.step] = (s.fails[s.step] || 0) + 1;
   if (s.fails[s.step] >= FAIL_TO_TYPE) {
     s.typeMode = true;
-    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Sahayak (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step }, null, s.clinicId);
+    if (s.mode === 'kiosk') staffAlert('kiosk_help', 'warning', 'Bharat Doctor (waiting room): a patient is having trouble answering. They may need help.', { session: s.id, step: s.step }, null, s.clinicId);
     return view(s, say(s, 'typeInstead'), { helpSuggested: true });
   }
   return view(s, say(s, 'noisy'));
@@ -416,7 +416,7 @@ function urgent(s, flag) {
   if (s.mode === 'kiosk') {
     try {
       if (validPhone(f.phone) && (f.name || f.patientId)) {
-        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Sahayak (voice check-in)', role: 'kiosk', clinic_id: s.clinicId }).appointment;
+        appointment = registerVisit({ ...visitInput(s), redFlag: flag, doctorId: f.doctorId || null }, { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId }).appointment;
       }
     } catch (err) {
       console.warn('[intake] urgent booking failed:', err.message);
@@ -447,7 +447,7 @@ function finalize(s) {
     s.outcome = 'filled';
     return view(s, null, { form: visitInput(s) });
   }
-  const { appointment } = registerVisit(visitInput(s), { name: 'Sahayak (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
+  const { appointment } = registerVisit(visitInput(s), { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
   track('intake', { role: 'kiosk', clinicId: s.clinicId, outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
   const handoff = createHandoff(appointment.patient_id, appointment.id);
   s.done = true;

@@ -25,10 +25,10 @@ async function load() {
 
 function draw() {
   if (!el) return;
-  const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Sahayak & demo']];
+  const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Check-in & demo']];
   const o = data.otp || {};
   mount(el, html`<div style="max-width:980px">
-    ${o.demo && !o.realData ? html`<div class="banner caution" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Demo phone sign-in is on.</b> Patients sign in with the last 4 digits of their mobile as the code, and their app PIN starts the same way. Anyone who knows a patient's number could open their records, so use fictional data only. Before real patients, set up text-message or WhatsApp codes and mark this clinic as holding real data (Sahayak &amp; demo tab).</div></div>` : ''}
+    ${o.demo && !o.realData ? html`<div class="banner caution" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Demo phone sign-in is on.</b> Patients sign in with the last 4 digits of their mobile as the code, and their app PIN starts the same way. Anyone who knows a patient's number could open their records, so use fictional data only. Before real patients, set up text-message or WhatsApp codes and mark this clinic as holding real data (Check-in &amp; demo tab).</div></div>` : ''}
     ${o.realData && !o.usable ? html`<div class="banner critical" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Patient phone sign-up is off.</b> This clinic holds real data, so the demo code is refused. Patients can still sign in with the PIN from their slip.</div></div>` : ''}
     <div class="tabs" role="tablist">${T.map(([k, l]) => html`<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`)}</div>
     <div role="tabpanel">${{ clinic: clinicTab, doctors: doctorsTab, staff: staffTab, kiosk: kioskTab }[tab]()}</div></div>`);
@@ -39,11 +39,11 @@ function clinicTab() {
   return html`<form class="card" id="clinic-form"><div class="card-b stack" style="gap:16px">
     <div class="row" style="gap:16px;align-items:flex-start"><div class="avatar" style="width:72px;height:72px;border-radius:18px;font-size:24px;overflow:hidden" id="logo-prev">${c.logo ? html`<img src="${c.logo}" alt="" style="width:100%;height:100%;object-fit:cover">` : initials(c.name)}</div>
       <div class="stack" style="gap:6px"><label class="btn sm" style="width:max-content">${ic('upload', 's')} Upload logo<input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" class="sr-only"></label>
-        <span class="xs faint">Optional. PNG, JPG, SVG or WebP under 300 KB. Shown to patients on Sahayak, the app, slips and prescriptions.</span>${c.logo ? html`<button type="button" class="btn ghost sm" data-act="rmLogo" style="width:max-content">Remove logo</button>` : ''}</div></div>
+        <span class="xs faint">Optional. PNG, JPG, SVG or WebP under 300 KB. Shown to patients on Bharat Doctor, the app, slips and prescriptions.</span>${c.logo ? html`<button type="button" class="btn ghost sm" data-act="rmLogo" style="width:max-content">Remove logo</button>` : ''}</div></div>
     <div class="field"><label for="c-name">Clinic name</label><input id="c-name" class="input" value="${c.name}" required></div>
     <div class="field"><label for="c-addr">Address</label><input id="c-addr" class="input" value="${c.address || ''}"></div>
     <div class="field"><span class="label">Languages patients speak</span><div class="chips">${['te-IN', 'hi-IN', 'kn-IN', 'en-IN'].map((l) => html`<button type="button" class="chip-btn" data-act="toggleLang" data-l="${l}" aria-pressed="${c.languages.includes(l)}">${LANG_NATIVE[l]} <span class="faint xs">${LANG_LABEL[l]}</span></button>`)}</div>
-      <span class="hint">Sahayak starts in the default language and switches automatically to the language the patient speaks.</span></div>
+      <span class="hint">Bharat Doctor starts in the default language and switches automatically to the language the patient speaks.</span></div>
     <div class="field"><label for="c-def">Default language</label><select id="c-def" class="input" style="max-width:240px">${['te-IN', 'hi-IN', 'kn-IN', 'en-IN'].map((l) => html`<option value="${l}" ${c.defaultLang === l ? 'selected' : ''}>${LANG_LABEL[l]}</option>`)}</select></div>
   </div><div class="drawer-f" style="border-radius:0 0 12px 12px"><button type="button" class="btn primary" data-act="saveClinic">Save clinic</button></div></form>`;
 }
@@ -81,10 +81,10 @@ function staffTab() {
 
 function kioskTab() {
   return html`<div class="stack" style="gap:16px">
-    <div class="card"><div class="card-h">${ic('monitor')}<h3 class="grow">Sahayak · waiting-room voice check-in</h3></div><div class="card-b stack" style="gap:10px">
-      <p>Any tablet or laptop can run Sahayak. Open the link below on it, then enter any staff PIN once to lock it to this clinic.</p>
-      <div class="row wrap"><code style="padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px">${location.origin}/kiosk</code><a class="btn" href="/kiosk" target="_blank" rel="noopener">${ic('arrowR', 's')} Open Sahayak</a></div>
-      <ul class="small muted" style="margin:0;padding-left:18px"><li>Put it in a quieter corner: patients say their symptoms aloud.</li><li>The microphone needs https on a deployed server (localhost is fine for testing).</li><li>Leaving Sahayak needs a staff PIN. The screen clears itself 60 seconds after each patient.</li></ul></div></div>
+    <div class="card"><div class="card-h">${ic('monitor')}<h3 class="grow">Bharat Doctor · waiting-room voice check-in</h3></div><div class="card-b stack" style="gap:10px">
+      <p>Any tablet or laptop can run Bharat Doctor. Open the link below on it, then enter any staff PIN once to lock it to this clinic.</p>
+      <div class="row wrap"><code style="padding:8px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px">${location.origin}/kiosk</code><a class="btn" href="/kiosk" target="_blank" rel="noopener">${ic('arrowR', 's')} Open check-in</a></div>
+      <ul class="small muted" style="margin:0;padding-left:18px"><li>Put it in a quieter corner: patients say their symptoms aloud.</li><li>The microphone needs https on a deployed server (localhost is fine for testing).</li><li>Leaving Bharat Doctor needs a staff PIN. The screen clears itself 60 seconds after each patient.</li></ul></div></div>
     <div class="card"><div class="card-h">${ic('qr')}<h3 class="grow">Clinic QR code</h3></div><div class="card-b stack" style="gap:10px">
       <p class="small">Patients scan it to open the patient app for this clinic. The front desk shows it on screen (OPD → Check in → Clinic QR) and can print an A4 poster.</p>
       <p class="small muted">If a poster is misused or you want to retire it, make a new code. The old QR stops working at once.</p>

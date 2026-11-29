@@ -1,26 +1,29 @@
 // Staff workspace shell: sign-in, role navigation, live updates, alerts.
-import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy } from './core.js';
+import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy, overlay } from './core.js';
 
 export const app = { me: null, clinic: null, voice: {}, doctors: [], today: todayIST(), online: true, alerts: [], calls: 0, view: null, ctx: {} };
 const root = $('#root');
 
 const VIEWS = {
-  opd: { label: 'OPD Command Center', icon: 'home', load: () => import('./opd.js') },
+  opd: { label: 'Today', icon: 'home', load: () => import('./opd.js') },
   vitals: { label: 'Vitals Mode', icon: 'heart', load: () => import('./vitals.js') },
   today: { label: 'Today', icon: 'gauge', load: () => import('./owner.js') },
+  patients: { label: 'Patients', icon: 'user', load: () => import('./patients.js') },
+  billing: { label: 'Billing', icon: 'file', load: () => import('./billing-workspace.js') },
   calendar: { label: 'Calendar', icon: 'calendar', load: () => import('./calendar.js') },
   queue: { label: 'Queue', icon: 'queue', load: () => import('./queue.js') },
-  consult: { label: 'Consultations', icon: 'stethoscope', load: () => import('./consult.js') },
+  consult: { label: 'Consult', icon: 'stethoscope', load: () => import('./consult.js') },
   calls: { label: 'Call list', icon: 'phone', load: () => import('./calls.js') },
   export: { label: 'Export', icon: 'download', load: () => import('./export.js') },
   audit: { label: 'Audit log', icon: 'shield', load: () => import('./audit.js') },
   setup: { label: 'Clinic setup', icon: 'settings', load: () => import('./setup.js') },
 };
 const NAV = {
-  owner: ['today', 'opd', 'calendar', 'vitals', 'consult', 'queue', 'calls', 'export', 'audit', 'setup'],
-  desk: ['opd', 'calendar', 'vitals', 'queue', 'calls', 'export'],
+  owner: ['today', 'patients', 'billing', 'opd', 'calendar', 'vitals', 'consult', 'queue', 'calls', 'export', 'audit', 'setup'],
+  desk: ['opd', 'patients', 'billing', 'calendar', 'vitals', 'queue', 'calls', 'export'],
   doctor: ['consult', 'calendar'],
 };
+const PRIMARY = { owner: ['today', 'patients', 'billing'], desk: ['opd', 'patients', 'billing'], doctor: ['consult', 'calendar'] };
 const HOME = { owner: 'today', desk: 'opd', doctor: 'consult' };
 const allowed = (name) => NAV[app.me.role].includes(name) && (name !== 'consult' || app.me.doctor_id);
 
@@ -100,7 +103,7 @@ async function signIn() {
           <h1>${clinic.name}</h1>
           <p class="lede">${clinic.address || ''}</p>
           <ul>
-            <li>${ic('mic')}<span>Patients tell their story once, with Sahayak, the waiting-room voice check-in.</span></li>
+            <li>${ic('mic')}<span>Patients tell their story once, with Bharat Doctor, the waiting-room voice check-in.</span></li>
             <li>${ic('stethoscope')}<span>Doctors see what changed in 10 seconds.</span></li>
             <li>${ic('volume')}<span>Elders hear their prescription in their own language.</span></li>
           </ul>
@@ -114,7 +117,7 @@ async function signIn() {
             <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${roleColor(s.role)}">${initials(s.name)}</span>
             <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
           ${data.demo ? html`<details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
-          <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open Sahayak</a> · Patient? <a href="/app">Open the patient app</a></p>`
+          <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open check-in</a> · Patient? <a href="/app">Open the patient app</a></p>`
         : html`
           <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
           <div style="text-align:center"><span class="avatar" style="margin:0 auto 10px;width:56px;height:56px;font-size:18px;background:${roleColor(who.role)}">${initials(who.name)}</span>
@@ -179,16 +182,21 @@ async function signIn() {
 
 // ---------- Shell ----------
 function shell() {
-  const nav = NAV[app.me.role].filter(allowed);
+  const nav = PRIMARY[app.me.role].filter(allowed);
+  const more = NAV[app.me.role].filter((name) => allowed(name) && !nav.includes(name));
+  const canOpenKiosk = app.me.role !== 'doctor';
+  const showMore = more.length || canOpenKiosk;
+  const links = nav.map((name) => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${VIEWS[name].label}</span></a>`);
+  const moreButton = html`<button type="button" class="nav-a nav-more" data-act="more" aria-haspopup="dialog">${ic('more')}<span>More</span><span class="count hidden" data-count="calls"></span></button>`;
   mount(root, html`
     <div class="shell">
       <nav class="rail" aria-label="Main">
         <div class="brand"><div class="mark">${app.clinic.logo ? raw(`<img src="${esc(app.clinic.logo)}" alt="">`) : initials(app.clinic.name)}</div>
           <div class="grow"><b>${app.clinic.name}</b><span>Powered by Bharat Doctor</span></div></div>
         ${app.me.role !== 'doctor' ? html`<button class="btn primary" data-act="register" style="margin:0 2px 10px">${ic('userPlus')} New registration</button>` : ''}
-        ${nav.map((n) => html`<a class="nav-a" href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}
+        ${links}
+        ${showMore ? moreButton : ''}
         <div class="sep"></div>
-        ${app.me.role !== 'doctor' ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener">${ic('monitor')}<span>Open Sahayak</span></a>` : ''}
         <div class="me"><span class="avatar sm" style="background:${roleColor(app.me.role)}">${initials(app.me.name)}</span><div class="grow"><b class="ellipsis">${app.me.name}</b><span>${app.me.role === 'desk' ? 'Front desk' : app.me.role}</span></div>
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" title="Sign out">${ic('logout', 's')}</button></div>
       </nav>
@@ -203,7 +211,7 @@ function shell() {
         <div class="alerts" id="alerts" aria-live="assertive"></div>
         <main class="content" id="view" tabindex="-1"></main>
       </div>
-      <nav class="mobile-nav" aria-label="Main">${nav.slice(0, 5).map((n) => html`<a href="#/${n}" data-nav="${n}">${ic(VIEWS[n].icon)}<span>${VIEWS[n].label.split(' ')[0]}</span>${n === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`)}</nav>
+      <nav class="mobile-nav" aria-label="Main">${links}${showMore ? moreButton : ''}</nav>
     </div>`);
   const mq = matchMedia('(min-width: 1025px)');
   const fixTop = () => { $('#reg-top')?.classList.toggle('hidden', mq.matches); $('#logout-top')?.classList.toggle('hidden', mq.matches); };
@@ -211,6 +219,15 @@ function shell() {
   fixTop();
 
   delegate(root, {
+    more: () => {
+      overlay('modal', html`<div class="drawer-h"><h2 class="grow">More</h2>
+        <button type="button" class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
+        <nav class="modal-b stack" aria-label="More tools">
+          ${more.map((name) => html`<a class="nav-a" href="#/${name}" data-close>${ic(VIEWS[name].icon)}<span>${name === 'opd' ? 'Front desk' : VIEWS[name].label}</span>
+            ${name === 'calls' && app.calls ? html`<span class="count">${app.calls}</span>` : ''}</a>`)}
+          ${canOpenKiosk ? html`<a class="nav-a" href="/kiosk" target="_blank" rel="noopener" data-close>${ic('monitor')}<span>Waiting-room check-in</span></a>` : ''}
+        </nav>`, { label: 'More tools' });
+    },
     register: () => openRegister(),
     logout: async () => {
       await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
@@ -315,8 +332,8 @@ export async function openRegister(prefill = {}) {
   const mod = await import('./register.js');
   mod.openRegister(prefill);
 }
-export async function openAppointment(id) {
+export async function openAppointment(id, options) {
   const mod = await import('./appointment.js');
-  mod.openAppointment(id);
+  mod.openAppointment(id, options);
 }
 export { toast, confirmDialog, busy, dateLabel };

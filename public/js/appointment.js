@@ -3,16 +3,21 @@
 import { api, html, mount, ic, $, delegate, toast, toastError, overlay, confirmDialog, busy, time12, dateLabel, statusBadge, LANG_LABEL, fmtPhone, speakBrowser, playB64, stopSpeaking } from './core.js';
 import { app, doctorById } from './staff.js';
 
-export async function openAppointment(id) {
+export async function openAppointment(id, { section, onClose } = {}) {
   const { el, close } = overlay('drawer', html`<div class="drawer-h"><h2 class="grow" id="ap-title">Appointment</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-    <div class="drawer-b" id="ap-b"><div class="skel" style="height:160px"></div></div><div class="drawer-f" id="ap-f"></div>`, { label: 'Appointment', onClose: stopSpeaking });
+    <div class="drawer-b" id="ap-b"><div class="skel" style="height:160px"></div></div><div class="drawer-f" id="ap-f"></div>`, { label: 'Appointment', onClose: () => { stopSpeaking(); onClose?.(); } });
   let d;
   let mode = 'view';
-  let bill = null; // billing (5.0 priority 4): loaded lazily, only for desk/owner
+  let bill = null;
+  let billError = null; // billing (5.0 priority 4): loaded lazily, only for desk/owner
   const load = async () => {
     try {
       d = await api(`/api/appointments/${id}`);
-      if (app.me.role !== 'doctor') { try { ({ bill } = await api(`/api/appointments/${id}/bill`)); } catch { /* billing not available yet */ } }
+      if (app.me.role !== 'doctor') {
+        billError = null;
+        try { ({ bill } = await api(`/api/appointments/${id}/bill`)); }
+        catch (error) { billError = error.message; }
+      }
       draw();
     } catch (err) { mount($('#ap-b', el), html`<div class="banner critical">${ic('alert')}<div>${err.message}</div></div>`); }
   };
@@ -27,13 +32,14 @@ export async function openAppointment(id) {
       ${a.red_flag ? html`<div class="redflag">${ic('alert', 'l')}<div>Urgent: ${a.red_flag}. Pinned to the top of ${a.doctor}'s queue.</div></div>` : ''}
       ${a.needs_confirmation ? html`<div class="banner caution">${ic('calendar')}<div><b>Moved to another day: needs the patient's confirmation.</b> ${a.moved_from ? `Was ${time12(a.moved_from.time)} on ${dateLabel(a.moved_from.date)}.` : ''}</div></div>` : ''}
       <div class="card"><div class="card-b stack" style="gap:8px">
-        <div class="row wrap">${statusBadge(a.status)} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via Sahayak</span>` : ''} <span class="spacer"></span>
+        <div class="row wrap">${statusBadge(a.status)} ${a.source === 'kiosk' ? html`<span class="kiosk-mark">via kiosk</span>` : ''} <span class="spacer"></span>
           <span class="small muted num">${dateLabel(a.date)} · ${a.label}</span></div>
         <div class="row"><span class="tok ${a.red_flag ? 'urgent' : ''}" style="height:30px;min-width:36px;font-size:15px">${a.token_no}</span><div class="grow"><b style="font-size:17px">${a.patient}</b>
           <div class="small muted">${[a.age && `${a.age} y`, a.gender, LANG_LABEL[a.lang]].filter(Boolean).join(' · ')} · ${fmtPhone(a.phone)}</div></div></div>
         <div class="small">With <b>${a.doctor}</b>${a.wait?.position ? html` · <span class="num">${ordinal(a.wait.position)} in queue · about ${a.wait.wait_min} min</span>` : ''}</div>
       </div></div>
-      ${i ? html`<div class="card"><div class="card-h">${ic('clipboard')}<h3>Today's story</h3><span class="src ${i.source === 'kiosk' ? 'patient' : 'desk'}">${i.source === 'kiosk' ? 'Patient-reported (Sahayak)' : 'Desk'}</span></div>
+      ${!isDoctor && section === 'billing' ? billingCard() : ''}
+      ${i ? html`<div class="card"><div class="card-h">${ic('clipboard')}<h3>Today's story</h3><span class="src ${i.source === 'kiosk' ? 'patient' : 'desk'}">${i.source === 'kiosk' ? 'Patient-reported (kiosk)' : 'Desk'}</span></div>
         <div class="card-b stack" style="gap:6px;font-size:14px">
           <div><span class="muted">Complaint:</span> <b>${i.complaint || '—'}</b>${i.duration ? html` · ${i.duration}` : ''}</div>
           <div><span class="muted">Medicines:</span> ${i.medicines.length ? i.medicines.map((m, k) => html`${k ? ', ' : ''}${m.unsure ? html`<mark class="unsure" title="Unclear: check with the patient">${m.name}</mark>` : m.name}`) : html`<span class="faint">${i.source ? 'None reported' : '—'}</span>`}</div>
@@ -48,10 +54,11 @@ export async function openAppointment(id) {
           <div class="row"><button class="btn primary" data-act="play">${ic('play')} Play for patient</button><a class="btn" href="/print/rx/${d.approvedRx.id}" target="_blank" rel="noopener">${ic('printer')} Print</a></div>
           ${d.approvedRx.voice_status === 'preparing' ? html`<p class="xs faint">Voice note is being prepared…</p>` : ''}</div></div>` : ''}
       ${mode === 'move' ? moveForm() : ''}
-      ${!isDoctor ? billingCard() : ''}
-      <div class="card"><div class="card-h">${ic('smartphone')}<h3 class="grow">Patient app</h3>${d.app.loggedIn ? html`<span class="badge green">Using the app</span>` : html`<span class="badge">Not opened yet</span>`}</div>
+      ${!isDoctor && section !== 'billing' ? billingCard() : ''}
+      ${a.phone ? html`<div class="card"><div class="card-h">${ic('smartphone')}<h3 class="grow">Patient app</h3>${d.app.loggedIn ? html`<span class="badge green">Using the app</span>` : html`<span class="badge">Not opened yet</span>`}</div>
         <div class="card-b small stack" style="gap:8px">${d.app.printablePin ? html`<div class="pin-box">${ic('lock', 's')} PIN <b>${d.app.printablePin}</b></div>` : html`<p class="muted">The family uses their own PIN.</p>`}
-          ${!isDoctor ? html`<div class="row wrap"><a class="btn sm" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print slip with QR</a><button class="btn ghost sm" data-act="resetPin">Reset PIN</button></div>` : ''}</div></div>
+          ${!isDoctor ? html`<div class="row wrap"><a class="btn sm" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print slip with QR</a><button class="btn ghost sm" data-act="resetPin">Reset PIN</button></div>` : ''}</div></div>` :
+        !isDoctor ? html`<div><a class="btn" href="/print/slip/${a.id}" target="_blank" rel="noopener">${ic('printer', 's')} Print token slip</a></div>` : ''}
     </div>`);
     const can = !isDoctor && ['registered', 'vitals', 'waiting'].includes(a.status);
     mount($('#ap-f', el), html`
@@ -72,6 +79,7 @@ export async function openAppointment(id) {
   }
   const rs = (paise) => `₹${(paise / 100).toFixed(2)}`;
   function billingCard() {
+    if (billError) return html`<div class="card card-b"><h3>Billing</h3><p role="alert">${billError}</p></div>`;
     if (!bill) return html`<div class="card"><div class="card-h">${ic('file')}<h3 class="grow">Billing</h3></div>
       <div class="card-b"><button class="btn sm" data-act="billStart">${ic('plus', 's')} Start a bill</button></div></div>`;
     const canEdit = bill.status === 'draft';

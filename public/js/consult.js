@@ -117,12 +117,12 @@ function drawMain() {
   const v = data.vitalsToday;
   const allergy = p.allergies_status === 'listed' ? html`<span style="color:var(--critical)">${ic('alert', 's')} ${p.allergies}</span>` : p.allergies_status === 'none' ? 'No known allergies' : html`<span class="na">Not recorded</span>`;
   const meds = (i.medicines?.length ? i.medicines : p.medicines) || [];
-  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · Sahayak</span>` : i.source === 'app' ? html`<span class="src patient">Patient app</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
+  const src = i.source === 'kiosk' ? html`<span class="src patient">Patient · kiosk</span>` : i.source === 'app' ? html`<span class="src patient">Patient app</span>` : i.source ? html`<span class="src desk">Desk</span>` : '';
   const newUploads = data.uploads.filter((u) => !u.opened_at).length;
   mount($('#c-main', el), html`
     <div class="idbar">
       <span class="tok ${a.red_flag ? 'urgent' : ''}" style="height:34px;min-width:40px;font-size:16px">${a.token_no}</span>
-      <div class="grow" style="min-width:0"><h2>${p.name}</h2><div class="facts">${[p.age && `${p.age} y`, p.gender, `Speaks ${p.langName}`, `phone ••${p.phoneLast4}`].filter(Boolean).join(' · ')}${p.conditions ? html` · <b>${p.conditions}</b>` : ''}</div></div>
+      <div class="grow" style="min-width:0"><h2>${p.name}</h2><div class="facts">${[p.age && `${p.age} y`, p.gender, `Speaks ${p.langName}`, p.phoneLast4 && `phone ••${p.phoneLast4}`].filter(Boolean).join(' · ')}${p.conditions ? html` · <b>${p.conditions}</b>` : ''}</div></div>
       ${statusBadge(a.status)}
       ${data.history.length ? html`<span class="badge outline">${data.history.length} earlier visit${data.history.length > 1 ? 's' : ''}</span>` : html`<span class="badge blue">First visit</span>`}
       ${a.status !== 'with_doctor' && a.status !== 'done' && data.canPrescribe ? html`<button class="btn primary sm" data-act="call" data-id="${a.id}">${ic('arrowR', 's')} Start consultation</button>` : ''}
@@ -540,7 +540,7 @@ const actions = {
   mem: (b) => askCommand(b.dataset.q),
   transcript: () => {
     const t = data.intake.transcript;
-    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, ${data.intake.source === 'kiosk' ? 'as heard at the Sahayak check-in' : data.intake.source === 'app' ? 'as written in the patient app' : 'as heard at the desk'}.</p>
+    overlay('modal', html`<div class="modal-b"><h2>In their words</h2><p class="small muted" style="margin-bottom:12px">Original language, ${data.intake.source === 'kiosk' ? 'as heard at the Bharat Doctor check-in' : data.intake.source === 'app' ? 'as written in the patient app' : 'as heard at the desk'}.</p>
       <div class="stack" style="gap:8px">${t.map((x) => html`<div class="small" lang="${x.lang}"><b>${x.who === 'patient' ? 'Patient' : 'Assistant'}:</b> ${x.text}</div>`)}</div></div>
       <div class="modal-f"><button class="btn" data-close>Close</button></div>`, { label: 'Transcript' });
   },

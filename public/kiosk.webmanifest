@@ -1,2 +1,2 @@
-{ "name": "Sahayak · voice check-in", "short_name": "Sahayak", "start_url": "/kiosk", "display": "fullscreen", "background_color": "#F7F9FC", "theme_color": "#1763DC",
+{ "name": "Bharat Doctor · voice check-in", "short_name": "Bharat Doctor", "start_url": "/kiosk", "display": "fullscreen", "background_color": "#F7F9FC", "theme_color": "#1763DC",
   "icons": [{ "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

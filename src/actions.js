@@ -10,6 +10,7 @@ import { detectRedFlag } from './safety.js';
 import * as S from './schedule.js';
 import { addVitals } from './patients.js';
 import * as RX from './rx.js';
+import { dailyTotals, unpaidBills } from './billing.js';
 import { adherence } from './meds.js';
 import { staffAlert } from './notices.js';
 import { todayISO, addDaysISO, label12, dayLabel, weekdayOf, nowHHMM } from './time.js';
@@ -21,6 +22,8 @@ export const INTENTS = {
   'queue.show': { roles: ['owner', 'desk', 'doctor'], kind: 'read', label: 'Show a queue', example: "Show Dr. Fatima's waiting patients" },
   'doctorwise': { roles: ['owner', 'desk'], kind: 'read', label: 'Doctor-wise appointments', example: "Show today's doctor-wise appointments" },
   'appointments.affected': { roles: ['owner', 'desk'], kind: 'read', label: 'Appointments moved today', example: 'Show appointments affected by the emergency' },
+  'billing.collections': { roles: ['owner', 'desk'], kind: 'read', label: 'Verified collections', example: 'How much confirmed UPI did we receive today?' },
+  'billing.unpaid': { roles: ['owner', 'desk'], kind: 'read', label: 'Unpaid bills', example: 'Which bills are unpaid?' },
   'report.opd': { roles: ['owner', 'desk'], kind: 'read', label: "Today's OPD report", example: "Show today's OPD report" },
   'appointment.find': { roles: ['owner', 'desk', 'doctor'], kind: 'read', label: 'Find an appointment', example: "Find Lakshmi's appointment" },
   'register.open': { roles: ['owner', 'desk'], kind: 'navigate', label: 'Start a registration', example: 'Register Lakshmi for Dr. Rao' },
@@ -55,6 +58,8 @@ const RX_TIME = '(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?';
 export function rulesIntent(text) {
   const t = String(text || '').toLowerCase().replace(/[’']/g, "'");
   const has = (re) => re.test(t);
+  if (has(/\bunpaid bills?\b|\bbills? (are )?unpaid\b|\boutstanding bills?\b/)) return 'billing.unpaid';
+  if (has(/\b(verified|confirmed) (payment|collection)s?\b|\bcollections?\b|how much.*\b(upi|cash|collected|received)\b/)) return 'billing.collections';
   if (has(/next patient (waiting )?for vitals|who needs vitals|vitals mode/)) return 'vitals.next';
   if (has(/who('s| is)? (still )?waiting|longest (waiting )?queue|busiest doctor|most (patients )?waiting/)) return 'count.waiting';
   if (has(/how many.*\b(visit|visited|came|come)\b/)) return 'count.seen';
@@ -449,6 +454,27 @@ async function resolve(job, staff) {
         const f = json(r.moved_from, {});
         return { label: `${r.name} · ${r.doctor}`, value: `${label12(f.time || r.time)} → ${label12(r.time)}`, sub: `${r.move_reason || 'rescheduled'}${r.needs_confirmation ? ' · needs confirmation' : ''}`, appointmentId: r.id };
       }), { view: 'calls' });
+    }
+    case 'billing.collections': {
+      const day = dateFrom(job.text) || today;
+      if (day > today) return { status: 'failed', message: 'Choose today or a past date for verified collections.' };
+      const totals = dailyTotals(day, clinicId);
+      const currency = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
+      const method = lower.match(/\b(upi|cash|card)\b/)?.[1];
+      const heading = `Verified collections · ${dayLabel(day)}`;
+      return answer(heading,
+        method ? [{ label: method.toUpperCase(), value: currency(totals.byMethodPaise[method]) }]
+          : [{ label: 'Collected', value: currency(totals.collectedPaise) },
+            ...Object.entries(totals.byMethodPaise).map(([key, value]) => ({ label: key.toUpperCase(), value: currency(value) }))],
+        { view: 'billing' });
+    }
+    case 'billing.unpaid': {
+      const unpaid = unpaidBills(clinicId);
+      const balance = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(unpaid.outstandingPaise / 100);
+      return answer('Outstanding across all issued bills', [
+        { label: 'Bills with a balance', value: String(unpaid.count) },
+        { label: 'Total outstanding', value: balance },
+      ], { view: 'billing' });
     }
     case 'report.opd': {
       const day = dateFrom(job.text) || today;

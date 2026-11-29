@@ -69,15 +69,15 @@ r.get('/print/slip/:id', async (req, res) => {
   const c = clinicPublic(staff.clinic_id);
   const slug = one('SELECT slug FROM clinic WHERE id = ?', staff.clinic_id)?.slug;
   const url = `${req.protocol}://${req.get('host')}/clinic/${slug}/app/#/login?phone=${a.phone}`;
-  const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  const qr = a.phone ? await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
   audit(staff, 'slip.print', 'appointment', a.id);
   const body = `<main class="slip">${header(c)}
   <div class="tok"><span>Token</span><b>${esc(a.token_no)}</b></div>
   <p class="who">${esc(a.patient)}</p>
   <p class="when">${esc(a.doctor)}<br>${esc(dayLabel(a.date))} · ${esc(label12(a.time))}</p>
-  <div class="qr">${qr}</div>
+  ${qr ? `<div class="qr">${qr}</div>
   <p class="steps">Scan with your phone camera → open → <b>Add to Home screen</b></p>
-  <p class="pin">${ph?.pin_plain_once ? `Your app PIN: <b>${esc(ph.pin_plain_once)}</b>` : (defaultPinIsLast4(staff.clinic_id) ? 'Your app PIN: the last 4 digits of your mobile number. You can change it in the app.' : 'Use your app PIN. Forgot it? Ask the desk.')}</p></main>`;
+  <p class="pin">${ph?.pin_plain_once ? `Your app PIN: <b>${esc(ph.pin_plain_once)}</b>` : (defaultPinIsLast4(staff.clinic_id) ? 'Your app PIN: the last 4 digits of your mobile number. You can change it in the app.' : 'Use your app PIN. Forgot it? Ask the desk.')}</p>` : '<p class="steps">Keep this slip and show it at the clinic.</p>'}</main>`;
   res.send(page(`Token ${a.token_no}`, body));
 });
 
@@ -120,11 +120,15 @@ r.get('/media/rx/:id.wav', (req, res) => {
   if (!staff || !rx || !['approved', 'superseded'].includes(rx.status) || !canSeePatient(staff, rx.patient_id) || !rx.voice_file || !fs.existsSync(rx.voice_file)) return res.status(404).end();
   res.sendFile(rx.voice_file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-store' }, acceptRanges: true });
 });
-r.get('/media/upload/:id', (req, res) => {
+r.get('/media/upload/:id', async (req, res, next) => {
   const staff = staffFromReq(req);
   const u = one('SELECT * FROM uploads WHERE id = ?', Number(req.params.id));
-  if (!staff || staff.role === 'desk' || !u?.file || !canSeePatient(staff, u.patient_id) || !fs.existsSync(u.file)) return res.status(404).end();
-  sendSafe(res, u);
+  if (!staff || staff.role === 'desk' || !u?.file || !canSeePatient(staff, u.patient_id)) return res.status(404).end();
+  try {
+    if (!(await sendSafe(res, u, staff.clinic_id))) res.status(404).end();
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default r;

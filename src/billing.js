@@ -197,22 +197,40 @@ export const billForAppointment = (appointmentId, clinicId) => {
   return b ? shapeBill(billRow(b.id, clinicId)) : null;
 };
 
+export function billingVisits(date, clinicId) {
+  return all(`SELECT a.id, a.token_no, a.time, p.name AS patient, b.status AS billStatus,
+      b.total_paise AS totalPaise, b.receipt_no AS receiptNo,
+      coalesce((SELECT sum(amount_paise) FROM payments WHERE bill_id = b.id AND status = 'verified'), 0) AS paidPaise,
+      (SELECT count(*) FROM payments WHERE bill_id = b.id AND status = 'pending') AS pending
+    FROM appointments a JOIN patients p ON p.id = a.patient_id AND p.clinic_id = a.clinic_id
+    JOIN doctors d ON d.id = a.doctor_id AND d.clinic_id = a.clinic_id
+    LEFT JOIN bills b ON b.id = (SELECT id FROM bills WHERE appointment_id = a.id AND clinic_id = a.clinic_id ORDER BY status = 'void', id DESC LIMIT 1)
+    WHERE a.clinic_id = ? AND a.date = ? AND (a.status NOT IN ('cancelled', 'no_show') OR b.id IS NOT NULL)
+    ORDER BY a.time, a.id`, clinicId, date);
+}
+
 // Owner's "Today" glance: verified collections by method, and outstanding across issued bills -
 // real ledger facts for this clinic only, never invented numbers and never another clinic's.
 export function dailyTotals(dateISO, clinicId) {
   const bills = all("SELECT id, total_paise FROM bills WHERE status = 'issued' AND clinic_id = ? AND date(issued_at, '+05:30') = date(?)", clinicId, dateISO);
   const byMethod = { cash: 0, upi: 0, card: 0, other: 0 };
-  let collectedTotal = 0;
   let outstandingTotal = 0;
   for (const b of bills) {
     const paid = collected(b.id);
-    collectedTotal += paid;
     outstandingTotal += Math.max(0, b.total_paise - paid);
   }
-  for (const p of all("SELECT method, amount_paise FROM payments p JOIN bills b ON b.id = p.bill_id WHERE p.status = 'verified' AND b.clinic_id = ? AND date(p.verified_at, '+05:30') = date(?)", clinicId, dateISO)) {
+  for (const p of all("SELECT method, amount_paise FROM payments p JOIN bills b ON b.id = p.bill_id WHERE p.status = 'verified' AND b.status = 'issued' AND b.clinic_id = ? AND date(p.verified_at, '+05:30') = date(?)", clinicId, dateISO)) {
     byMethod[p.method] = (byMethod[p.method] || 0) + p.amount_paise;
   }
-  return { date: dateISO, bills: bills.length, collectedPaise: collectedTotal, outstandingPaise: outstandingTotal, byMethodPaise: byMethod };
+  return { date: dateISO, bills: bills.length, collectedPaise: Object.values(byMethod).reduce((total, amount) => total + amount, 0), outstandingPaise: outstandingTotal, byMethodPaise: byMethod };
+}
+
+export function unpaidBills(clinicId) {
+  return one(`SELECT count(*) AS count, coalesce(sum(total_paise - paid), 0) AS outstandingPaise
+    FROM (SELECT total_paise,
+      coalesce((SELECT sum(amount_paise) FROM payments WHERE bill_id = b.id AND status = 'verified'), 0) AS paid
+      FROM bills b WHERE clinic_id = ? AND status = 'issued')
+    WHERE paid < total_paise`, clinicId);
 }
 
 export function receiptText(billId, clinicId) {

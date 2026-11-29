@@ -1,7 +1,5 @@
 // Patient + family API (the installable app). Only APPROVED clinical content is ever returned.
-import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import express from 'express';
 import { one, all, run, json, nowISO, DATA_DIR } from '../db.js';
 import { keys } from '../config.js';
@@ -17,7 +15,9 @@ import { detectRedFlag } from '../safety.js';
 import { staffAlert } from '../notices.js';
 import { todayISO, addDaysISO, label12 } from '../time.js';
 import { LANGS } from '../lang.js';
-import { ask, patientUpdates } from '../ask.js';
+import { patientUpdates } from '../ask.js';
+import { assistantInput, assistantTurn } from '../assistant.js';
+import { writeReport, readReport, discardReport } from '../report-storage.js';
 import { textToSpeech } from '../sarvam.js';
 import * as OTP from '../otp.js';
 import * as V from '../visits.js';
@@ -202,10 +202,11 @@ r.get('/events', A.requirePatient, (req, res) => subscribe(req, res, {
 // ---------- Today ----------
 r.get('/today', sel, (req, res) => {
   const today = todayISO();
-  const rows = all(`SELECT a.id FROM appointments a WHERE a.patient_id = ? AND a.date >= ? AND a.status NOT IN ('done','no_show')
-    ORDER BY a.date, a.time LIMIT 5`, req.patientId, today);
-  const cancelled = all(`SELECT a.id FROM appointments a WHERE a.patient_id = ? AND a.date >= ? AND a.status = 'cancelled' ORDER BY a.date, a.time LIMIT 3`, req.patientId, today);
-  const appts = rows.map((x) => S.getAppointment(x.id)).filter((a) => a.status !== 'cancelled').map((a) => ({
+  const clinicId = req.patientSession.clinic_id;
+  const rows = all(`SELECT a.id FROM appointments a WHERE a.clinic_id = ? AND a.patient_id = ? AND a.date >= ? AND a.status NOT IN ('done','no_show')
+    ORDER BY a.date, a.time LIMIT 5`, clinicId, req.patientId, today);
+  const cancelled = all(`SELECT a.id FROM appointments a WHERE a.clinic_id = ? AND a.patient_id = ? AND a.date >= ? AND a.status = 'cancelled' ORDER BY a.date, a.time LIMIT 3`, clinicId, req.patientId, today);
+  const appts = rows.map((x) => S.getAppointment(x.id, clinicId)).filter((a) => a && a.status !== 'cancelled').map((a) => ({
     id: a.id, date: a.date, time: a.time, label: a.label, token: a.token_no, doctor: a.doctor, doctorId: a.doctor_id, status: a.status, checkedIn: !!a.checked_in_at, canCancel: !a.checked_in_at && ['registered', 'vitals', 'waiting'].includes(a.status),
     urgent: !!a.red_flag, needsConfirmation: !!a.needs_confirmation, movedFrom: a.moved_from, moveReason: a.move_reason,
     wait: a.date === today ? S.waitFor(a.id) : null,
@@ -215,7 +216,7 @@ r.get('/today', sel, (req, res) => {
   const meds = medsToday(req.patientId);
   res.json({
     today, appointments: appts,
-    cancelled: cancelled.map((x) => S.getAppointment(x.id)).map((a) => ({ id: a.id, date: a.date, label: a.label, doctor: a.doctor, reason: a.cancel_reason })),
+    cancelled: cancelled.map((x) => S.getAppointment(x.id, clinicId)).filter(Boolean).map((a) => ({ id: a.id, date: a.date, label: a.label, doctor: a.doctor, reason: a.cancel_reason })),
     rxReadyToday: latestRx && new Date(latestRx.approved_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today ? latestRx : null,
     nextMeds: meds.groups.find((g) => g.meds.some((m) => m.state === 'now')) || null,
     runningOut: meds.supply.filter((s) => s.alert),
@@ -340,16 +341,13 @@ r.post('/meds/times', sel, wrap((req, res) => { setReminderTimes(req.patientId, 
 
 // ---------- Ask (voice or text) ----------
 r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  let text = req.body?.text;
-  if (Buffer.isBuffer(req.body)) {
-    if (!keys.sarvam) return res.status(503).json({ error: 'key not set', code: 'key_not_set' });
-    try { text = (await speechToText(req.body)).transcript; } catch { return res.json({ status: 'unclear', providerDown: true }); }
-  }
-  const out = await ask(req.patientId, text);
+  const input = await assistantInput(req.body);
+  if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
+  const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
   const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
   let audio = null;
   if (keys.sarvam && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
-  res.json({ heard: text, ...out, lang: p.lang, audio });
+  res.json({ heard: input.text, ...out, lang: p.lang, audio });
 }));
 r.get('/updates', sel, (req, res) => res.json({ updates: patientUpdates(req.patientId) }));
 
@@ -363,8 +361,9 @@ r.post('/notices/read', sel, (req, res) => {
 });
 
 // ---------- Uploads (JPG/PNG/PDF ≤ 10 MB; voice ≤ 60 s, transcribed then deleted) ----------
+const reportDir = path.join(DATA_DIR, 'uploads');
 const MIME = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
-r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'application/pdf'], limit: '10mb' }), wrap((req, res) => {
+r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'application/pdf'], limit: '10mb' }), wrap(async (req, res) => {
   const mime = req.headers['content-type'];
   if (!MIME[mime]) throw new S.AppError('bad_type', 'Only photos (JPG, PNG) or PDF files.', 415);
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw new S.AppError('empty', 'The file is empty.');
@@ -378,14 +377,14 @@ r.post('/uploads', sel, express.raw({ type: ['image/jpeg', 'image/png', 'applica
   } catch {
     throw new S.AppError('bad_title', 'Enter a valid title for the report.');
   }
-  const file = path.join(DATA_DIR, 'uploads', `${crypto.randomUUID()}.${MIME[mime]}`);
   const p = one('SELECT name FROM patients WHERE id = ?', req.patientId);
-  fs.writeFileSync(file, req.body, { flag: 'wx', mode: 0o600 });
+  const owner = { clinicId: req.patientSession.clinic_id, patientId: req.patientId };
+  const file = await writeReport(req.body, { ...owner, directory: reportDir, extension: MIME[mime] });
   try {
     run(`INSERT INTO uploads (patient_id, kind, title, file, mime, size, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
       req.patientId, mime === 'application/pdf' ? 'pdf' : 'image', title, file, mime, req.body.length, 'patient', `${p.name} (app)`, nowISO());
   } catch (error) {
-    fs.rmSync(file, { force: true });
+    await discardReport(file, owner).catch(() => console.warn('Unable to discard an unlinked report.'));
     throw error;
   }
   emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
@@ -409,18 +408,20 @@ r.post('/uploads/voice', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wr
   emit('uploads', { patientId: req.patientId }, { staff: true, clinicId: req.patientSession.clinic_id });
   res.json({ ok: true, transcript: text, redFlag: flag });
 }));
-r.get('/uploads/:id/file', sel, wrap((req, res) => {
-  const u = one('SELECT * FROM uploads WHERE id = ? AND patient_id = ?', Number(req.params.id), req.patientId);
-  if (!u?.file || !fs.existsSync(u.file)) throw new S.AppError('not_found', 'Not found.', 404);
-  sendSafe(res, u);
+r.get('/uploads/:id/file', sel, wrap(async (req, res) => {
+  const upload = one('SELECT * FROM uploads WHERE id = ? AND patient_id = ?', Number(req.params.id), req.patientId);
+  if (!upload?.file || !(await sendSafe(res, upload, req.patientSession.clinic_id))) throw new S.AppError('not_found', 'Not found.', 404);
 }));
 
-export function sendSafe(res, u) {
-  res.setHeader('Content-Type', u.mime || 'application/octet-stream');
+export async function sendSafe(res, upload, clinicId) {
+  const data = await readReport(upload.file, { clinicId, patientId: upload.patient_id, directory: reportDir });
+  if (!data) return false;
+  res.setHeader('Content-Type', upload.mime || 'application/octet-stream');
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
-  fs.createReadStream(u.file).pipe(res);
+  res.send(data);
+  return true;
 }
 
 export { adherence };

@@ -133,7 +133,7 @@ function navLabel(n) {
   if (n.open) return 'Open appointment';
   if (n.view === 'register') return 'Open registration';
   if (n.view === 'consult') return n.appointmentId ? 'Open patient' : 'Open my queue';
-  return { opd: 'Open OPD Command Center', queue: 'Open queue', today: 'Open Today', calendar: 'Open calendar', calls: 'Open call list', export: 'Open export', vitals: 'Open Vitals Mode' }[n.view] || 'Open';
+  return { opd: 'Open front desk', billing: 'Open Billing', queue: 'Open queue', today: 'Open Today', calendar: 'Open calendar', calls: 'Open call list', export: 'Open export', vitals: 'Open Vitals Mode' }[n.view] || 'Open';
 }
 function go(n) {
   close();

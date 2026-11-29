@@ -4,6 +4,7 @@ import { createRecorder } from './voice.js';
 import { tr } from './patient-i18n.js';
 
 const root = $('#root');
+const PATIENT_VIEWS = ['today', 'appointments', 'meds', 'visits', 'notices'];
 const S = { me: null, lang: 'en-IN', view: 'today', data: {}, offline: false, unread: 0, sheet: null, playing: null };
 const t = (k, v) => tr(S.lang, k, v);
 const LANGS = [['te-IN', 'తెలుగు'], ['hi-IN', 'हिन्दी'], ['kn-IN', 'ಕನ್ನಡ'], ['en-IN', 'English']];
@@ -163,7 +164,7 @@ function offlineShell(err) {
 let stopLive = null;
 function start() {
   S.view = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'today';
-  if (!['today', 'meds', 'visits', 'notices'].includes(S.view)) S.view = 'today';
+  if (!PATIENT_VIEWS.includes(S.view)) S.view = 'today';
   document.documentElement.lang = S.lang.slice(0, 2);
   stopLive?.();
   stopLive = live('/api/patient/events', onLive, (ok) => { S.offline = !ok && !navigator.onLine; });
@@ -182,7 +183,7 @@ async function refresh() {
   try {
     const v = S.view;
     const [main, today] = await Promise.all([
-      v === 'today' ? null : api(`/api/patient/${v === 'meds' ? 'meds' : v === 'visits' ? 'visits' : 'notices'}`),
+      v === 'today' || v === 'appointments' ? null : api(`/api/patient/${v === 'meds' ? 'meds' : v === 'visits' ? 'visits' : 'notices'}`),
       api('/api/patient/today'),
     ]);
     if (S.me !== current) return;
@@ -202,16 +203,17 @@ async function refresh() {
 function draw() {
   const c = S.me.clinic;
   const p = S.me.current;
-  const views = { today: viewToday, meds: viewMeds, visits: viewVisits, notices: viewNotices };
+  const views = { today: viewToday, appointments: viewAppointments, meds: viewMeds, visits: viewVisits, notices: viewNotices };
   mount(root, html`
     <header class="p-head"><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
       <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="profile" aria-label="${t('profile')}">${ic('user', 's')} ${p.name} · ${S.me.people.length > 1 ? t('switch') : t('profile')}</button></div>
+      <button class="btn ghost icon patient-notices" data-act="go" data-v="notices" aria-label="${t('notices')}${S.unread ? ` (${S.unread})` : ''}" title="${t('notices')}" aria-current="${S.view === 'notices' ? 'page' : 'false'}">${ic('bell')}${S.unread ? html`<span class="dot" aria-hidden="true">${S.unread}</span>` : ''}</button>
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
+      <button class="p-btn primary patient-assistant" data-act="askOpen">${ic('mic')}<span>${t('askTitle')}</span></button>
       ${(views[S.view] || viewToday)()}</main>
-    <button class="ask-fab" data-act="askOpen" aria-label="${t('askTitle')}">${ic('mic', 'l')}<span>${t('ask')}</span></button>
-    <nav class="p-nav" aria-label="Main">${[['today', 'home'], ['meds', 'pill'], ['visits', 'file'], ['notices', 'bell']].map(([v, i]) => html`<a href="#/${v}" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${ic(i)}<span>${t(v)}</span>${v === 'notices' && S.unread ? html`<span class="dot">${S.unread}</span>` : ''}</a>`)}</nav>
+    <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
 }
 
@@ -222,9 +224,7 @@ function viewToday() {
   const a = d.appointments[0];
   const out = [];
   if (a) out.push(apptCard(a, d.today));
-  d.appointments.slice(1).forEach((x) => out.push(html`<div class="p-card"><div class="p-row"><span class="tok">${x.token}</span><div class="grow"><b>${x.doctor}</b><div class="muted small">${day(x.date)} · ${x.label}</div></div></div>
-    ${x.canCancel ? html`<div class="p-row" style="flex-wrap:wrap"><button class="p-btn" data-act="pickTime" data-id="${x.id}">${t('pickAnother')}</button><button class="p-btn ghost" data-act="cancelAppt" data-id="${x.id}">${t('cancelVisit')}</button></div>` : ''}</div>`));
-  for (const cx of d.cancelled) out.push(html`<div class="p-card" style="border-color:var(--line)"><div class="p-row">${ic('ban')}<div><b>${t('cancelled')}</b><div class="muted small">${cx.doctor} · ${day(cx.date)} ${cx.label}${cx.reason ? ` · ${cx.reason}` : ''}</div></div></div></div>`);
+  if (d.appointments.length > 1 || d.cancelled.length) out.push(html`<button class="p-btn" data-act="go" data-v="appointments">${ic('calendar')} ${t('appointmentsNav')}</button>`);
   if (!a) out.push(html`<div class="p-card"><h2>${ic('calendar')} ${t('noVisit')}</h2><button class="p-btn primary" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`);
   else out.push(html`<button class="p-btn primary block" data-act="book">${ic('plus')} ${t('bookVisit')}</button>`);
   if (d.rxReadyToday) out.push(html`<div class="p-card" style="border-color:#B3CDF4;background:var(--primary-soft)"><h2>${ic('checkCircle')} ${t('rxReady')}</h2><p class="muted">${d.rxReadyToday.doctor}</p>
@@ -238,6 +238,18 @@ function viewToday() {
     <button class="p-btn" data-act="voiceNote">${ic('mic')} ${t('recordVoice')}</button></div></div>`);
   out.push(installCard());
   return out;
+}
+
+function viewAppointments() {
+  const d = S.data.today;
+  if (!d) return html`<div class="skel" style="height:160px;border-radius:18px"></div>`;
+  return [
+    ...d.appointments.map((appointment) => apptCard(appointment, d.today)),
+    ...d.cancelled.map((appointment) => html`<div class="p-card"><div class="p-row">${ic('ban')}<div>
+      <b>${t('cancelled')}</b><div class="muted small">${appointment.doctor} · ${day(appointment.date)} · ${appointment.label}${appointment.reason ? ` · ${appointment.reason}` : ''}</div>
+    </div></div></div>`),
+    html`<div class="p-card"><button class="p-btn primary block" data-act="book">${ic('plus')} ${t('bookVisit')}</button></div>`,
+  ];
 }
 
 function apptCard(a, today) {
@@ -278,8 +290,11 @@ function installCard() {
   let dismissed = false;
   try { dismissed = localStorage.getItem('bd_install_dismissed') === '1'; } catch { /* ignore */ }
   if (standalone || dismissed) return '';
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  return html`<div class="p-card install-card"><h2>${ic('smartphone')} ${t('install')}</h2>${ios ? html`<p>${t('installIOS')}</p>` : ''}
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /android/i.test(navigator.userAgent);
+  if (!ios && !android && !deferredInstall) return '';
+  return html`<div class="p-card install-card"><h2>${ic('smartphone')} ${t('install')}</h2>${ios ? html`<p>${t('installIOS')}</p>` : !deferredInstall ? html`<p>${t('installAndroid')}</p>` : ''}
     <div class="p-row">${!ios && deferredInstall ? html`<button class="p-btn primary" data-act="install">${ic('download')} ${t('installBtn')}</button>` : ''}<button class="p-btn ghost" data-act="dismissInstall">${t('dismiss')}</button></div></div>`;
 }
 
@@ -471,7 +486,7 @@ async function pickTime(id) {
 }
 
 // Calendar booking: doctor → day (next 14) → free time → optional reason → confirm. Only real free slots are shown;
-// the clinic's walk-in share is held back by the server. Also used to confirm a Sahayak voice proposal.
+// the clinic's walk-in share is held back by the server. Also used to confirm a Bharat Doctor voice proposal.
 const BK = { opts: null, date: null, sel: null, reason: '', done: null, busy: false };
 async function bookSheet(doctorId, preset = null) {
   Object.assign(BK, { opts: null, date: preset?.date || null, sel: preset || null, reason: BK.reason && preset ? BK.reason : '', done: null, busy: false });
@@ -678,7 +693,7 @@ delegate(root, {
   selBook: (b) => { BK.reason = $('#bk-reason')?.value ?? BK.reason; BK.sel = { date: b.dataset.date, time: b.dataset.time }; paintBook(); },
   doBook: () => doBook('calendar'),
   bookedQr: (b) => { closeSheet(); S.view = 'today'; history.replaceState(null, '', '#/today'); refresh().then(() => $(`[data-act=showQr][data-id="${b.dataset.id}"]`)?.click()); },
-  // Sahayak voice booking: a proposal becomes a booking only after the patient taps a time AND Confirm.
+  // Bharat Doctor voice booking: a proposal becomes a booking only after the patient taps a time AND Confirm.
   askPick: (b) => { A.pick = Number(b.dataset.i); askSheet(); },
   askBook: async () => {
     const x = A.res?.proposals?.[A.pick];
@@ -711,7 +726,13 @@ delegate(root, {
   },
   voiceNote: () => voiceSheet(),
   recVoice: () => S.voiceRec?.(),
-  install: async () => { deferredInstall?.prompt(); deferredInstall = null; draw(); },
+  install: async () => {
+    const prompt = deferredInstall;
+    if (!prompt) return;
+    deferredInstall = null;
+    try { await prompt.prompt(); } catch { /* The browser menu remains available. */ }
+    if (S.me?.current) draw();
+  },
   dismissInstall: () => { try { localStorage.setItem('bd_install_dismissed', '1'); } catch { /* ignore */ } draw(); },
 });
 root.addEventListener('change', async (e) => {
@@ -810,7 +831,7 @@ window.addEventListener('pagehide', (event) => {
 window.addEventListener('pageshow', (event) => { if (event.persisted) boot(); });
 window.addEventListener('hashchange', () => {
   const v = location.hash.replace(/^#\/?/, '').split('/')[0];
-  if (S.me?.current && ['today', 'meds', 'visits', 'notices'].includes(v) && v !== S.view) { S.view = v; draw(); refresh(); }
+  if (S.me?.current && PATIENT_VIEWS.includes(v) && v !== S.view) { S.view = v; draw(); refresh(); }
 });
 
 boot();

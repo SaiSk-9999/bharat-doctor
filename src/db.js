@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS phones (
   PRIMARY KEY (clinic_id, phone)
 );
 CREATE TABLE IF NOT EXISTS patients (
-  id INTEGER PRIMARY KEY, phone TEXT NOT NULL, name TEXT NOT NULL, age INTEGER, gender TEXT,
+  id INTEGER PRIMARY KEY, phone TEXT, name TEXT NOT NULL, age INTEGER, gender TEXT,
   lang TEXT NOT NULL DEFAULT 'en-IN', conditions TEXT, allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
   medicines TEXT NOT NULL DEFAULT '[]', reminder_times TEXT NOT NULL DEFAULT '{"m":"08:00","a":"14:00","n":"21:00"}',
   created_at TEXT NOT NULL,
@@ -132,20 +132,22 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 `);
 
-// SQLite cannot remove the original single-clinic constraint with ALTER TABLE.
-const clinicSchema = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'clinic'");
-const singleClinicCheck = /\s+CHECK\s*\(\s*id\s*=\s*1\s*\)/i;
-if (singleClinicCheck.test(clinicSchema.get().sql)) {
+// Rebuild legacy tables whose old constraints cannot be removed with ALTER TABLE.
+function removeLegacyConstraint(table, constraint) {
+  const schema = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?");
+  if (!constraint.test(schema.get(table).sql)) return;
+  const replacement = table + '_upgrade';
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN IMMEDIATE');
   try {
-    const legacyClinicSql = clinicSchema.get().sql;
-    if (singleClinicCheck.test(legacyClinicSql)) {
-      const dependentSql = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name = 'clinic' AND type IN ('index','trigger') AND sql IS NOT NULL").all();
-      db.exec(legacyClinicSql.replace(/^CREATE TABLE clinic\b/i, 'CREATE TABLE clinic_upgrade').replace(singleClinicCheck, ''));
-      db.exec('INSERT INTO clinic_upgrade SELECT * FROM clinic; DROP TABLE clinic; ALTER TABLE clinic_upgrade RENAME TO clinic;');
-      for (const entry of dependentSql) db.exec(entry.sql);
-      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Clinic migration failed foreign key check');
+    const sql = schema.get(table).sql;
+    if (constraint.test(sql)) {
+      const dependents = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name = ? AND type IN ('index','trigger') AND sql IS NOT NULL").all(table);
+      const tableName = new RegExp(`^CREATE TABLE (?:"${table}"|${table})(?=\\s|\\()`, 'i');
+      db.exec(sql.replace(tableName, 'CREATE TABLE ' + replacement).replace(constraint, ''));
+      db.exec(`INSERT INTO ${replacement} SELECT * FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${replacement} RENAME TO ${table};`);
+      for (const entry of dependents) db.exec(entry.sql);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error(`${table} migration failed foreign key check`);
     }
     db.exec('COMMIT');
   } catch (error) {
@@ -155,6 +157,7 @@ if (singleClinicCheck.test(clinicSchema.get().sql)) {
     db.exec('PRAGMA foreign_keys = ON');
   }
 }
+removeLegacyConstraint('clinic', /\s+CHECK\s*\(\s*id\s*=\s*1\s*\)/i);
 
 // Additive migrations for databases created before a column existed.
 const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -212,7 +215,7 @@ if (!hasCol('phones', 'clinic_id')) {
           AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.phone = ph.phone AND p.clinic_id != 1);
       INSERT OR IGNORE INTO phones_v5 (clinic_id,phone) SELECT DISTINCT clinic_id,phone FROM patients;
       CREATE TABLE patients_v5 (
-        id INTEGER PRIMARY KEY, phone TEXT NOT NULL, name TEXT NOT NULL, age INTEGER, gender TEXT,
+        id INTEGER PRIMARY KEY, phone TEXT, name TEXT NOT NULL, age INTEGER, gender TEXT,
         lang TEXT NOT NULL DEFAULT 'en-IN', conditions TEXT, allergies TEXT, allergies_status TEXT NOT NULL DEFAULT 'unknown',
         medicines TEXT NOT NULL DEFAULT '[]', reminder_times TEXT NOT NULL DEFAULT '{"m":"08:00","a":"14:00","n":"21:00"}',
         created_at TEXT NOT NULL, clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id),
@@ -237,6 +240,7 @@ if (!hasCol('phones', 'clinic_id')) {
     db.exec('PRAGMA foreign_keys = ON');
   }
 }
+removeLegacyConstraint('patients', /(?<=\bphone\s+TEXT)\s+NOT NULL\b/i);
 if (!hasCol('patient_sessions', 'clinic_id')) db.exec('ALTER TABLE patient_sessions ADD COLUMN clinic_id INTEGER NOT NULL DEFAULT 1 REFERENCES clinic(id); DELETE FROM patient_sessions;');
 db.exec('CREATE INDEX IF NOT EXISTS patients_clinic_phone ON patients(clinic_id,phone)');
 

@@ -258,6 +258,15 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.deepEqual(findByToken('999', null, clinicB.id), []);
   run('DELETE FROM appointments WHERE id = ?', mismatched);
 
+  const patientResultsB = await (await staffB('/api/patients/search?q=Second')).json();
+  assert.deepEqual(patientResultsB.people.map((person) => person.id), [visitB.patientId]);
+  assert.deepEqual(patientResultsB.people[0].visits.map((visit) => visit.id), [idB]);
+  assert.equal(patientResultsB.people[0].phone, undefined);
+  assert.deepEqual(ok(await desk('/api/patients/search?q=Second'), 'Clinic A patient search').people, []);
+  const billVisitsB = await (await staffB(`/api/billing/visits?date=${TUE}`)).json();
+  assert.deepEqual(billVisitsB.visits.map((visit) => visit.id), [idB]);
+  assert.ok(ok(await desk(`/api/billing/visits?date=${TUE}`), 'Clinic A billing workspace').visits.every((visit) => visit.id !== idB));
+
   const overviewB = await (await staffB(`/api/owner/overview?date=${TUE}`)).json();
   assert.equal(overviewB.summary.total, 1);
   assert.deepEqual(overviewB.perDoctor.map((entry) => entry.doctor.id), [docB.id]);
@@ -267,6 +276,23 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   const auditA = ok(await doctor('/api/audit?q=fixture.clinic_b'), 'Clinic A audit');
   assert.match(JSON.stringify(auditB), /fixture\.clinic_b/);
   assert.doesNotMatch(JSON.stringify(auditA), /fixture\.clinic_b/);
+
+  const bills = await import('../src/billing.js');
+  const bill = bills.ensureDraft(idB, clinicB.id, actor);
+  bills.setItems(bill.id, clinicB.id, [{ name: 'Fixture consultation', unitPricePaise: 25000 }], actor);
+  bills.issueBill(bill.id, clinicB.id, actor);
+  const paymentActor = { name: 'Fixture payment recorder', role: 'desk', clinic_id: clinicB.id };
+  const pays = bills.recordPayment(bill.id, clinicB.id, { amountPaise: 20000, method: 'upi', reference: 'fixture-upi' }, paymentActor);
+  const unpaid = await (await staffB('/api/voice/command', { text: 'Which bills are unpaid?' })).json();
+  assert.equal(unpaid.status, 'answer');
+  assert.match(JSON.stringify(unpaid.items), /250\.00/);
+  bills.verifyPayment(pays.payments[0].id, clinicB.id, actor);
+  const query = { text: 'How much confirmed UPI did we receive today?' };
+  const collectionsB = await (await staffB('/api/voice/command', query)).json();
+  assert.equal(collectionsB.status, 'answer');
+  assert.match(JSON.stringify(collectionsB.items), /200\.00/);
+  const collectionsA = ok(await desk('/api/voice/command', query), 'Clinic A collections');
+  assert.equal(collectionsA.items[0].value, '₹0.00');
 
   const voiceB = await (await staffB('/api/voice/command', { text: `Token ${visitB.appointment.token_no}. BP 130 by 80, sugar 120, weight 64` })).json();
   assert.equal(voiceB.status, 'preview');
@@ -334,4 +360,32 @@ test('staff clinical routes keep two clinics’ records isolated', async () => {
   assert.equal(one("SELECT 1 FROM notes WHERE text = 'Unexpected note'"), undefined);
   assert.equal(one('SELECT opened_at FROM uploads WHERE id = ?', uploadId).opened_at, null);
   ok(await doctor(`/api/uploads/${uploadId}/open`, {}), 'owner can mark their own upload opened');
+});
+
+test('desk can register and print a token for a patient without a mobile number', async () => {
+  const phonesBefore = one('SELECT count(*) AS n FROM phones').n;
+  const arrival = { phone: null, name: 'No Mobile Fixture', doctorId: 1, date: TUE, time: '11:30', complaint: 'Fixture visit' };
+  const visit = ok(await desk('/api/appointments', arrival), 'register without a contact');
+  assert.equal(visit.printablePin, null);
+  assert.equal(visit.appointment.phone, null);
+  assert.equal(one('SELECT count(*) AS n FROM phones').n, phonesBefore);
+
+  const match = ok(await desk('/api/patients/search?q=No%20Mobile'), 'find unlinked patient').people[0];
+  assert.equal(match.id, visit.patientId);
+  assert.equal(match.phoneLast4, null);
+  assert.equal((await desk(`/api/appointments/${visit.appointment.id}/reset-pin`, {})).status, 409);
+  const duplicate = await desk('/api/appointments', { ...arrival, patientId: visit.patientId });
+  assert.equal(duplicate.body.code, 'duplicate');
+  const consult = ok(await doctor(`/api/consult/${visit.appointment.id}`), 'read no-phone clinical workspace');
+  assert.equal(consult.patient.name, 'No Mobile Fixture');
+
+  const token = await fetch(base + `/print/slip/${visit.appointment.id}`, { headers: { cookie: 'bd_staff=circle-clinic-b' } });
+  assert.equal(token.status, 404);
+  // Use the original desk client's authorized session for the print view.
+  run('INSERT INTO staff_sessions (token, staff_id, created_at) VALUES (?, ?, ?)', 'fixture-print-session', 4, Date.now());
+  const slip = await fetch(base + `/print/slip/${visit.appointment.id}`, { headers: { cookie: 'bd_staff=fixture-print-session' } });
+  assert.equal(slip.status, 200);
+  const html = await slip.text();
+  assert.match(html, /Keep this slip/);
+  assert.doesNotMatch(html, /Add to Home screen|Your app PIN/);
 });

@@ -60,15 +60,15 @@ async function draw(quiet) {
     <div class="grid2" style="align-items:start">
       <section class="card"><div class="card-h">${ic('clipboard')}<h3 class="grow">Day summary</h3><span class="xs faint">${dateLabel(date)}</span></div>
         <div class="card-b"><div class="kpis" style="grid-template-columns:repeat(2,1fr)">
-          ${kpi('Patients', s.total, `${s.seen} seen · ${s.viaKiosk} via Sahayak`)}${kpi('New vs repeat', `${s.newPatients} / ${s.repeatPatients}`, 'first visit vs returning')}
+          ${kpi('Patients', s.total, `${s.seen} seen · ${s.viaKiosk} via kiosk`)}${kpi('New vs repeat', `${s.newPatients} / ${s.repeatPatients}`, 'first visit vs returning')}
           ${kpi('Prescriptions approved', s.rxApproved)}${kpi('Voice notes played', s.voiceNotesPlayed, s.rxApproved ? `of ${s.rxApproved} prescriptions today` : '')}
           ${kpi('Glance before consult', s.glanceBeforeConsult ? `${s.glanceBeforeConsult.percent}%` : '—', s.glanceBeforeConsult ? `of ${s.glanceBeforeConsult.of} consultations · target 70%` : 'No consultations yet')}
           ${kpi('Doses marked taken', s.adherenceAvg ? `${s.adherenceAvg.percent}%` : '—', s.adherenceAvg ? `self-reported · ${s.adherenceAvg.patients} patients, 30 days` : 'No app data yet')}
         </div></div></section>
       <section class="card"><div class="card-h">${ic('sparkle')}<h3 class="grow">Effort saved · measured today</h3><span class="xs faint">from real events, not targets</span></div>
         <div class="card-b"><div class="kpis" style="grid-template-columns:repeat(2,1fr)">
-          ${kpi('Sahayak check-ins', s.roi.kioskCompleted, s.roi.kioskCompleted ? `${s.roi.kioskUnassisted} without staff help` : 'None yet today')}
-          ${kpi('Sahayak time (median)', s.roi.kioskMedianSecReturning != null || s.roi.kioskMedianSecNew != null ? `${s.roi.kioskMedianSecReturning ?? '—'}s / ${s.roi.kioskMedianSecNew ?? '—'}s` : '—', 'returning / new · target 60s / 120s')}
+          ${kpi('Bharat Doctor check-ins', s.roi.kioskCompleted, s.roi.kioskCompleted ? `${s.roi.kioskUnassisted} without staff help` : 'None yet today')}
+          ${kpi('Kiosk time (median)', s.roi.kioskMedianSecReturning != null || s.roi.kioskMedianSecNew != null ? `${s.roi.kioskMedianSecReturning ?? '—'}s / ${s.roi.kioskMedianSecNew ?? '—'}s` : '—', 'returning / new · target 60s / 120s')}
           ${kpi('Voice requests', s.roi.voiceCommands, `${s.roi.voiceExecuted} actions done · ${s.roi.voiceAnswered} answered · ${s.roi.voiceClarified} clarified · ${s.roi.voiceRejected} refused`)}
           ${kpi('Vitals entered by voice', `${s.roi.vitalsByVoice}`, `${s.roi.vitalsManual} typed`)}
           ${kpi('Prescription prep (median)', s.roi.rxMedianSec != null ? `${s.roi.rxMedianSec}s` : '—', 'draft opened → approved · target 30s')}
