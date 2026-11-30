@@ -4,7 +4,7 @@ import { one, all, run, json, nowISO, track } from './db.js';
 import { keys } from './config.js';
 import { llmJSON } from './understand.js';
 import { detectRedFlag, asksAdvice } from './safety.js';
-import { t, whenSpoken, dateSpoken, LANG_EN } from './lang.js';
+import { t, whenSpoken, dateSpoken, LANG_EN, LANGS } from './lang.js';
 import { waitFor, getAppointment, flagTodayUrgent } from './schedule.js';
 import { activeItems } from './meds.js';
 import { parsePattern } from './lang.js';
@@ -52,10 +52,10 @@ update.report=has a new report; book=book a visit. Return JSON {"intent": "..."}
 
 const SLOT_OF = (s) => (/night|tonight|రాత్రి|रात|ರಾತ್ರಿ/.test(s) ? 'n' : /afternoon|మధ్యాహ్నం|दोपहर|ಮಧ್ಯಾಹ್ನ/.test(s) ? 'a' : /morning|ఉదయం|सुबह|ಬೆಳಿಗ್ಗೆ/.test(s) ? 'm' : null);
 
-export async function ask(patientId, text) {
+export async function ask(patientId, text, replyLang) {
   const t0 = Date.now();
   const p = one('SELECT * FROM patients WHERE id = ?', patientId);
-  const L = p.lang;
+  const L = LANGS.includes(replyLang) ? replyLang : p.lang;
   const say = (key, vars) => t(key, L, vars);
   const said = String(text || '').trim();
   if (!said) return { status: 'unclear', text: say('noisy') };

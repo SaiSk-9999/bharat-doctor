@@ -16,10 +16,10 @@ app.use((err,req,res,next) => res.status(err.status||500).json({code:err.code,er
 const server = app.listen(0);
 const base = 'http://127.0.0.1:'+server.address().port;
 const realFetch = globalThis.fetch;
-let transcript = '', ttsCalls = [], failTts = false;
+let transcript = '', sttLocale = 'en-IN', ttsCalls = [], failTts = false;
 const fakeAudio = 'UklGRgAAAAA=';
 globalThis.fetch = async (url,opts) => {
-  if (String(url).endsWith('api.sarvam.ai/speech-to-text')) return new Response(JSON.stringify({transcript,language_code:'en-IN'}));
+  if (String(url).endsWith('api.sarvam.ai/speech-to-text')) return new Response(JSON.stringify({transcript,language_code:sttLocale}));
   if (String(url).endsWith('api.sarvam.ai/text-to-speech')) {
     ttsCalls.push(JSON.parse(opts.body));
     return failTts ? new Response('fictional outage',{status:503}) : new Response(JSON.stringify({audios:[fakeAudio]}));
@@ -71,6 +71,46 @@ test('voice-mode example receives real provider audio; failed provider leaves re
     assert.equal(fallback.status,'answer');assert.equal(fallback.audio,null);assert.equal(fallback.speechProvider,'browser-fallback');
     assert.ok(fallback.speechText);
   } finally { failTts=false; }
+});
+test('Hindi and Hinglish owner questions use Hindi Sarvam speech with the exact DB values, then switch back to English', async()=>{
+  const call=await login(1,'1111');
+  for (const [query, intent] of [
+    ['आज कितने मरीज़ इंतज़ार कर रहे हैं?', 'count.waiting'],
+    ['Aaj kitne OPD hue?', 'report.opd'],
+    ['आज कितना कलेक्शन हुआ?', 'billing.collections'],
+    ['Aaj kitna collection hua?', 'billing.collections'],
+  ]) {
+    sttLocale = 'en-IN'; // even when the provider mislabels code mixing as English
+    const result=await call('/api/voice/command',query,true);
+    assert.equal(result.status,'answer');
+    assert.equal(result.intent,intent);
+    assert.equal(result.speechLang,'hi-IN');
+    assert.equal(ttsCalls.at(-1).target_language_code,'hi-IN');
+    assert.match(result.speechText,/[\u0900-\u097f]/u);
+    assert.equal(result.audio,fakeAudio);
+    if(intent==='billing.collections') assert.ok(result.speechText.includes(result.items[0].value));
+  }
+  const english=await call('/api/voice/command','How many patients are waiting?',true);
+  assert.equal(english.speechLang,'en-IN');
+});
+test('desk and doctor reply in detected language, and confirmation keeps the conversation locale', async()=>{
+  const desk=await login(4,'4444');
+  sttLocale='hi-IN';
+  const preview=await desk('/api/voice/command','Dr. Rao is 30 minutes late',true);
+  assert.equal(preview.status,'preview');assert.equal(preview.speechLang,'hi-IN');
+  assert.match(preview.speechText,/हाँ/);
+  sttLocale='en-IN';
+  const done=await desk('/api/voice/command/'+preview.id+'/reply','yes',true);
+  assert.equal(done.status,'done');assert.equal(done.speechLang,'hi-IN');
+  const doctor=await login(2,'2222');
+  sttLocale='te-IN';
+  const telugu=await doctor('/api/voice/command','ఎంత మంది వేచి ఉన్నారు?',true);
+  assert.equal(telugu.status,'answer');assert.equal(telugu.speechLang,'te-IN');
+  assert.match(telugu.speechText,/[\u0c00-\u0c7f]/u);
+  sttLocale='kn-IN';
+  const kannada=await doctor('/api/voice/command','ಎಷ್ಟು ರೋಗಿಗಳು ಕಾಯುತ್ತಿದ್ದಾರೆ?',true);
+  assert.equal(kannada.status,'answer');assert.equal(kannada.speechLang,'kn-IN');
+  sttLocale='en-IN';
 });
 test('staff audio output respects an exhausted clinic and client plays Sarvam before fallback', async()=>{
   const desk=one('SELECT * FROM staff WHERE id=4');

@@ -1,3 +1,4 @@
+import { speechLocale } from './assistant-language.js';
 // The intake conversation: used by the waiting-room kiosk (books automatically)
 // and by the desk's voice backup (fills the desk form). Short, one question at a time,
 // skips anything already known, and safety rules run on every utterance first.
@@ -96,8 +97,8 @@ export async function turn(s, input) {
 
   if (text) {
     // Language follows the patient: provider label, else the script they used.
-    const spoken = LANGS.includes(input.sttLang) ? input.sttLang : detectLang(text, s.lang);
-    if (spoken !== s.lang && text.split(/\s+/).length >= 2 && !(spoken === 'en-IN' && s.lang !== 'en-IN' && text.length < 12)) {
+    const spoken = speechLocale(text, input.sttLang, s.lang);
+    if (spoken !== s.lang && (text.split(/\s+/).length >= 2 || (spoken !== 'en-IN' && /[\u0900-\u097f\u0c00-\u0cff]/u.test(text))) && !(spoken === 'en-IN' && s.lang !== 'en-IN' && text.length < 12)) {
       s.lang = spoken;
     }
     s.transcript.push({ who: 'patient', text, lang: spoken });

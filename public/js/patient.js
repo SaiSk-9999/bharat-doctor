@@ -698,21 +698,23 @@ async function openPatientAssistant(sample = '') {
 async function replyToBooking(input, epoch) {
   A.state = 'thinking'; A.hint = null; askSheet();
   try {
-    const reply = input instanceof Blob ? await api('/api/patient/ask/reply', { method: 'POST', raw: input, headers: { 'Content-Type':'audio/wav' } }) : await api('/api/patient/ask/reply', { method: 'POST', body: input });
+    const replyUrl = '/api/patient/ask/reply?lang=' + encodeURIComponent(A.res?.lang || S.lang);
+    const reply = input instanceof Blob ? await api(replyUrl, { method: 'POST', raw: input, headers: { 'Content-Type':'audio/wav' } }) : await api(replyUrl, { method: 'POST', body: input });
     if (!A.open || A.epoch !== epoch) return;
     A.state = 'idle';
     A.heard = reply.heard || '';
-    if (reply.answer) { A.res = reply.answer; A.pick = null; askSheet(); await speakAnswer(null, reply.answer.text); return; }
+    if (reply.answer) { A.res = reply.answer; A.pick = null; askSheet(); await speakAnswer(null, reply.answer.text, reply.answer.lang || S.lang); return; }
+    A.res.lang = reply.lang || A.res.lang || S.lang;
     const choice = spokenBookingChoice(reply.heard, { count: A.res.proposals.length, selected: A.pick });
     if (choice.kind === 'cancel') { A.res = null; A.pick = null; askSheet(); return; }
     if (choice.kind === 'confirm') return confirmAssistantBooking();
     if (choice.kind === 'select') {
       A.pick = choice.index;
       const x = A.res.proposals[A.pick];
-      A.hint = `${day(x.date)} · ${x.label}. ${t('assistantConfirm')}`;
-    } else A.hint = A.pick == null ? t('assistantSelect') : t('assistantConfirm');
+      A.hint = `${day(x.date)} · ${x.label}. ${tr(A.res.lang, 'assistantConfirm')}`;
+    } else A.hint = A.pick == null ? tr(A.res.lang, 'assistantSelect') : tr(A.res.lang, 'assistantConfirm');
     A.state = 'speaking'; askSheet();
-    const spoken = await speakAnswer(null, A.hint);
+    const spoken = await speakAnswer(null, A.hint, A.res.lang || S.lang);
     if (!A.open || A.epoch !== epoch || A.state !== 'speaking') return;
     A.state = 'idle'; askSheet();
     await updatePatientVoice();
@@ -721,6 +723,7 @@ async function replyToBooking(input, epoch) {
 }
 async function confirmAssistantBooking() {
   const x = A.res?.proposals?.[A.pick];
+  const replyLang = A.res?.lang || S.lang;
   if (!x || A.busy) return;
   stopSpeaking(); askRec.cancel(); A.busy = true; A.state = 'thinking'; askSheet();
   const epoch = A.epoch;
@@ -728,7 +731,7 @@ async function confirmAssistantBooking() {
     const r = await api('/api/patient/book', { method: 'POST', body: { doctorId: x.doctorId, date: x.date, time: x.time, via: 'voice' } });
     if (!A.open || A.epoch !== epoch) { refresh(); return; }
     A.busy = false; closeSheet(); BK.done = r.appointment; BK.opts = null; paintBook(); refresh();
-    if (A.mode === 'voice') void speakAnswer(null, `${t('bookedTitle')}. ${r.appointment.doctor}. ${day(r.appointment.date)}. ${r.appointment.label}. ${t('bookedSub')}`);
+    if (A.mode === 'voice') void speakAnswer(null, `${tr(replyLang, 'bookedTitle')}. ${r.appointment.doctor}. ${day(r.appointment.date)}. ${r.appointment.label}. ${tr(replyLang, 'bookedSub')}`, replyLang);
   } catch (err) { if (!A.open || A.epoch !== epoch) return; A.busy = false; A.state = 'idle'; toastError(err); askSheet(); }
 }
 async function askDo() {

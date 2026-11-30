@@ -19,6 +19,7 @@ import { todayISO, addDaysISO, label12 } from '../time.js';
 import { LANGS } from '../lang.js';
 import { patientUpdates } from '../ask.js';
 import { assistantInput, assistantTurn } from '../assistant.js';
+import { speechLocale } from '../assistant-language.js';
 import { writeReport, readReport, discardReport } from '../report-storage.js';
 import { textToSpeech } from '../sarvam.js';
 import * as OTP from '../otp.js';
@@ -385,25 +386,28 @@ r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (
   if (Buffer.isBuffer(req.body) || !A.demoGuestAllowed(req.patientSession.clinic_id)) requireAssistantCredit(req.patientSession.clinic_id);
   const input = await assistantInput(req.body, req.patientSession.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
-  const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
   const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
+  input.replyLang = speechLocale(input.text, input.sttLang, p.lang);
+  const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
   if (out.proposals?.length) {
-    const say = { 'en-IN': 'Say first, second or third to choose an available time.', 'te-IN': 'సమయం ఎంచుకోవడానికి మొదటిది, రెండవది లేదా మూడవది అని చెప్పండి.', 'hi-IN': 'समय चुनने के लिए पहला, दूसरा या तीसरा बोलें।', 'kn-IN': 'ಸಮಯ ಆಯ್ಕೆ ಮಾಡಲು ಮೊದಲನೆಯದು, ಎರಡನೇ ಅಥವಾ ಮೂರನೇ ಎಂದು ಹೇಳಿ.' }[p.lang] || 'Say first, second or third to choose an available time.';
+    const say = { 'en-IN': 'Say first, second or third to choose an available time.', 'te-IN': 'సమయం ఎంచుకోవడానికి మొదటిది, రెండవది లేదా మూడవది అని చెప్పండి.', 'hi-IN': 'समय चुनने के लिए पहला, दूसरा या तीसरा बोलें।', 'kn-IN': 'ಸಮಯ ಆಯ್ಕೆ ಮಾಡಲು ಮೊದಲನೆಯದು, ಎರಡನೇ ಅಥವಾ ಮೂರನೇ ಎಂದು ಹೇಳಿ.' }[input.replyLang] || 'Say first, second or third to choose an available time.';
     out.text += ' ' + out.proposals.map((x, i) => `${i + 1}. ${x.label}.`).join(' ') + ' ' + say;
   }
   let audio = null;
-  if (clinicVoice(req.patientSession.clinic_id).tts && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, p.lang).catch(() => null);
-  res.json({ heard: input.text, ...out, lang: p.lang, audio });
+  if (clinicVoice(req.patientSession.clinic_id).tts && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, input.replyLang).catch(() => null);
+  res.json({ heard: input.text, ...out, lang: input.replyLang, audio });
 }));
 r.get('/voice/status', A.requirePatient, (req, res) => res.json(clinicVoice(req.patientSession.clinic_id)));
 r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !A.demoGuestAllowed(req.patientSession.clinic_id)) requireAssistantCredit(req.patientSession.clinic_id);
   const input = await assistantInput(req.body, req.patientSession.clinic_id);
+  const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
+  input.replyLang = speechLocale(input.text, input.sttLang, req.query.lang || p.lang);
   if (detectRedFlag(input.text)) {
     const answer = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
-    return res.json({ heard: input.text, answer });
+    return res.json({ heard: input.text, answer: { ...answer, lang: input.replyLang } });
   }
-  res.json({ heard: input.text, providerDown: input.providerDown });
+  res.json({ heard: input.text, providerDown: input.providerDown, lang: input.replyLang });
 }));
 r.get('/updates', sel, (req, res) => res.json({ updates: patientUpdates(req.patientId) }));
 

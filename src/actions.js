@@ -15,6 +15,7 @@ import { adherence } from './meds.js';
 import { staffAlert } from './notices.js';
 import { todayISO, addDaysISO, label12, dayLabel, weekdayOf, nowHHMM } from './time.js';
 import { decision } from './experience-language.js';
+import { localReadIntent } from './assistant-language.js';
 
 // ---------- Intent registry: who may do what, and whether it changes anything ----------
 export const INTENTS = {
@@ -85,6 +86,8 @@ export function rulesIntent(text) {
   if (has(/(show|open).*(queue|waiting patients|waiting list)|waiting patients/)) return 'queue.show';
   if (has(/\bregister\b|new (registration|patient)|book (an )?appointment for/)) return 'register.open';
   if (has(/\b(find|search|look ?up|where is)\b/)) return 'appointment.find';
+  const local = localReadIntent(t);
+  if (local) return local;
   if (has(/\b(open|show|pull up|call next|next patient)\b/)) return 'patient.open';
   return null;
 }
@@ -215,6 +218,12 @@ function resolvePatients(text, ai, staff, ctx) {
 const pending = new Map();
 setInterval(() => { for (const [k, v] of pending) if (Date.now() - v.at > 5 * 60000) pending.delete(k); }, 60000).unref();
 const newId = () => crypto.randomBytes(9).toString('base64url');
+export function commandLanguage(staff, id, language) {
+  const job = pending.get(id);
+  if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return undefined;
+  if (language) job.speechLang = language;
+  return job.speechLang;
+}
 
 // Public entry point.
 export async function command(staff, text, ctx = {}) {
@@ -367,7 +376,7 @@ export async function reply(staff, id, text) {
   if (job.ready) {
     // Reject mixed or conditional responses. A clear spoken yes confirms the exact preview.
     const normalized = said.toLowerCase().replace(/[,.!।]/g, ' ').replace(/\s+/g, ' ').trim();
-    const intent = decision(said) || (/^(?:no|nope) (?:cancel(?: it)?|thanks|not now)$/.test(normalized) ? 'no' : /^(?:(?:yes|yeah|okay|ok|please) )*(?:go ahead|confirm|save it|add it|do it|proceed)(?: please)?$/.test(normalized) ? 'yes' : null);
+    const intent = decision(said) || (/^(?:haan|han|ji haan|theek hai|thik hai|kar dijiye|kar do|kar दीजिए|हाँ कर दीजिए|हां कर दीजिए|जी हाँ कर दीजिए)$/u.test(normalized) ? 'yes' : /^(?:nahi|nahin|mat karo|नहीं रहने दीजिए)$/u.test(normalized) ? 'no' : null) || (/^(?:no|nope) (?:cancel(?: it)?|thanks|not now)$/.test(normalized) ? 'no' : /^(?:(?:yes|yeah|okay|ok|please) )*(?:go ahead|confirm|save it|add it|do it|proceed)(?: please)?$/.test(normalized) ? 'yes' : null);
     if (intent === 'yes') return { ...(await confirm(staff, id)), heard: said, confirmedBy: 'voice' };
     if (intent === 'no') return { ...cancel(staff, id), heard: said };
     return { status: 'listen_again', keep: true, message: 'Say “yes” to confirm or “no” to cancel, or use the buttons.' };
@@ -444,7 +453,7 @@ async function resolve(job, staff) {
         const day = asked || today;
         const rows = ids.map((id) => ({ d: S.activeDoctors(staff.clinic_id ?? 1).find((x) => x.id === id), n: one("SELECT COUNT(*) AS n FROM appointments WHERE doctor_id = ? AND date = ? AND status = 'done'", id, day).n }));
         const total = rows.reduce((s, r) => s + r.n, 0);
-        return answer(`${total} patient${total === 1 ? '' : 's'} seen ${day === today ? 'today' : `on ${dayLabel(day)}`}`, rows.map((r) => ({ label: r.d.name, value: String(r.n) })), { view: 'today' });
+        return { ...answer(`${total} patient${total === 1 ? '' : 's'} seen ${day === today ? 'today' : `on ${dayLabel(day)}`}`, rows.map((r) => ({ label: r.d.name, value: String(r.n) })), { view: 'today' }), speechDate: day };
       }
       const waiting = qs.map((q) => ({ q, list: q.active.filter((r) => r.arrived && ['registered', 'vitals', 'waiting'].includes(r.status)) }));
       const total = waiting.reduce((s, w) => s + w.list.length, 0);
@@ -482,11 +491,11 @@ async function resolve(job, staff) {
       const currency = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
       const method = lower.match(/\b(upi|cash|card)\b/)?.[1];
       const heading = `Verified collections · ${dayLabel(day)}`;
-      return answer(heading,
+      return { ...answer(heading,
         method ? [{ label: method.toUpperCase(), value: currency(totals.byMethodPaise[method]) }]
           : [{ label: 'Collected', value: currency(totals.collectedPaise) },
             ...Object.entries(totals.byMethodPaise).map(([key, value]) => ({ label: key.toUpperCase(), value: currency(value) }))],
-        { view: 'billing' });
+        { view: 'billing' }), speechDate: day };
     }
     case 'billing.unpaid': {
       const unpaid = unpaidBills(clinicId);
