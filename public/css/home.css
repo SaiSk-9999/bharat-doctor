@@ -13,3 +13,23 @@
 .home-bottom{display:flex;gap:24px;align-items:center;justify-content:space-between}.home-bottom>a{flex-shrink:0}
 @media(max-width:1000px){.home-role-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.landing-standard .home-hero{grid-template-columns:1fr;min-height:auto;gap:32px;padding-block:42px}.home-photo{max-height:400px}.home-role-grid{grid-template-columns:1fr}.home-role-grid article{min-height:0}.home-bottom{display:block}.home-bottom>a{margin-top:22px}.landing-standard .top nav{display:none}}
+/* Persistent public navigation, not a hidden mobile-only set of links. */
+.landing-standard { scroll-padding-top: calc(var(--nav-h) + 16px); }
+.landing-standard .top { position: sticky; top: 0; background: #080e1b; }
+.landing-standard .home-menu { display: none; }
+@media (max-width: 720px) {
+  .landing-standard .top .wrap { gap: 10px; }
+  .landing-standard .top .wrap > nav { display: none; }
+  .landing-standard .home-menu { display: block; flex: none; position: relative; }
+  .landing-standard .home-menu summary { min-width: 44px; min-height: 44px; display: grid; place-items: center; list-style: none; cursor: pointer; border: 1px solid #354867; border-radius: 11px; color: #e9f0fd; }
+  .landing-standard .home-menu summary::-webkit-details-marker { display: none; }
+  .landing-standard .home-menu nav { position: absolute; right: 0; top: calc(100% + 8px); display: grid; background: #101c30; border: 1px solid #354867; width: min(245px, calc(100vw - 24px)); padding: 7px; border-radius: 14px; box-shadow: 0 12px 36px #0006; }
+  .landing-standard .home-menu:not([open]) nav { display: none; }
+  .landing-standard .home-menu nav a { display: block; min-height: 44px; padding: 12px; }
+  .landing-standard .top .cta { min-height: 44px; padding: 9px 13px; line-height: 1.2; }
+}
+@media (max-width: 400px) {
+  .landing-standard .top .wrap { gap: 7px; }
+  .landing-standard .top .cta { display: none; } /* register remains available in menu and hero */
+}
+.landing-standard #product { scroll-margin-top: calc(var(--nav-h) + 12px); }
