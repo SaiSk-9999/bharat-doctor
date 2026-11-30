@@ -222,6 +222,8 @@ async function refresh() {
   draw();
 }
 function draw() {
+  const previous = $('.patient-scroll');
+  const scrollTop = previous?.dataset.view === S.view ? previous.scrollTop : 0;
   const c = S.me.clinic;
   const p = S.me.current;
   if (S.me.demo && !walkthrough) walkthrough = guide('patient');
@@ -232,6 +234,7 @@ function draw() {
       <button class="btn ghost icon patient-notices" data-act="go" data-v="notices" aria-label="${t('notices')}${S.unread ? ` (${S.unread})` : ''}" title="${t('notices')}" aria-current="${S.view === 'notices' ? 'page' : 'false'}">${ic('bell')}${S.unread ? html`<span class="dot" aria-hidden="true">${S.unread}</span>` : ''}</button>
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
+    <div class="patient-scroll" data-view="${S.view}">
     <main class="p-main ${S.view === 'today' ? 'patient-home' : ''}" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
       ${S.me.demoGuest ? html`<div class="patient-demo-banner">${ic('help','s')} <span><b>Demo mode</b> · Fictional records only. Book a visit and find ${p.name} in the clinic workspace.</span>${S.me.experienceGuest ? html`<a href="${guideReturnToLanding()?'/#resume-story':'/experience'}">Return to the guided experience →</a>` : ''}</div>` : ''}
       ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark">${brandMark()}</span></section>
@@ -243,9 +246,11 @@ function draw() {
         <button data-act="go" data-v="visits"><span>${ic('file')}</span><b>${t('recordsNav')}</b>${ic('chevR','s')}</button>
         <button data-act="go" data-v="meds"><span>${ic('pill')}</span><b>${t('meds')}</b>${ic('chevR','s')}</button>
       </div>
-      <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : (views[S.view] || viewToday)()}</main>
+      <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : (views[S.view] || viewToday)()}</main></div>
     <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('assistantNav')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
+  const scroller = $('.patient-scroll');
+  if (scroller) scroller.scrollTop = scrollTop;
 }
 
 // ---------- Today ----------
@@ -782,7 +787,7 @@ delegate(root, {
   askQ: (b) => askSend({ text: b.dataset.q }),
   askDo: () => askDo(),
   askReset: () => { askRec.cancel(); stopSpeaking(); A.epoch++; A.state = 'idle'; A.res = null; A.heard = ''; askSheet(); },
-  go: (b) => { if (A.open) closeSheet(); S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
+  go: (b) => { if (A.open) closeSheet(); S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; const scroll = $('.patient-scroll'); if (scroll) scroll.scrollTop = 0; draw(); refresh(); },
   enterDemo: () => enterDemo(),
   toLogin: () => login(),
   showQr: async (b) => {
