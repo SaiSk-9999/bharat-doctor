@@ -230,12 +230,14 @@ function shell() {
       <div class="main">
         <header class="topbar">
           <button type="button" class="btn ghost icon mobile-menu" data-act="menu" aria-label="Open all clinic tools">${ic('queue')}</button>
-          <div class="grow" style="min-width:0"><div class="workspace-kicker">${roleTitle(app.me.role)} workspace</div><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
+          <a class="workspace-brand-mobile" href="/" aria-label="Bharat Doctor home">${brandMark()}</a>
+          <div class="workspace-heading grow" style="min-width:0"><div class="workspace-kicker">${roleTitle(app.me.role)} workspace</div><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
           <div id="cmd" class="cmd-host"></div>
           <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live clinic</span></span>
           ${app.me.role !== 'doctor' ? html`<button class="btn primary sm hide-desktop" data-act="register" id="reg-top">${ic('userPlus', 's')}<span class="hide-sm">Register</span></button>` : ''}
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
         </header>
+        <div class="workspace-scroll" aria-label="Clinic workspace content">
         <div class="alerts" id="alerts" aria-live="assertive"></div>
         <section class="assistant-home" id="assistant-home" aria-label="Bharat Doctor assistant" hidden>
           <button type="button" class="assistant-card" data-act="assistant" aria-haspopup="dialog">
@@ -247,6 +249,7 @@ function shell() {
         </section>
         ${walkthrough ? html`<div class="role-guide-host" id="role-guide"></div>` : ''}
         <main class="content" id="view" tabindex="-1"></main>
+        </div>
       </div>
       <nav class="mobile-nav" aria-label="Main">${mobileLinks}<button class="nav-a mobile-agent" data-act="assistant" aria-haspopup="dialog">${ic('mic')}<span>Bharat Doctor</span></button><button class="nav-a nav-more" data-act="menu">${ic('queue')}<span>All tools</span></button></nav>
     </div>`);
@@ -301,6 +304,7 @@ function shell() {
 }
 
 let current = null;
+let previousRoute = null;
 async function route() {
   const [, name = HOME[app.me.role], ...rest] = (location.hash || '').replace(/^#/, '').split('/');
   if (name === 'register') {
@@ -311,6 +315,12 @@ async function route() {
   if (target !== name) return void (location.hash = `#/${target}`);
   $$('[data-nav]').forEach((a) => (a.getAttribute('data-nav') === target ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const el = $('#view');
+  const routeKey = [target, ...rest].join('/');
+  if (previousRoute !== routeKey) {
+    const scroll = $('.workspace-scroll');
+    if (scroll) scroll.scrollTop = 0;
+    previousRoute = routeKey;
+  }
   if (app.view !== target) {
     current?.destroy?.();
     el.innerHTML = '<div class="skel" style="height:120px"></div>';
@@ -331,7 +341,9 @@ async function route() {
 }
 export function setTitle(title, sub = '') {
   $('#view-title').textContent = title;
+  $('#view-title').title = title;
   $('#view-sub').textContent = sub;
+  $('#view-sub').title = sub;
   document.title = `${title} · ${app.clinic.name}`;
 }
 
