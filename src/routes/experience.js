@@ -26,7 +26,7 @@ r.post('/experience/turn',E.requireSession,express.raw({type:'audio/*',limit:'2m
   const e=E.session(req);
   if(!e||e.stage!==req.experience.stage)throw new AppError('stale','The experience step changed. Please try again.',409);
   const previous=one('SELECT default_lang FROM clinic WHERE id=?',e.clinic_id)?.default_lang;
-  const interpreted=await interpret(input.text,{sttLang:input.sttLang||req.body?.language,previous,stage:e.stage,pending:e.pending});
+  const interpreted=await interpret(input.text,{sttLang:input.sttLang||req.body?.language,previous,stage:e.stage,pending:e.pending,speech:Buffer.isBuffer(req.body)});
   const fresh=E.session(req);
   if(!fresh||fresh.stage!==e.stage||fresh.pending!==e.pending||fresh.turns!==e.turns)throw new AppError('stale','The experience changed. Please try again.',409);
   run('UPDATE clinic SET default_lang=? WHERE id=?',interpreted.lang,e.clinic_id);

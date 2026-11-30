@@ -119,7 +119,7 @@ function resetWatch(scroll=false){
 async function api(path,body,raw=false){
   const r=await fetch(scope+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'content-type':raw?'audio/wav':'application/json'},body:raw?body:JSON.stringify(body)});
   const out=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(out.error||'The fictional demo could not connect. Try again.');
+  if(!r.ok)throw Object.assign(Error(out.error||'The fictional demo could not connect. Try again.'),{code:out.code});
   return out;
 }
 function syncLive(){
@@ -156,7 +156,7 @@ function appointmentCard(a){
 function actualOutcome(i){
   if(!state)return '';
   const c=chapters[i];
-  if(c.id==='patient')return appointmentCard(state.appointment)+'<p class="relay-whisper">Actual fictional appointment · current schedule</p>';
+  if(c.id==='patient')return appointmentCard(state.appointment);
   if(c.id==='desk')return result('Confirmed · fictional calendar',String(state.delay?.moved?.length||0)+' visits moved')+rows((state.delay?.moved||[]).map(m=>[m.patient,time(m.from.time)+' → '+time(m.to.time)]));
   if(c.id==='doctor')return result('Clinician reviewed','Prescription approved','The assigned clinician explicitly reviewed and shared the fictional prescription.');
   if(c.id==='owner'){const m=state.metrics;return result('Actual fictional records','Clinic report')+rows([['Completed',m.completed],['Booked',m.booked],['Waiting',m.waiting],['Verified collections',money(m.collectedPaise)],['Unpaid bills',m.unpaid?.count]]);}
@@ -171,35 +171,48 @@ function sampleCommand(){
 }
 function proposalUI(){
   const p=state.proposed;if(!p)return '';
+  const controls=handsFree?'<p class="relay-whisper" role="status">Say yes to confirm or no to cancel. No tap needed.</p>':button('confirm','Confirm',true)+button('cancel','Cancel');
   let detail='';
-  if(p.kind==='rx-review')return result('Spoken review','Review the exact prescription','Say yes only after checking every field, or no to correct. The form below is an alternative.');
-  if(['issue','record-payment','verify-payment'].includes(p.kind))return result('Fictional payment preview','Confirm this change?')+button('confirm','Confirm',true)+button('cancel','Cancel');
+  if(p.kind==='rx-review')return result('Spoken review','Review the exact prescription','Say yes only after checking every field, or no to correct.');
+  if(['issue','record-payment','verify-payment'].includes(p.kind))return result('Fictional payment preview','Confirm this change?')+controls;
   if(p.kind==='delay'||p.kind==='doctor-block')detail=rows((p.plan?.moves||[]).map(m=>[m.patient,time(m.from.time)+' → '+time(m.to.time)]));
   else if(p.kind==='arrival')detail='<p class="relay-phone-sub">Confirm fictional arrival and vitals.</p>';
   else detail='<p class="relay-phone-sub">'+esc(date(p.date))+' · '+esc(time(p.time))+' IST</p>';
-  return '<div class="relay-result"><small>Preview · nothing saved yet</small><b>Confirm this change?</b>'+detail+'</div>'+button('confirm','Confirm',true)+button('cancel','Cancel');
+  return '<div class="relay-result"><small>Preview · nothing saved yet</small><b>Confirm this change?</b>'+detail+'</div>'+controls;
 }
 function rxUI(){
   const r=state.rx;
   if(!r||r.status==='approved')return '';
+  if(handsFree)return result('Fictional draft · clinician review','Review every field')+rows(r.items.map(it=>[it.drug+' '+it.strength,it.dose_pattern+' · '+it.days+' days · '+it.food]))+rows([['Advice',r.advice||'—'],['Tests',r.tests||'—'],['Follow-up',r.follow_up_date||'—']])+ '<p class="relay-whisper">Review the readback. Say yes to approve or no to correct.</p>';
   return '<form data-relay-form="rx"><div class="relay-result"><small>Fictional draft · clinician review</small><b>Review before sharing</b><p>Do not use these example instructions for actual care.</p></div>'+r.items.map((it,i)=>'<label>Medicine<input name="drug-'+i+'" value="'+esc(it.drug)+'" required></label><label>Strength<input name="strength-'+i+'" value="'+esc(it.strength)+'" required></label><label>Schedule<input name="dose-'+i+'" value="'+esc(it.dose_pattern)+'" required></label><label>Days<input type="number" min="1" max="365" name="days-'+i+'" value="'+esc(it.days)+'" required></label><label>Food timing<select name="food-'+i+'"><option value="any" '+(it.food==='any'?'selected':'')+'>Any</option><option value="after" '+(it.food==='after'?'selected':'')+'>After food</option><option value="before" '+(it.food==='before'?'selected':'')+'>Before food</option></select></label>').join('')+'<label>Doctor’s advice<textarea name="advice">'+esc(r.advice||'')+'</textarea></label><label>Follow-up (optional)<input type="date" name="followUp" value="'+esc(r.follow_up_date||'')+'"></label><label>Review consultation note<textarea required name="note">Fictional check-up. '+esc(state.intake?.complaint||'')+'; '+(state.vitals?'recorded BP '+esc(state.vitals.bp_sys)+'/'+esc(state.vitals.bp_dia)+'.':'Vitals not recorded.')+' '+esc(r.dictation||'Manual review.')+'</textarea></label><label class="relay-check"><input type="checkbox" name="reviewed" required> I reviewed every field and am acting as the assigned demo clinician.</label><button class="relay-phone-btn primary" type="submit">Approve &amp; share fictional prescription</button></form>';
 }
 function accessUI(){
-  return button('patient-app','Open actual patient app')+button('qr','Show patient app QR')+(qr?'<div class="relay-result"><img src="'+esc(qr.qr)+'" alt="Single-use activation QR for this fictional visit" width="145" height="145"><p>Scan from a reachable HTTPS host. Localhost only works on this device. Expires in 10 minutes.</p><a class="relay-phone-link" href="'+esc(qr.url)+'">Open activation link</a></div>':'');
+  if(qr)return '<div class="relay-result relay-qr-card"><img src="'+esc(qr.qr)+'" alt="Single-use activation QR for this fictional visit" width="124" height="124"><div><small>Patient app</small><b>Scan to open</b><p>One-time access · 10 min</p><a class="relay-phone-link" href="'+esc(qr.url)+'">Open app</a></div></div>';
+  return handsFree?'':'<div class="relay-access-actions">'+button('patient-app','Open patient app')+button('qr','Show QR')+'</div>';
 }
 function liveScreen(){
   if(mode!=='live'||index>=chapters.length)return;
-  const c=chapters[index],done=achieved(c.id,state,ownerViewed,readViewed);
+  const c=chapters[index],done=achieved(c.id,state,ownerViewed,readViewed)&&!state.proposed;
+  sections[index].querySelector('.relay-continue').hidden=!done||handsFree;
   const sample=sampleCommand();
-  let html='<div class="relay-live-pill">'+(busy?'Working…':listening?'Listening · tap to stop':state.voice?.stt?'Live provider voice available':'Browser voice / example fallback')+'</div>';
-  html+='<button type="button" class="relay-micro" data-relay-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+mic+'</button><p class="relay-whisper">'+(listening?'Listening… speak naturally':handsFree?'Conversation active · ready after the reply':'Tap once, then speak naturally in your language')+'</p>';
-  if(handsFree)html+=button('stop-conversation','End voice conversation');
+  const status=busy?'Working…':listening?'Listening…':handsFree?'Conversation active':state.voice?.stt?'Voice ready':'Manual commands';
+  const micButton=(state.voice?.stt||handsFree)?'<button type="button" class="relay-micro" data-relay-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+mic+'</button>':'';
+  const switchButton=handsFree?button('stop-conversation','Switch to manual commands'):'';
+  let html='';
   if(done){
-    html+=actualOutcome(index);
+    // Keep the outcome above the fold, rather than stacking the conversation,
+    // repeated actions, and a full-sized microphone ahead of the result.
+    html+='<div class="relay-completed" aria-label="Value achieved">'+actualOutcome(index);
     if(c.id==='patient'||c.id==='aftercare')html+=accessUI();
-    if(reply)html+=bubble('agent',reply);
-    html+='<p class="relay-whisper">Value achieved. Say “continue” when ready, or scroll to the next role.</p>';
+    html+='<div class="relay-compact-voice">'+micButton+'<div><b>'+esc(status)+'</b><p>'+esc(handsFree?'Say “continue” to move on.':state.voice?.stt?'Tap to speak, or scroll to continue.':'Use commands or scroll to continue.')+'</p></div></div>';
+    if(reply&&c.id!=='patient')html+=bubble('agent',reply);
+    if(switchButton)html+=switchButton;
+    html+='</div>';
   }else{
+    html+='<div class="relay-live-pill">'+esc(status)+'</div>'+micButton;
+    if(state.voice?.stt||handsFree)html+='<p class="relay-whisper">'+(listening?'Speak naturally, then pause.':handsFree?'Ready after the reply':'Tap once, then speak naturally in your language')+'</p>';
+    if(switchButton)html+=switchButton;
+    if(!state.voice?.stt&&!handsFree)html+='<p class="relay-whisper">Voice unavailable. Type or use an example command to continue.</p>';
     html+='<div class="relay-phone-title">'+esc(c.help)+'</div>';
     if(c.id==='desk')html+=result('Same encounter',state.appointment?.patient||'Asha Demo',state.appointment?.checkedIn?'Arrival and vitals recorded':'Token '+state.appointment?.token+' · '+time(state.appointment?.time));
     if(c.id==='doctor'&&!state.rx)html+=result('Patient glance',state.appointment?.patient||'Asha Demo',state.vitals?'Recorded BP '+state.vitals.bp_sys+'/'+state.vitals.bp_dia:'Fictional intake available');
@@ -211,11 +224,13 @@ function liveScreen(){
     if(c.id==='doctor'&&state.rx?.status==='draft')html+=rxUI();
 
     if(!listening&&!handsFree)html+='<div class="relay-bubble user"><small>Example only · use your own words</small>'+esc(state.proposed?'Yes, confirm.':sample)+'</div>'+button('example',state.proposed?'Use example confirmation':'Use example command',true)+'<details><summary>Type instead</summary><form data-relay-form="command"><label><textarea maxlength="1000" required name="text" placeholder="Fictional command only"></textarea></label><button type="submit" class="relay-phone-btn">Send</button></form></details>';
-    if(c.id==='doctor'&&!state.rx&&!state.proposed)html+=button('schedule','Show my schedule')+button('doctor-block','Block tomorrow 2–3 PM');
-    if(c.id==='aftercare'&&!readViewed)html+=button('read-approved','Read approved instructions');
+    if(!handsFree&&c.id==='doctor'&&!state.rx&&!state.proposed)html+=button('schedule','Show my schedule')+button('doctor-block','Block tomorrow 2–3 PM');
+    if(!handsFree&&c.id==='aftercare'&&!readViewed)html+=button('read-approved','Read approved instructions');
   }
+  if(done&&!handsFree)html+='<details><summary>Ask another question / type a command</summary><form data-relay-form="command"><label><textarea maxlength="1000" required name="text" placeholder="Fictional command only"></textarea></label><button type="submit" class="relay-phone-btn">Send</button></form></details>';
   if(done&&error)html+='<p class="relay-err" role="alert">'+esc(error)+'</p>';
-  if(reply&&(replyAudio||window.speechSynthesis)&&!listening)html+=button('repeat','Listen to response');
+  if(!handsFree&&reply&&(replyAudio||window.speechSynthesis)&&!listening&&!(done&&c.id==='patient'))html+=button('repeat','Listen to response');
+  screen(index).classList.toggle('relay-screen-completed',done);
   setScreen(index,html);
   if(busy)screen(index).querySelectorAll('button,input,textarea,select').forEach(el=>{if(el.dataset.relayAction!=='stop-conversation')el.disabled=true});
 }
@@ -223,7 +238,7 @@ function stopVoice(){
   handsFree=false;player.stop();recorder?.release();recorder=null;const old=recognition;recognition=null;try{old?.abort()}catch{}listening=false;
 }
 function speak(txt,follow=false){
-  player.play(txt,{audio:replyAudio,lang:replyLang,onEnd:follow?()=>{if(handsFree&&mode==='live'&&!busy&&document.visibilityState==='visible'&&sections[index]&&getProgress(sections[index]).visible)startMic();}:undefined});
+  player.play(txt,{audio:replyAudio,lang:replyLang,onEnd:follow?()=>{if(handsFree&&mode==='live'&&!busy&&document.visibilityState==='visible'&&sections[index])startMic();}:undefined});
 }
 async function transact(fn,{read=false,command='',isRead=false,voice=false}={}){
   if(busy||mode!=='live')return null;
@@ -232,14 +247,16 @@ async function transact(fn,{read=false,command='',isRead=false,voice=false}={}){
   try{
     const d=await fn();
     if(d.state){state=d.state;reply=d.reply||'';replyAudio=d.audio||null;replyLang=d.lang||'en-IN';if(d.transcript)lastCommand=d.transcript;
-      if(previousStage==='owner'&&state.stage==='owner'&&d.mode&&reply)ownerViewed=true;
+      if(previousStage==='owner'&&state.stage==='owner'&&d.mode&&reply&&!state.proposed)ownerViewed=true;
       if(state.stage==='aftercare'&&state.rx?.status==='approved'&&reply&&(d.readApproved||isRead||reply===state.rx.voice_text||reply==='Your doctor-approved prescription is shown here.'))readViewed=true;
     }
     if(!hadAppointment&&state.appointment&&state.stage==='patient'){try{qr=await api('/qr',{});}catch{}}
     if(previousStage!==state.stage){syncLive();(sections[index]||finale).scrollIntoView({behavior:'auto',block:'start'});}
-    if(read&&reply&&(!voice||handsFree))speak(reply,!!(voice&&handsFree));
+    const wasVoiceActive=voice&&handsFree;
+    if(wasVoiceActive&&!state.voice?.stt){handsFree=false;error='Voice unavailable now. Continue with manual commands.';}
+    if(read&&reply&&(!voice||wasVoiceActive)) {const follow=!!(voice&&handsFree);queueMicrotask(()=>speak(reply,follow));}
     return d;
-  }catch(e){handsFree=false;error=e.message;return null;}
+  }catch(e){stopVoice();error=e.message;try{state=await api('');}catch{}return null;}
   finally{busy=false;toggle.disabled=false;syncLive();requestTick();}
 }
 async function turn(txt,{voice=false,read=false}={}){
@@ -249,10 +266,11 @@ async function turn(txt,{voice=false,read=false}={}){
 async function startMic(){
   if(listening){recorder?.stop();recognition?.stop();return;}
   if(mode!=='live'||busy||index>=chapters.length)return;
+  if(!state.voice?.stt){stopVoice();error='Voice is unavailable. Use a manual command or example.';liveScreen();return;}
   player.stop();handsFree=true;listening=true;error='';liveScreen();
   try{
     if(state.voice?.stt){
-      const rec=recorder=createRecorder({maxMs:18000,noSpeechMs:6500});
+      const rec=recorder=createRecorder({maxMs:18000,noSpeechMs:12000});
       const capture=await rec.listen();rec.release();if(recorder!==rec)return;recorder=null;listening=false;
       if(capture.cancelled){liveScreen();return;}
       if(!capture.wav)throw Error('Nothing was heard. Try again or use the example.');
@@ -292,12 +310,12 @@ function tick(){
     const next=phaseAt(p);
     if(next>phase[index]){phase[index]=next;watchScreen(index);}
   }
-  if(mode==='live'&&handsFree&&!visible&&!busy){stopVoice();liveScreen();}
+
   const done=el.classList.contains('is-achieved'), now=performance.now();
   if(done){
-    const elapsed=now-shownAt[index];el.querySelector('.relay-continue').disabled=elapsed<750||busy;
+    const elapsed=now-shownAt[index];el.querySelector('.relay-continue').hidden=mode==='live'&&(handsFree||!!state?.proposed);el.querySelector('.relay-continue').disabled=elapsed<750||busy;
     if(elapsed<750){clearTimeout(advanceTimer);advanceTimer=setTimeout(requestTick,760-elapsed);}
-    else if(!handsFree&&allowAutoAdvance&&canAdvance({done,shownAt:shownAt[index],now,progress:p,busy,visible}))advance(index);
+    else if(!handsFree&&!state?.proposed&&allowAutoAdvance&&canAdvance({done,shownAt:shownAt[index],now,progress:p,busy,visible}))advance(index);
   }
 }
 function requestTick(){if(!pendingFrame){pendingFrame=true;requestAnimationFrame(tick);}}

@@ -13,7 +13,7 @@ import * as RX from './rx.js';
 import * as B from './booking.js';
 import * as Bill from './billing.js';
 import { todayISO, addDaysISO, nowMinutes, fromMinutes, toMinutes, weekdayOf } from './time.js';
-import { decision } from './experience-language.js';
+import { decision,pendingDecision } from './experience-language.js';
 import { clinicVoice } from './voice-credits.js';
 
 const TTL = 2 * 3600_000, MAX_ACTIVE = 64, MAX_STORED = 256, MAX_TURNS = 100;
@@ -244,12 +244,16 @@ export function turn(e,input) {
   if(e.turns>=MAX_TURNS)fail('This demo reached its interaction limit. You can restart.',429);
   run('UPDATE experience_sessions SET turns=turns+1 WHERE token_hash=?',e.token_hash);
   const low=said.toLowerCase(), a=appt(e);
-  if(e.pending&&(decision(said)==='yes'||(['booking','revisit'].includes(json(e.pending,null)?.kind)&&/^(?:yes[, ]+)?(?:book it|confirm booking|go ahead and book it)[.! ]*$/i.test(said)))){
-    const kind=json(e.pending,null)?.kind;
-    if(/book/i.test(said)&&!['booking','revisit'].includes(kind))return 'The current preview is not an appointment. Please answer the review question.';
-    return confirm(e,true);
+  if(e.pending){
+    const preview=json(e.pending,null), d=pendingDecision(said,preview);
+    if(d==='yes')return confirm(e,true);
+    if(d==='no'){pending(e,null);return 'Nothing changed. You can try another command.';}
+    // A repeated explicit schedule request may rebuild a stale plan; never
+    // reinterpret an unclear confirmation as a fresh booking or mutation.
+    const repreview=preview.kind==='delay'&&/^(?:the )?doctor (?:will be|is running|is) (?:30 minutes )?late[.! ]*$/i.test(said)
+      ||preview.kind==='rx-review'&&/^approve (?:the )?prescription[.! ]*$/i.test(said);
+    if(!repreview)return 'The same preview is still awaiting confirmation. Say yes to confirm it, or no to cancel. Nothing has changed.';
   }
-  if(decision(said)==='no'&&e.pending){pending(e,null);return 'Nothing changed. You can try another command.';}
   if(/^(?:next(?: role| step)?|continue(?: to the next role)?|move on|go to (?:the )?(?:front desk|doctor|owner|patient)|i am ready|i'm ready)[.! ]*$/i.test(said)){
     if(e.pending)return 'There is a change awaiting your decision. Say yes or no first.';
     const done={patient:!!a,desk:!!(a?.checked_in_at&&e.delay_result&&json(e.delay_result,{}).moved?.length),doctor:!!(a&&RX.currentRx(a.id).approved),owner:!!one("SELECT 1 FROM audit WHERE clinic_id=? AND action='experience.owner_view'",e.clinic_id),aftercare:!!e.revisit_id&&!!one("SELECT 1 FROM audit WHERE clinic_id=? AND action='experience.rx_read'",e.clinic_id)}[e.stage];

@@ -11,17 +11,17 @@ export function createSpeechPlayer() {
     stop();
     if(!text)return;
     const id=epoch;
-    let fallbackUsed=false;
-    const ended=()=>{if(epoch===id)onEnd?.();};
+    let fallbackUsed=false,finished=false;
+    const ended=()=>{if(epoch===id&&!finished){finished=true;onEnd?.();}};
     const fallback=()=>{
       if(epoch!==id||fallbackUsed)return;
       fallbackUsed=true;
       if(active){active.pause();active=null;}
       try {
-        if(!window.speechSynthesis)return;
-        const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=rate;u.onend=ended;
+        if(!window.speechSynthesis){ended();return;}
+        const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=rate;u.onend=ended;u.onerror=ended;
         window.speechSynthesis.speak(u);
-      }catch{}
+      }catch{ended();}
     };
     if(!audio){fallback();return;}
     try {
