@@ -28,10 +28,10 @@ export function localReadIntent(text) {
   const s = String(text || '').normalize('NFC').toLowerCase();
   const many = /कितन[ेीा]|कितनी|\bkitn[aei]\b|ఎంత|ఎన్ని|\b(?:entha|enthamandi|entamandi)\b|ಎಷ್ಟು|\b(?:eshtu|estu)\b|how (?:many|much)/iu.test(s);
   if (!many) return null;
-  if (/पैसे|रुप[येए]|कमाई|कलेक्शन|आमदनी|\b(?:collection|collections|revenue|income|cash|upi|paise|rupaye)\b|డబ్బు|కలెక్షన్|ಹಣ|ಕಲೆಕ್ಷನ್/iu.test(s)) return 'billing.collections';
+  if (/पैस[ेा]|रुप[येए]|कमाई|कलेक्शन|आमदनी|रेवेन्यू|\b(?:collection|collections|revenue|income|cash|upi|paise|rupaye)\b|డబ్బు|కలెక్షన్|ಹಣ|ಕಲೆಕ್ಷನ್/iu.test(s)) return 'billing.collections';
   if (/इंत(?:ज़|ज)ार|प्रतीक्षा|वेटिंग|\b(?:waiting|queue|intezaar|intazaar)\b|వేచి|వెయిటింగ్|ಕಾಯುತ್ತ|ವೇಟಿಂಗ್/iu.test(s)) return 'count.waiting';
   if (/देख[ेीा]|परामर्श|इलाज|पूरे|पूरी|कम्प्लीट|कंप्लीट|\b(?:seen|completed|consulted|dekhe|dekha|dekh)\b|చూశ|పూర్తి|ನೋಡ|ಮುಗಿದ/iu.test(s)) return 'count.seen';
-  if (/ओपीडी|मरी(?:ज़|ज)|मरीज|अपॉइंटमेंट|\b(?:opd|patient|patients|appointments?|mariz|mareez)\b|ఓపీడీ|పేషెంట్|రోగు|ಒಪಿಡಿ|ರೋಗಿ/iu.test(s)) return 'report.opd';
+  if (/ओपीडी|मरी(?:ज़|ज)|मरीज|लोग|अपॉइंटमेंट|\b(?:opd|patient|patients|appointments?|mariz|mareez)\b|ఓపీడీ|పేషెంట్|రోగు|ಒಪಿಡಿ|ರೋಗಿ/iu.test(s)) return 'report.opd';
   return null;
 }
 const FALLBACK = {

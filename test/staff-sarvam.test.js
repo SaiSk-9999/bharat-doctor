@@ -90,6 +90,8 @@ test('Hindi and Hinglish owner questions use Hindi Sarvam speech with the exact 
     assert.equal(result.audio,fakeAudio);
     if(intent==='billing.collections') assert.ok(result.speechText.includes(result.items[0].value));
   }
+  const typed=await call('/api/voice/command',{text:'आज कितना पैसा आया?'});
+  assert.equal(typed.speechLang,'hi-IN'); assert.match(typed.speechText,/प्राप्त राशि/); assert.equal(typed.audio,undefined);
   const english=await call('/api/voice/command','How many patients are waiting?',true);
   assert.equal(english.speechLang,'en-IN');
 });

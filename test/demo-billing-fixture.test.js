@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seed } from '../src/seed.js';
+import { seedDemoReceipts } from '../src/demo-billing.js';
+import { dailyTotals } from '../src/billing.js';
+import { todayISO } from '../src/time.js';
+import { run, all } from '../src/db.js';
+test('fresh fictional demo has five clearly labeled paid demo receipts; never modifies an existing ledger', ()=>{
+  seed();
+  assert.equal(seedDemoReceipts(),5);
+  const totals=dailyTotals(todayISO(),1);
+  assert.equal(totals.bills,5);
+  assert.equal(totals.collectedPaise,150000);
+  assert.equal(totals.outstandingPaise,0);
+  assert.equal(seedDemoReceipts(),0);
+  assert.equal(all("SELECT id FROM payments WHERE reference='FICTIONAL DEMO ONLY'").length,5);
+  seed();
+  run('UPDATE clinic SET real_data=1 WHERE id=1');
+  assert.equal(seedDemoReceipts(),0);
+  assert.equal(dailyTotals(todayISO(),1).bills,0);
+});

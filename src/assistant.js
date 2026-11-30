@@ -41,7 +41,7 @@ export function assistantTurn(scope, input) {
 // Return the same action result even if speech synthesis is unavailable.
 export async function staffVoiceResponse(out, staff, wantAudio, input = {}) {
   const locale = speechLocale(input.text ?? out.heard, input.sttLang, input.previousLang);
-  if (!wantAudio || out.status === 'urgent' || out.providerDown) return { ...out, speechLang: locale };
+  if ((!wantAudio && locale === 'en-IN') || out.status === 'urgent' || out.providerDown) return { ...out, speechLang: locale };
   const details = (out.items || []).slice(0, 6)
     .map(i => [i.label, i.value, i.sub].filter(Boolean).join(', ')).join('. ');
   const english = out.status === 'preview'
@@ -49,6 +49,7 @@ export async function staffVoiceResponse(out, staff, wantAudio, input = {}) {
     : out.question || out.message || [out.title, details].filter(Boolean).join('. ');
   if (!english) return { ...out, speechLang: locale };
   const { text: speechText, lang: speechLang } = await localizedStaffSpeech(out, english, locale);
+  if (!wantAudio) return { ...out, speechText, speechLang };
   let audio = null;
   if (clinicVoice(staff.clinic_id).tts) {
     audio = await textToSpeech(speechText, speechLang).catch(() => null);

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config, keys, providerState } from './src/config.js';
 import { isEmpty, seed } from './src/seed.js';
+import { seedDemoReceipts } from './src/demo-billing.js';
 import { audit, ensureClinicSlugs } from './src/db.js';
 import { startTicker } from './src/meds.js';
 import staff from './src/routes/staff.js';
@@ -23,7 +24,8 @@ import { setCookie } from './src/auth.js';
 
 if (isEmpty()) {
   seed();
-  console.log('Seeded the fictional demo clinic (Rao Family Clinic).');
+  const demoBillCount = seedDemoReceipts();
+  console.log('Seeded the fictional demo clinic (Rao Family Clinic). Fictional demo bills:', demoBillCount);
 }
 ensureClinicSlugs(); // the seeded demo clinic (or any clinic from before `slug` existed) gets one too
 // On a host with no persistent disk, this restart just wiped the leads table along with the rest
