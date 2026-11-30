@@ -94,6 +94,8 @@ const clockNow = () => new Date().toLocaleTimeString('en-IN', { hour: 'numeric',
 
 // ---------- Render ----------
 function render() {
+  const previous = $('.k-scroll');
+  const scrollTop = previous?.dataset.screen === S.screen ? previous.scrollTop : 0;
   document.body.classList.toggle('urgent', S.screen === 'urgent');
   document.documentElement.lang = (S.lang || 'en-IN').slice(0, 2);
   const c = S.status.clinic;
@@ -101,7 +103,9 @@ function render() {
     <span class="clock" id="k-clock" style="${S.screen === 'urgent' ? 'color:#fff' : ''}">${clockNow()}</span>
     ${S.screen !== 'locked' ? html`<button class="k-lock" data-act="lock" aria-label="Staff: lock Bharat Doctor" title="Staff only">${ic('lock')}</button>` : ''}</header>`;
   const screens = { locked, welcome, talk, typed: typedForm, booked, urgent, declined };
-  mount(root, html`<div class="k-wrap">${top}${(screens[S.screen] || welcome)()}</div>${S.idleWarn ? idleBox() : ''}`);
+  mount(root, html`<div class="k-wrap">${top}<div class="k-scroll" data-screen="${S.screen}">${(screens[S.screen] || welcome)()}</div></div>${S.idleWarn ? idleBox() : ''}`);
+  const scroller = $('.k-scroll');
+  if (scroller) scroller.scrollTop = scrollTop;
   if (S.screen === 'talk') $('#k-text')?.focus({ preventScroll: true });
 }
 
