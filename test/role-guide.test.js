@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { one, json } from '../src/db.js';
+import { seed } from '../src/seed.js';
+import * as VA from '../src/actions.js';
+import { todayISO } from '../src/time.js';
+import { readFileSync } from 'node:fs';
+seed();
+const owner = one('SELECT * FROM staff WHERE id=1');
+const doctor = one('SELECT * FROM staff WHERE id=2');
+const desk = one('SELECT * FROM staff WHERE id=4');
+test('named medicine request clarifies, previews exact draft, accepts spoken yes once and saves only a draft', async () => {
+  const appt = one("SELECT a.id, a.patient_id FROM appointments a JOIN patients p ON p.id=a.patient_id WHERE p.name LIKE 'Rahul%' AND a.date=? AND a.doctor_id=1",todayISO());
+  assert.ok(appt);
+  const before = one("SELECT * FROM prescriptions WHERE appointment_id=? AND status='draft'",appt.id);
+  const start = await VA.command(owner,'Add medicine to Rahul');
+  assert.equal(start.status,'clarify',JSON.stringify(start));
+  assert.equal(start.slot,'rxText');
+  const preview = await VA.reply(owner,start.id,'Dolo 650, 1-0-1, 3 days');
+  assert.equal(preview.status,'preview',JSON.stringify(preview));
+  assert.match(preview.title,/Rahul/);
+  assert.deepEqual(one("SELECT * FROM prescriptions WHERE appointment_id=? AND status='draft'",appt.id),before);
+  assert.equal((await VA.reply(owner,start.id,'yes but tomorrow')).keep,true);
+  const done = await VA.reply(owner,start.id,'yes yes');
+  assert.equal(done.status,'done',JSON.stringify(done));
+  assert.equal((await VA.reply(owner,start.id,'yes')).status,'done');
+  const after=one("SELECT * FROM prescriptions WHERE appointment_id=? AND status='draft'",appt.id);
+  assert.ok(after);
+  assert.equal(json(after.items,[]).filter(i=>i.drug.toLowerCase()==='dolo').length,1);
+  assert.equal(one("SELECT COUNT(*) n FROM prescriptions WHERE appointment_id=? AND status='approved'",appt.id).n,0);
+});
+test('a different clinician cannot use the assistant to prescribe for Rahul',async()=>{
+  const result=await VA.command(doctor,'Add medicine to Rahul');
+  assert.notEqual(result.status,'preview');
+  assert.notEqual(result.slot,'rxText');
+});
+test('front desk voice confirmation works for effectful preview; owner can ask for actual OPD count',async()=>{
+  const preview=await VA.command(desk,'Dr. Rao is 30 minutes late');
+  assert.equal(preview.status,'preview');
+  assert.ok(preview.effects.length);
+  assert.equal((await VA.reply(desk,preview.id,'yes go ahead')).status,'done');
+  const count=await VA.command(owner,'How many OPD visits today?');
+  assert.equal(count.status,'answer');
+  assert.ok(count.items.some(i=>i.label.startsWith('Total OPD')));
+});
+test('each signed-in role has an optional real-workspace guide',()=>{
+  for(const name of ['staff','patient','kiosk']) assert.match(readFileSync(new URL('../public/js/'+name+'.js',import.meta.url),'utf8'),/role-guide|k-demo-tip/);
+  const guide=readFileSync(new URL('../public/js/role-guide.js',import.meta.url),'utf8');
+  for(const role of ['desk','doctor','owner','patient']) assert.match(guide,new RegExp(role+': \\['));
+});

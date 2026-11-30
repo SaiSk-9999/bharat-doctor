@@ -93,6 +93,7 @@ r.get('/me', A.requirePatient, (req, res) => {
     clinic: clinicPublic(s.clinic_id),
     phoneLast4: A.isDemoGuest(s.phone) ? null : s.phone.slice(-4),
     demoGuest: A.isDemoGuest(s.phone),
+    demo: A.demoGuestAllowed(s.clinic_id),
     experienceGuest: A.isExperienceGuest(s.phone),
     people,
     current: people.find((p) => p.id === s.patient_id) || null,
@@ -381,7 +382,7 @@ r.post('/meds/times', sel, wrap((req, res) => { setReminderTimes(req.patientId, 
 
 // ---------- Ask (voice or text) ----------
 r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  requireAssistantCredit(req.patientSession.clinic_id);
+  if (Buffer.isBuffer(req.body) || !A.demoGuestAllowed(req.patientSession.clinic_id)) requireAssistantCredit(req.patientSession.clinic_id);
   const input = await assistantInput(req.body, req.patientSession.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
   const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
@@ -396,7 +397,7 @@ r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (
 }));
 r.get('/voice/status', A.requirePatient, (req, res) => res.json(clinicVoice(req.patientSession.clinic_id)));
 r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  requireAssistantCredit(req.patientSession.clinic_id);
+  if (Buffer.isBuffer(req.body) || !A.demoGuestAllowed(req.patientSession.clinic_id)) requireAssistantCredit(req.patientSession.clinic_id);
   const input = await assistantInput(req.body, req.patientSession.clinic_id);
   if (detectRedFlag(input.text)) {
     const answer = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);

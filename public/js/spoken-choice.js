@@ -10,9 +10,9 @@ const choices = [
   ['3','three','third','third one','option three','option 3','number three','number 3','the third one','మూడవ','మూడవది','మూడు','౩','तीसरा','तीसरी','तीन','३','ಮೂರನೇ','ಮೂರು','೩'],
 ].map(x => new Set(x));
 export function spokenBookingChoice(text, { count, selected }) {
-  const s = clean(text);
+  const s = clean(text).replace(/[,।.!]+/g,' ').replace(/\s+/g,' ');
   if (no.has(s)) return { kind: 'cancel' };
-  if (selected != null) return yes.has(s) ? { kind: 'confirm' } : { kind: 'unclear' };
+  if (selected != null) return (yes.has(s) || /^(?:(?:yes|yeah|yep|ok|okay|sure|please) )*(?:yes|confirm(?: booking)?|book it|go ahead|do it)(?: please)?$/i.test(s) || /^(?:అవును|సరే|हाँ|हां|ಹೌದು|ಸರಿ)(?: (?:అవును|సరే|हाँ|हां|ಹೌದು|ಸರಿ))*$/.test(s)) ? { kind: 'confirm' } : { kind: 'unclear' };
   const i = choices.findIndex(set => set.has(s));
   return i >= 0 && i < count ? { kind: 'select', index: i } : { kind: 'unclear' };
 }

@@ -5,6 +5,8 @@ import { api, html, mount, ic, $, $$, delegate, esc, raw, live, debounce, toast,
 import { createRecorder } from './voice.js';
 import { spokenBookingChoice } from './spoken-choice.js';
 import { tr } from './patient-i18n.js';
+import { guide } from './role-guide.js';
+let walkthrough = null;
 
 const root = $('#root');
 const PATIENT_VIEWS = ['today', 'appointments', 'meds', 'visits', 'notices'];
@@ -222,6 +224,7 @@ async function refresh() {
 function draw() {
   const c = S.me.clinic;
   const p = S.me.current;
+  if (S.me.demo && !walkthrough) walkthrough = guide('patient');
   const views = { today: viewToday, appointments: viewAppointments, meds: viewMeds, visits: viewVisits, notices: viewNotices };
   mount(root, html`
     <header class="p-head"><a class="patient-product" href="/" aria-label="Bharat Doctor home">${brandMark()}</a><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
@@ -234,6 +237,7 @@ function draw() {
       ${S.view === 'today' ? html`<section class="p-welcome"><div><div class="p-overline">${t('homeNav')}</div><h1>${t('hello', { name: String(p.name || '').trim().split(/\s+/)[0] })}</h1><p>${t('homeIntro')}</p></div><span class="p-welcome-mark">${brandMark()}</span></section>
       <button class="assistant-card patient-assistant" data-act="askOpen" aria-haspopup="dialog">
         <span class="assistant-card-icon">${brandMark()}${voiceWave()}</span><span class="assistant-card-copy"><small>${t('assistantLabel')}</small><strong>Bharat Doctor</strong><span>${t('assistantHelp')}</span></span><span class="assistant-card-action">${S.me.voice?.status === 'credits_exhausted' ? t('assistantPaused') : S.me.voice?.stt ? t('assistantTap') : t('assistantAsk')} ${ic('arrowR','s')}</span></button>
+      ${S.me.demo && walkthrough ? walkthrough.paint() : ''}
       <div class="p-direct-actions" aria-label="${t('careOverview')}">
         <button data-act="book"><span>${ic('calendar')}</span><b>${t('bookVisit')}</b>${ic('chevR','s')}</button>
         <button data-act="go" data-v="visits"><span>${ic('file')}</span><b>${t('recordsNav')}</b>${ic('chevR','s')}</button>
@@ -599,10 +603,10 @@ const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 200
 const A = { state: 'idle', res: null, heard: '', pick: null, busy: false, open: false, mode: 'voice', epoch: 0, micBroken: false };
 function askSheet() {
   const paused = S.me.voice?.status === 'credits_exhausted';
-  if (paused && !A.res) return sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
+  if (paused && !S.me.demo && !A.res) return sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
     <div class="assistant-stage assistant-paused"><div class="assistant-orb is-fallback">${ic('pause','xl')}</div><div class="assistant-status">${t('assistantPaused')}</div><p class="assistant-hint">${t('assistantManual')}</p><button class="p-btn primary" data-act="closeSheet">${t('assistantContinue')}</button><button class="p-btn ghost" data-act="askRetry">${t('assistantRetry')}</button></div>`, { assistant: true, focus: false });
   const voice = !!S.me.voice?.stt && !A.micBroken;
-  const type = !paused && (A.mode === 'type' || !voice);
+  const type = (!paused || S.me.demo) && (A.mode === 'type' || !voice);
   sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
     <div class="assistant-layout"><div class="assistant-stage ${A.res ? 'compact' : ''}" data-state="${A.state}">
       ${voice ? html`<button class="assistant-orb ${A.state === 'listening' ? 'is-listening' : A.state === 'thinking' ? 'is-working' : A.state === 'speaking' ? 'is-speaking' : ''}" data-act="askMic" aria-label="${t('assistantTap')}" ${A.state === 'thinking' ? 'disabled' : ''}>${ic(A.state === 'listening' ? 'stop' : A.state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard','xl')}</div>`}
@@ -624,7 +628,7 @@ function askSheet() {
     </div></div>`, { assistant: true, focus: false });
 }
 async function askSend(body) {
-  if (!A.open || S.me.voice?.status === 'credits_exhausted' || A.state === 'thinking') return;
+  if (!A.open || (S.me.voice?.status === 'credits_exhausted' && (!S.me.demo || body instanceof Blob)) || A.state === 'thinking') return;
   const epoch = A.epoch;
   askRec.cancel(); stopSpeaking();
   A.state = 'thinking'; A.hint = null;
@@ -643,7 +647,8 @@ async function askSend(body) {
     if (!A.open || A.epoch !== epoch) return;
     if (A.state === 'speaking') { A.state = 'idle'; askSheet(); }
     if (res.status === 'recorded') refresh();
-    if (spoken && body instanceof Blob && res.status !== 'urgent' && !res.providerDown && A.state === 'idle') {
+    if (body instanceof Blob && res.action?.type === 'play') { await askDo(); return; }
+    if (body instanceof Blob && res.status !== 'urgent' && !res.providerDown && A.state === 'idle') {
       await updatePatientVoice();
       if (A.open && A.epoch === epoch && A.mode === 'voice' && S.me.voice?.stt && A.state === 'idle') askListen();
     }
@@ -675,7 +680,7 @@ async function updatePatientVoice() {
   const current = S.me;
   try { const voice = await api('/api/patient/voice/status'); if (S.me === current) S.me.voice = voice; } catch { /* offline */ }
 }
-async function openPatientAssistant() {
+async function openPatientAssistant(sample = '') {
   if (A.open) return;
   stopAudio();
   Object.assign(A, { open: true, epoch: A.epoch + 1, state: 'thinking', res: null, heard: '', pick: null, busy: false, hint: null, micBroken: false, mode: S.me.voice?.stt ? 'voice' : 'type' });
@@ -685,13 +690,15 @@ async function openPatientAssistant() {
   if (!A.open || A.epoch !== epoch) return;
   A.state = 'idle';
   A.mode = S.me.voice?.stt ? 'voice' : 'type';
+  if (typeof sample === 'string' && sample) A.hint = sample;
   askSheet();
   if (A.mode === 'voice') askListen();
+  else if (typeof sample === 'string' && sample && $('#ask-in')) { $('#ask-in').value = sample; $('#ask-in').focus(); }
 }
-async function replyToBooking(wav, epoch) {
+async function replyToBooking(input, epoch) {
   A.state = 'thinking'; A.hint = null; askSheet();
   try {
-    const reply = await api('/api/patient/ask/reply', { method: 'POST', raw: wav, headers: { 'Content-Type':'audio/wav' } });
+    const reply = input instanceof Blob ? await api('/api/patient/ask/reply', { method: 'POST', raw: input, headers: { 'Content-Type':'audio/wav' } }) : await api('/api/patient/ask/reply', { method: 'POST', body: input });
     if (!A.open || A.epoch !== epoch) return;
     A.state = 'idle';
     A.heard = reply.heard || '';
@@ -709,7 +716,7 @@ async function replyToBooking(wav, epoch) {
     if (!A.open || A.epoch !== epoch || A.state !== 'speaking') return;
     A.state = 'idle'; askSheet();
     await updatePatientVoice();
-    if (spoken && A.open && A.epoch === epoch && S.me.voice?.stt && A.mode === 'voice') askListen();
+    if (input instanceof Blob && A.open && A.epoch === epoch && S.me.voice?.stt && A.mode === 'voice') askListen();
   } catch (err) { if (!A.open || A.epoch !== epoch) return; A.state = 'idle'; if (err.code === 'voice_credits_exhausted') await updatePatientVoice(); toastError(err); askSheet(); }
 }
 async function confirmAssistantBooking() {
@@ -760,6 +767,11 @@ delegate(root, {
     history.replaceState(null, '', '/app#/login');
     login();
   },
+  guideOpen: () => { walkthrough?.open(); draw(); },
+  guideDismiss: () => { walkthrough?.dismiss(); draw(); },
+  guideNext: () => { walkthrough?.next(); draw(); },
+  guideBack: () => { walkthrough?.back(); draw(); },
+  guideAction: b => { if (b.dataset.target === 'voice') openPatientAssistant(b.dataset.sample); else if (PATIENT_VIEWS.includes(b.dataset.target)) { S.view=b.dataset.target; history.replaceState(null,'','#/'+S.view); draw(); refresh(); } },
   askOpen: openPatientAssistant,
   askRetry: async () => { await updatePatientVoice(); A.micBroken = false; A.mode = S.me.voice?.stt ? 'voice' : 'type'; askSheet(); },
   askToggleType: () => { if (A.state === 'thinking') return; askRec.cancel(); stopSpeaking(); A.state = 'idle'; A.mode = A.mode === 'type' ? 'voice' : 'type'; askSheet(); if (A.mode === 'type') $('#ask-in')?.focus(); },
@@ -912,7 +924,7 @@ root.addEventListener('submit', async (e) => {
   }
   if (form === 'ask') {
     const v = $('#ask-in').value.trim();
-    if (v) askSend({ text: v });
+    if (v) A.res?.proposals?.length ? replyToBooking({text:v}, A.epoch) : askSend({ text: v });
     return;
   }
   if (form === 'pin') {

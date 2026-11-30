@@ -1,4 +1,5 @@
 // Staff workspace shell: sign-in, role navigation, live updates, alerts.
+import { guide } from './role-guide.js';
 import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
 import { api, html, raw, mount, ic, $, $$, delegate, toast, toastError, live, debounce, initials, todayIST, dateLabel, alertSound, confirmDialog, esc, ApiError, busy, overlay } from './core.js';
 
@@ -134,7 +135,7 @@ async function signIn() {
           <div class="who-list">${staff.map((s) => html`
             <button class="who" data-act="who" data-id="${s.id}"><span class="avatar" style="background:${roleColor(s.role)}">${initials(s.name)}</span>
             <span class="grow"><b>${s.name}</b><span>${ROLE[s.role]}</span></span>${ic('chevR')}</button>`)}</div>
-          ${data.demo ? html`<details class="demo-pins"><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
+          ${data.demo ? html`<details class="demo-pins" open><summary>Demo clinic PINs</summary><p style="margin-top:6px">Owner (Dr. Rao) 1111 · Dr. Fatima 2222 · Dr. Kiran 3333 · Front desk 4444. Fictional data only.</p></details>` : ''}
           <p class="small muted">Waiting-room check-in? <a href="/kiosk">Open check-in</a> · Patient? <a href="/app">Open the patient app</a></p>`
         : html`
           <button class="btn ghost sm" data-act="back" style="align-self:flex-start">${ic('arrowL', 's')} Not you?</button>
@@ -201,6 +202,8 @@ async function signIn() {
 // ---------- Shell ----------
 function shell() {
   const nav = NAV[app.me.role].filter(allowed);
+  const walkthrough = app.demo ? guide(app.me.role) : null;
+  const paintGuide = () => { if (walkthrough && $('#role-guide')) mount($('#role-guide'), walkthrough.paint()); };
   const desktopLink = name => html`<a class="nav-a" href="#/${name}" data-nav="${name}">${ic(VIEWS[name].icon)}<span>${app.me.role === 'desk' && name === 'opd' ? 'Today’s OPD' : VIEWS[name].label}</span>${name === 'calls' ? html`<span class="count hidden" data-count="calls"></span>` : ''}</a>`;
   const groups = () => GROUPS.map(([label, names]) => {
     const items = names.filter(name => nav.includes(name));
@@ -242,6 +245,7 @@ function shell() {
           </button>
 
         </section>
+        ${walkthrough ? html`<div class="role-guide-host" id="role-guide"></div>` : ''}
         <main class="content" id="view" tabindex="-1"></main>
       </div>
       <nav class="mobile-nav" aria-label="Main">${mobileLinks}<button class="nav-a mobile-agent" data-act="assistant" aria-haspopup="dialog">${ic('mic')}<span>Bharat Doctor</span></button><button class="nav-a nav-more" data-act="menu">${ic('queue')}<span>All tools</span></button></nav>
@@ -251,7 +255,13 @@ function shell() {
   mq.addEventListener('change', fixTop);
   fixTop();
 
+  paintGuide();
   delegate(root, {
+    guideOpen: () => { walkthrough?.open(); paintGuide(); },
+    guideDismiss: () => { walkthrough?.dismiss(); paintGuide(); },
+    guideNext: () => { walkthrough?.next(); paintGuide(); },
+    guideBack: () => { walkthrough?.back(); paintGuide(); },
+    guideAction: b => { if (b.dataset.target === 'voice') import('./command.js').then(m => m.guideCommand(b.dataset.sample)); else if (allowed(b.dataset.target)) location.hash = '#/' + b.dataset.target; },
     menu: () => {
       const dlg = overlay('modal', html`<div class="drawer-h"><h2 class="grow">Clinic workspace</h2><button class="btn ghost icon" data-close aria-label="Close menu">${ic('x')}</button></div>
         <nav class="modal-b stack mobile-tool-list" aria-label="All clinic tools">

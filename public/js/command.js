@@ -41,7 +41,7 @@ async function open(startListening = false) {
   panel.innerHTML = '<div class="cmd-scrim" data-act="close"></div><section class="cmd-panel" role="dialog" aria-modal="true" aria-label="Speak to Bharat Doctor"></section>';
   document.body.append(panel);
   delegate(panel, actions);
-  panel.addEventListener('submit', (e) => { if (e.target.matches('[data-clarify]')) return; e.preventDefault(); const v = panel.querySelector('#cmd-in')?.value.trim(); if (v) send({ text: v }); });
+  panel.addEventListener('submit', (e) => { if (e.target.matches('[data-clarify]')) return; e.preventDefault(); const v = panel.querySelector('#cmd-in')?.value.trim(); if (v) awaitingAnswer(S.res) ? answerAloud(S.res, { text: v }) : send({ text: v }); });
   S.state = 'processing';
   draw();
   await refreshVoiceStatus();
@@ -57,7 +57,7 @@ function close() {
   rec.release();
   stopSpeaking();
   S.epoch++;
-  if (S.res?.status === 'preview' && S.res.id) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {});
+  if (awaitingAnswer(S.res)) api(`/api/voice/command/${S.res.id}/cancel`, { method: 'POST' }).catch(() => {});
   S.open = false;
   Object.assign(S, { state: 'ready', res: null, text: '', err: null, hint: null, lastVoice: false });
   panel?.remove();
@@ -81,7 +81,7 @@ function draw() {
   const paused = app.voice.status === 'credits_exhausted';
   const role = { owner: 'CLINIC OWNER', doctor: 'DOCTOR', desk: 'FRONT DESK' }[app.me.role];
   const header = html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${role} · ${app.clinic.name}</div><h2>Bharat Doctor</h2></div></div><button type="button" class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></header>`;
-  if (paused && !awaitingAnswer(r)) {
+  if (paused && !app.demo && !awaitingAnswer(r)) {
     mount(panel.querySelector('.cmd-panel'), html`${header}
       <div class="assistant-stage assistant-paused"><div class="assistant-orb is-fallback">${ic('pause','xl')}</div>
       <div class="assistant-status">Your voice assistant is paused</div>
@@ -92,21 +92,21 @@ function draw() {
   }
   const voiceOk = app.voice.stt && !S.micBroken;
   const state = S.state;
-  const type = !paused && (S.mode === 'type' || !voiceOk);
-  const status = S.err || (S.hint && state === 'ready' ? S.hint : paused && state === 'ready' ? 'Voice paused · use the confirmation buttons below.' : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
+  const type = (!paused || app.demo) && (S.mode === 'type' || !voiceOk);
+  const status = S.err || (S.hint && state === 'ready' ? S.hint : paused && state === 'ready' ? (app.demo ? 'Voice paused · type your command instead.' : 'Voice paused · use the confirmation buttons below.') : type && state === 'ready' ? 'Type your request below.' : STATE_LABEL[state] || 'Tap to speak');
   mount(panel.querySelector('.cmd-panel'), html`
     ${header}
     <div class="assistant-layout"><div class="assistant-stage ${r ? 'compact' : ''}" data-state="${state}">
       ${voiceOk ? html`<button type="button" class="assistant-orb ${['listening','awaiting'].includes(state) ? 'is-listening' : state === 'processing' || state === 'executing' ? 'is-working' : state === 'speaking' ? 'is-speaking' : ''}" data-act="mic" aria-label="${['listening','awaiting'].includes(state) ? 'Stop listening' : 'Speak'}" ${['processing','executing'].includes(state) ? 'disabled' : ''}>${ic(['listening','awaiting'].includes(state) ? 'stop' : state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard', 'xl')}</div>`}
       ${voiceWave()}<div class="assistant-status" role="status" aria-live="polite">${status}</div>
-      ${!voiceOk ? html`<p class="assistant-hint">${paused ? 'Complete this existing request with the buttons, then continue using the manual tools.' : app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech is unavailable. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
+      ${!voiceOk ? html`<p class="assistant-hint">${paused ? (app.demo ? 'Demo voice allowance exhausted. Typed commands still work.' : 'Complete this existing request with the buttons, then continue using the manual tools.') : app.voice.stt ? 'Microphone unavailable. Typing is always available.' : 'Speech is unavailable. You can continue by typing.'}</p>` : html`<button class="assistant-text-toggle" type="button" data-act="toggleType">${ic('keyboard','s')} ${type ? 'Hide keyboard' : 'Type instead'}</button>`}
     </div>
     <div class="assistant-work">${type ? html`<form class="cmd-row assistant-type-row" autocomplete="off"><label class="sr-only" for="cmd-in">Ask or tell Bharat Doctor</label><input id="cmd-in" class="cmd-input" placeholder="${placeholder()}" value="${S.text}" ${['listening','awaiting'].includes(state) ? 'disabled' : ''}><button class="btn primary" type="submit" ${['processing', 'executing'].includes(state) ? 'disabled' : ''}>Send</button></form>` : ''}
     ${r ? result(r) : suggestions()}</div></div>
     ${app.me.role === 'owner' && app.voice.metered && !paused ? html`<div class="assistant-credit-footer"><span>${app.voice.remaining} voice credits remaining</span><button class="btn sm" data-act="topup" ${app.voice.requestedAt ? 'disabled' : ''}>${app.voice.requestedAt ? 'Top-up requested' : 'Request top-up'}</button></div>` : ''}`);
 }
 
-const placeholder = () => ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Rao is 30 minutes late”', doctor: 'e.g. “What changed since her last visit?”', owner: 'e.g. “How many patients did we see today?”' }[app.me.role]);
+const placeholder = () => awaitingAnswer(S.res) ? 'Type your answer or confirmation' : ({ desk: 'e.g. “Token 14 has arrived” or “Dr. Rao is 30 minutes late”', doctor: 'e.g. “What changed since her last visit?”', owner: 'e.g. “How many patients did we see today?”' }[app.me.role]);
 
 function suggestions() {
   const preferred = { desk: ['register.open','appointment.checkin','doctor.status','vitals.record'], doctor: ['patient.open','memory.changes','rx.dictate','memory.lastRx'], owner: ['count.seen','billing.collections','billing.unpaid','count.waiting'] }[app.me.role] || [];
@@ -180,7 +180,7 @@ function go(n) {
 }
 
 async function send(body) {
-  if (!S.open || app.voice.status === 'credits_exhausted' || ['processing', 'executing'].includes(S.state)) return;
+  if (!S.open || (app.voice.status === 'credits_exhausted' && (!app.demo || body instanceof Blob)) || ['processing', 'executing'].includes(S.state)) return;
   rec.cancel(); stopSpeaking();
   const epoch = S.epoch;
   if (awaitingAnswer(S.res)) { const old = S.res; S.res = null; api(`/api/voice/command/${old.id}/cancel`, { method: 'POST' }).catch(() => {}); }
@@ -199,6 +199,7 @@ async function send(body) {
     S.res = res;
     if (res.providerDown) { S.micBroken = true; S.mode = 'type'; }
     if (res.heard) S.text = res.heard;
+    if (awaitingAnswer(res)) S.text = '';
     S.state = 'ready';
     void refreshVoiceStatus().then(() => { if (S.open) draw(); });
     afterResult(res);
@@ -224,17 +225,18 @@ async function followUp(tries = 0) {
   let r;
   try { r = await rec.listen({ maxMs: 9000 }); } catch (err) { S.micBroken = true; S.state = 'ready'; draw(); return; }
   if (r.cancelled || S.res !== keep) return;
-  if (r.silent) { S.state = 'ready'; S.hint = 'No spoken answer heard. Use the buttons, or tap the mic to answer.'; draw(); return; }
+  if (r.silent) { S.state = 'ready'; S.hint = 'I didn’t hear your reply. Say yes or no, or answer the question.'; draw(); if (tries < 2) return followUp(tries + 1); return; }
   await answerAloud(keep, r.wav, tries);
 }
-async function answerAloud(keep, wav, tries = 0) {
+async function answerAloud(keep, input, tries = 0) {
   S.state = 'processing';
   draw();
   try {
-    const res = await api(`/api/voice/command/${keep.id}/reply`, { method: 'POST', raw: wav, headers: { 'Content-Type': 'audio/wav' } });
+    const res = await api(`/api/voice/command/${keep.id}/reply`, input instanceof Blob ? { method: 'POST', raw: input, headers: { 'Content-Type': 'audio/wav' } } : { method: 'POST', body: input });
     if (S.res !== keep) return;
-    if (res.providerDown) { S.state = 'ready'; S.hint = 'Voice unavailable. Use the confirmation buttons.'; draw(); return; }
-    if (res.keep) { S.state = 'ready'; S.hint = res.message; draw(); if (tries < 1) followUp(tries + 1); return; }
+    if (res.providerDown) { S.state = 'ready'; S.hint = 'Voice unavailable. Type your reply or use the confirmation buttons.'; S.micBroken = true; S.mode = 'type'; draw(); return; }
+    if (res.keep) { S.state = 'ready'; S.hint = res.message; draw(); if (input instanceof Blob && tries < 2) followUp(tries + 1); return; }
+    S.text = '';
     S.res = { ...res, heard: res.heard ? `${keep.heard} → “${res.heard}”` : keep.heard };
     S.state = 'ready';
     draw();
@@ -254,8 +256,8 @@ function afterResult(res) {
   if (res.status === 'urgent') import('./core.js').then((m) => m.alertSound());
   if (S.lastVoice && S.open && res.status !== 'urgent') {
     const epoch = S.epoch;
-    const details = (res.items || []).slice(0, 4).map(i => [i.label, i.value, i.sub].filter(Boolean).join(', ')).join('. ');
-    const line = res.status === 'preview' ? `${res.title || 'Please review the change.'}. ${details}. Say yes to confirm or no to cancel.` : res.question || res.message || [res.title, details].filter(Boolean).join('. ');
+    const details = (res.items || []).slice(0, 6).map(i => [i.label, i.value, i.sub].filter(Boolean).join(', ')).join('. ');
+    const line = res.status === 'preview' ? `${res.title || 'Please review the change.'}. ${details}. ${(res.effects || []).join('. ')}. Say yes to confirm or no to cancel.` : res.question || res.message || [res.title, details].filter(Boolean).join('. ');
     if (line) {
       S.state = 'speaking'; draw();
       let timer;
@@ -264,14 +266,18 @@ function afterResult(res) {
         clearTimeout(timer);
         if (!S.open || S.epoch !== epoch || S.res !== res || S.state !== 'speaking') return;
         stopSpeaking(); S.state = 'ready'; draw();
-        if (!spoken) return;
-        if (awaitingAnswer(res) && (res.items?.length || 0) <= 4 && !(res.effects?.length)) followUp();
-        else if (app.voice.stt && S.mode === 'voice' && ['answer','done','cancelled'].includes(res.status)) listen();
+        // A browser TTS failure or a preview with effects must never disable voice confirmation.
+        if (!spoken) S.hint = 'Read the result on screen. I’m ready for your spoken reply.';
+        if (awaitingAnswer(res)) followUp();
+        else if (res.status === 'navigate' && res.navigate) go(res.navigate);
+        else if (res.status === 'done' && res.navigate?.view === 'consult') go(res.navigate);
+        else if (app.voice.stt && S.mode === 'voice' && ['answer','done','cancelled','unknown','unclear'].includes(res.status)) listen();
       });
     } else if (awaitingAnswer(res)) setTimeout(() => followUp(), 200);
   } else if (S.lastVoice && awaitingAnswer(res)) setTimeout(() => followUp(), 200);
   // Done actions that change what's on screen: refresh the current view through live updates (SSE) automatically.
-  if (res.status === 'done' && res.navigate?.view === 'consult' && app.view === 'consult') go(res.navigate);
+  if (!S.lastVoice && res.status === 'done' && res.navigate?.view === 'consult') go(res.navigate);
+  if (!S.lastVoice && res.status === 'navigate' && res.navigate) go(res.navigate);
 }
 
 async function listen() {
@@ -344,6 +350,7 @@ const actions = {
     try { const res = await api(`/api/voice/command/${S.res.id}/choose`, { method: 'POST', body: { slot: S.res.slot, value: opt.value } }); S.res = { ...res, heard: S.res.heard }; } catch (err) { toastError(err); }
     S.state = 'ready';
     draw();
+    afterResult(S.res);
   },
   go: () => go(S.res?.navigate),
   undoUrgent: async (b) => {
@@ -363,9 +370,19 @@ document.addEventListener('submit', async (e) => {
   try { const res = await api(`/api/voice/command/${S.res.id}/choose`, { method: 'POST', body: { slot: S.res.slot, value: v } }); S.res = { ...res, heard: `${S.res.heard} · ${v}` }; } catch (err) { toastError(err); }
   S.state = 'ready';
   draw();
+  afterResult(S.res);
 }, true);
 
 export const openCommand = open;
+export async function guideCommand(text) {
+  await open(false);
+  if (!S.open) return;
+  S.text = text;
+  S.hint = 'Try saying: “' + text + '”';
+  draw();
+  if (S.mode === 'voice') listen();
+  else panel?.querySelector('#cmd-in')?.focus();
+}
 // Open the panel and run a request straight away (e.g. a one-tap "What changed?" chip).
 export async function askCommand(text) { await open(); send({ text }); }
 export { esc, debounce };

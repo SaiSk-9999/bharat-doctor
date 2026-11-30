@@ -3,7 +3,7 @@
 const TARGET_RATE = 16000;
 
 export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpeechMs = 8000, maxMs = 30000 } = {}) {
-  let ctx, stream, source, node, chunks, state, generation = 0;
+  let ctx, stream, source, node, chunks, state, watchdog, generation = 0;
 
   async function ensureMic(attempt) {
     if (stream) return true;
@@ -46,6 +46,7 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
       node = ctx.createScriptProcessor(4096, 1, 1);
       chunks = [];
       state = { started: performance.now(), lastVoice: 0, heard: false, done: false, resolve };
+      watchdog = setInterval(() => { if (!state || state.done) return; const now=performance.now(); if ((state.heard && now-state.lastVoice>endSilenceMs)||(!state.heard && now-state.started>noSpeechMs)||now-state.started>limit) finish(); }, 200);
       node.onaudioprocess = (e) => {
         if (state.done) return;
         const data = e.inputBuffer.getChannelData(0);
@@ -71,6 +72,7 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
   function finish() {
     if (!state || state.done) return;
     state.done = true;
+    clearInterval(watchdog);
     try { source.disconnect(); node.disconnect(); } catch { /* already */ }
     const silent = !state.heard;
     state.resolve({ wav: silent ? null : encodeWav(merge(chunks), ctx.sampleRate), silent, ms: Math.round(performance.now() - state.started) });
@@ -79,6 +81,7 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
     generation++;
     if (!state || state.done) return;
     state.done = true;
+    clearInterval(watchdog);
     try { source.disconnect(); node.disconnect(); } catch { /* already */ }
     state.resolve({ wav: null, silent: true, cancelled: true });
   }
@@ -86,6 +89,7 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
     cancel();
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
+    ctx?.close?.().catch(() => {}); ctx = null;
   }
   return { listen, stop: finish, cancel, release, get active() { return !!state && !state.done; } };
 }

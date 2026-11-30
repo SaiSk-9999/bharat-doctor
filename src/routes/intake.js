@@ -3,7 +3,7 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { clinicVoice } from '../voice-credits.js';
-import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus, clinicIdFromReq } from '../auth.js';
+import { kioskUnlock, kioskLock, kioskFromReq, staffFromReq, setCookie, clearCookie, handoffStatus, clinicIdFromReq, demoGuestAllowed } from '../auth.js';
 import { startSession, getSession, endSession, view, submitForm, doctorChoices } from '../intake.js';
 import { textToSpeech } from '../sarvam.js';
 import { assistantInput, assistantTurn } from '../assistant.js';
@@ -44,7 +44,7 @@ r.get('/kiosk/status', (req, res) => {
   const k = kioskFromReq(req);
   const clinicId = k?.clinic_id ?? clinicIdFromReq(req);
   res.json({
-    unlocked: !!k, clinic: clinicPublic(clinicId),
+    unlocked: !!k, clinic: clinicPublic(clinicId), demo: demoGuestAllowed(clinicId),
     voice: clinicVoice(clinicId),
     languages: LANGS.map((l) => ({ code: l, name: LANG_NAMES[l], pendingReview: !!PENDING_REVIEW[l] })),
     doctors: doctorChoices(clinicId),

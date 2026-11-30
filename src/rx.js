@@ -211,8 +211,12 @@ export function rulesDictation(text) {
 
 // Merge a dictation into the draft (appends items, fills empty advice/tests/follow-up).
 export async function dictate(appointmentId, text, staff) {
-  const draft = ensureDraft(appointmentId, staff);
   const parsed = await parseDictation(text);
+  return applyParsedDictation(appointmentId, parsed, text, staff);
+}
+// Apply the exact previewed draft contents, without a second model call.
+export function applyParsedDictation(appointmentId, parsed, text, staff) {
+  const draft = ensureDraft(appointmentId, staff);
   const items = [...draft.items, ...parsed.items];
   run('UPDATE prescriptions SET items = ?, advice = COALESCE(advice, ?), tests = COALESCE(tests, ?), follow_up_date = COALESCE(follow_up_date, ?), dictation = ? WHERE id = ?',
     JSON.stringify(items), parsed.advice, parsed.tests, parsed.follow_up_date, text, draft.id);

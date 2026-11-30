@@ -4,17 +4,13 @@ import { readFileSync } from 'node:fs';
 
 const read = file => readFileSync(new URL('../public/' + file, import.meta.url), 'utf8');
 
-test('the public experience ends with the receipt and links to a dedicated registration page', () => {
-  const home=read('index.html');
-  assert.doesNotMatch(home, /<video\b|\.mp4|id="reg-form"|id="register"|id="demo-section"/);
-  assert.match(home, /id="story-complete"/);
-  assert.match(home, /id="relay-replay"/);
-  assert.equal([...home.matchAll(/href="\/register"/g)].length,3);
-  assert.match(home, /href="\/explore#faq"/);
+test('the landing page links to real workspaces and does not embed the illustrated agent', () => {
+  const home = read('index.html');
+  assert.doesNotMatch(home, /<video\b|\.mp4|id="reg-form"|id="story-complete"|relay-hero-phone|relay-replay|js\/relay\.js|href="\/experience"/);
+  for (const href of ['/register','/explore#demo-section','/explore#faq','/staff','/app#/demo','/kiosk']) assert.ok(home.includes('href="'+href+'"'), href);
   assert.match(read('explore.html'), /id="demo-section"/);
+  assert.doesNotMatch(read('explore.html'), /href="\/experience"/);
   assert.match(read('explore.html'), /id="faq"/);
-  assert.match(read('experience.html'), /href="\/register"/);
-  assert.match(read('js/guided.js'), /href="\/register"/);
 });
 
 test('registration preserves the lead fields, consent, API and success state', () => {
@@ -37,16 +33,10 @@ test('portraits are separate from the story copy and load lazily', () => {
   assert.match(read('css/relay.css'), /\.landing-home main > \.wrap \{ max-width:none; padding:0; \}/);
 });
 
-test('hero and story use shared realistic handset hardware without replacing the functional screen', () => {
+test('the private story still uses shared handset assets without appearing on the landing page', () => {
   const home=read('index.html'), relay=read('js/relay.js'), css=read('css/phone-hardware.css');
-  assert.match(home,/href="\/css\/phone-hardware\.css"/);
-  assert.match(home,/relay-hero-phone bd-handset/);
-  assert.match(home,/id="bd-handset-hardware"/);
-  assert.match(home,/id="bd-handset-status"/);
+  assert.doesNotMatch(home,/relay-hero-phone|bd-handset-hardware|phone-hardware\.css/);
   assert.match(relay,/relay-phone bd-handset/);
   assert.match(relay,/bd-handset-hardware/);
-  assert.match(relay,/bd-handset-status/);
   assert.match(css,/aspect-ratio: 9 \/ 19\.5/);
-  assert.match(css,/\.bd-display\s*\{/);
-  assert.match(css,/\.relay-chapter:not\(\.is-live\) \.relay-screen\[data-watch-phase="0"\]/);
 });

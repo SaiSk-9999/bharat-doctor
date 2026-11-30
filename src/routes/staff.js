@@ -9,7 +9,7 @@ import { one, all, run, json, audit, nowISO, track } from '../db.js';
 import { clinicVoice, requireAssistantCredit, requestVoiceTopup } from '../voice-credits.js';
 import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
-import { requireStaff, staffFromReq, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq } from '../auth.js';
+import { requireStaff, staffFromReq, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq, demoGuestAllowed } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
 import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
@@ -50,7 +50,7 @@ const visibleDoctorIds = (staff, requested) => {
 // (see server.js), default clinic 1 if absent - routing only, never an authorization decision.
 r.get('/public/clinic', (req, res) => {
   const clinicId = clinicIdFromReq(req);
-  res.json({ clinic: clinicPublic(clinicId), staff: staffList(clinicId), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, demo: config.demoMode, today: todayISO() });
+  res.json({ clinic: clinicPublic(clinicId), staff: staffList(clinicId), voice: { stt: keys.sarvam, tts: keys.sarvam, llm: keys.llm }, demo: demoGuestAllowed(clinicId), today: todayISO() });
 });
 
 // ---------- auth ----------
@@ -72,7 +72,7 @@ r.post('/staff/logout', (req, res) => {
   clearCookie(res, 'bd_staff');
   res.json({ ok: true });
 });
-r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: clinicVoice(req.staff.clinic_id, { owner: req.staff.role === 'owner' }), today: todayISO() }));
+r.get('/staff/me', staffAny, (req, res) => res.json({ me: req.staff, clinic: clinicPublic(req.staff.clinic_id), voice: clinicVoice(req.staff.clinic_id, { owner: req.staff.role === 'owner' }), demo: demoGuestAllowed(req.staff.clinic_id), today: todayISO() }));
 r.get('/staff/events', staffAny, (req, res) => subscribe(req, res, {
   kind: 'staff', clinicId: req.staff.clinic_id,
   authorized: () => {
@@ -569,7 +569,7 @@ r.post('/voice/topup-request', ownerOnly, wrap((req, res) => {
 }));
 r.get('/voice/examples', staffAny, (req, res) => res.json({ examples: VA.examplesFor(req.staff.role, !!req.staff.doctor_id) }));
 r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
-  requireAssistantCredit(req.staff.clinic_id);
+  if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
   let context = req.body?.ctx || {};
   if (Buffer.isBuffer(req.body)) {
@@ -582,7 +582,7 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
 }));
 r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
-  requireAssistantCredit(req.staff.clinic_id);
+  if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
   res.json(await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input));

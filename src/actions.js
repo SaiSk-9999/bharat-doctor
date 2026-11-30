@@ -14,6 +14,7 @@ import { dailyTotals, unpaidBills } from './billing.js';
 import { adherence } from './meds.js';
 import { staffAlert } from './notices.js';
 import { todayISO, addDaysISO, label12, dayLabel, weekdayOf, nowHHMM } from './time.js';
+import { decision } from './experience-language.js';
 
 // ---------- Intent registry: who may do what, and whether it changes anything ----------
 export const INTENTS = {
@@ -59,10 +60,12 @@ export function rulesIntent(text) {
   const t = String(text || '').toLowerCase().replace(/[’']/g, "'");
   const has = (re) => re.test(t);
   if (has(/\bunpaid bills?\b|\bbills? (are )?unpaid\b|\boutstanding bills?\b/)) return 'billing.unpaid';
-  if (has(/\b(verified|confirmed) (payment|collection)s?\b|\bcollections?\b|how much.*\b(upi|cash|collected|received)\b/)) return 'billing.collections';
+  if (has(/\b(verified|confirmed) (payment|collection)s?\b|\bcollections?\b|how much.*\b(upi|cash|collect|collected|received|revenue|earnings)\b/)) return 'billing.collections';
   if (has(/next patient (waiting )?for vitals|who needs vitals|vitals mode/)) return 'vitals.next';
   if (has(/who('s| is)? (still )?waiting|longest (waiting )?queue|busiest doctor|most (patients )?waiting/)) return 'count.waiting';
+  if (has(/how many.*\b(opd|appointments?|patients? in total)\b|total (opd|visits|patients) today/)) return 'report.opd';
   if (has(/how many.*\b(visit|visited|came|come)\b/)) return 'count.seen';
+  if (has(/\b(?:add|prescribe|give|start|continue|dictate|write)\b.*\b(?:medicine|medication|prescription|tablet|capsule|syrup|mg|rx)\b/) && !has(/\b(?:same as|last|previous|before)\b.*\b(?:prescription|rx)\b/)) return 'rx.dictate';
   if (has(/\d\s*-\s*\d\s*-\s*\d/) || (has(/\b(tab|tablet|cap|capsule|syrup|mg)\b/) && has(/\b(days?|daily|twice|once|thrice|night)\b/))) return 'rx.dictate';
   if (has(/same as (last|before|previous)|repeat (the |her |his )?(last )?(prescription|rx)|draft from .*(last|previous)|copy (the |her |his |their )?(last|previous)|(last|previous) (prescription|rx) as (a )?draft/)) return 'rx.sameAsLast';
   if (has(/what('s| has| have)? changed|since (her |his |their |the )?last visit|changes since/)) return 'memory.changes';
@@ -82,7 +85,7 @@ export function rulesIntent(text) {
   if (has(/(show|open).*(queue|waiting patients|waiting list)|waiting patients/)) return 'queue.show';
   if (has(/\bregister\b|new (registration|patient)|book (an )?appointment for/)) return 'register.open';
   if (has(/\b(find|search|look ?up|where is)\b/)) return 'appointment.find';
-  if (has(/\b(open|show|pull up)\b/)) return 'patient.open';
+  if (has(/\b(open|show|pull up|call next|next patient)\b/)) return 'patient.open';
   return null;
 }
 
@@ -246,7 +249,7 @@ export async function command(staff, text, ctx = {}) {
   const base = { heard: said, via: u.via, aiUnavailable: u.aiUnavailable, parseMs: u.ms };
   if (!u.intent) {
     track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, outcome: 'unknown', ms: Date.now() - t0 });
-    return { ...base, status: 'unknown', message: 'I can’t do that from here yet. Try one of the suggestions, or use the screen.', suggestions: examplesFor(staff.role, !!staff.doctor_id).slice(0, 6) };
+    return { ...base, status: 'unknown', message: 'Tell me which clinic task you want to complete. I can help with the examples below; you can also open any of your workspace tools.', suggestions: examplesFor(staff.role, !!staff.doctor_id).slice(0, 6) };
   }
   if (!allowed(staff, u.intent)) {
     track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: 'rejected', ms: Date.now() - t0 });
@@ -284,8 +287,18 @@ async function urgentStep(job, staff) {
 export async function choose(staff, id, slot, value) {
   const job = pending.get(id);
   if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return { status: 'expired', message: 'That request expired. Please say it again.' };
-  if (String(slot).endsWith('Text')) job.text = `${job.text} ${value}`;
-  else job.params[slot] = value;
+  if (job.result) return job.result;
+  const q = job.lastClarify;
+  if (!q || q.slot !== slot) return { status: 'listen_again', keep: true, message: 'Please answer the current question.' };
+  if (q.needsText && typeof value === 'string' && value.trim()) {
+    if (slot === 'patientText') job.patientReply = value.trim();
+    else if (slot === 'rxText') job.rxReply = value.trim();
+    else job.text = `${job.text} ${value.trim()}`;
+  } else {
+    const choice = q.options?.find(o => JSON.stringify(o.value) === JSON.stringify(value));
+    if (!choice) return { status: 'listen_again', keep: true, message: 'Choose one of the available options.' };
+    job.params[slot] = choice.value;
+  }
   if (job.intent === 'appointment.urgent') return { heard: job.text, ...(await urgentStep(job, staff)) };
   let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, id);
@@ -296,8 +309,10 @@ export async function confirm(staff, id) {
   const job = pending.get(id);
   if (!job || job.staff !== staff.id || job.clinicId !== (staff.clinic_id ?? 1)) return { status: 'expired', message: 'That request expired or was already done. Please say it again.' };
   if (job.result) return job.result; // idempotent: a second tap returns the first result
+  if (job.executing) return job.executing;
   if (!job.ready) return { status: 'failed', message: 'Nothing to confirm yet.' };
   if (!allowed(staff, job.intent)) return { status: 'rejected', message: 'Your role can’t do this.' };
+  job.executing = (async () => {
   try {
     const done = await execute(job, staff);
     job.result = { status: 'done', intent: job.intent, intentLabel: INTENTS[job.intent].label, ...done };
@@ -308,6 +323,8 @@ export async function confirm(staff, id) {
     track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'failed' });
   }
   return job.result;
+  })();
+  return job.executing;
 }
 export function cancel(staff, id) {
   const job = pending.get(id);
@@ -348,7 +365,9 @@ export async function reply(staff, id, text) {
   if (detectRedFlag(said)) return command(staff, said, job.ctx); // a danger sign always wins
   if (job.result) return job.result;
   if (job.ready) {
-    const intent = confirmIntent(said);
+    // Reject mixed or conditional responses. A clear spoken yes confirms the exact preview.
+    const normalized = said.toLowerCase().replace(/[,.!।]/g, ' ').replace(/\s+/g, ' ').trim();
+    const intent = decision(said) || (/^(?:no|nope) (?:cancel(?: it)?|thanks|not now)$/.test(normalized) ? 'no' : /^(?:(?:yes|yeah|okay|ok|please) )*(?:go ahead|confirm|save it|add it|do it|proceed)(?: please)?$/.test(normalized) ? 'yes' : null);
     if (intent === 'yes') return { ...(await confirm(staff, id)), heard: said, confirmedBy: 'voice' };
     if (intent === 'no') return { ...cancel(staff, id), heard: said };
     return { status: 'listen_again', keep: true, message: 'Say “yes” to confirm or “no” to cancel, or use the buttons.' };
@@ -368,7 +387,8 @@ export async function reply(staff, id, text) {
 const remember = (job, out) => { if (out?.status === 'clarify' || (out?.options?.length && out.slot)) job.lastClarify = { slot: out.slot, options: out.options, needsText: out.needsText }; else job.lastClarify = null; return out; };
 const needPatient = (job, staff) => {
   if (job.params.patient) return null;
-  const hits = resolvePatients(job.text, job.ai, staff, job.ctx);
+  const patientText = job.patientReply || job.text;
+  const hits = resolvePatients(patientText, job.patientReply ? {} : job.ai, staff, job.ctx);
   if (hits.length === 1) { job.params.patient = hits[0]; return null; }
   if (hits.length > 1) {
     return clarify('patient', 'Which patient do you mean?', hits.slice(0, 6).map((h) => ({
@@ -377,7 +397,7 @@ const needPatient = (job, staff) => {
   }
   // Nobody named: use the patient open on screen (the doctor's current consultation), if allowed.
   const ctxAppt = job.ctx.appointmentId ? S.getAppointment(Number(job.ctx.appointmentId), staff.clinic_id ?? 1) : null;
-  const named = tokenFrom(job.text) != null || job.ai.patient_name;
+  const named = job.patientReply || tokenFrom(job.text) != null || job.ai.patient_name || /\b(?:for|to)\s+(?!the\b|this\b|my\b|her\b|him\b|them\b|\d|[a-z]+ food\b|[a-z]+ days?\b)[a-z]{2,}/i.test(job.text);
   if (ctxAppt && !named && (staff.role !== 'doctor' || ctxAppt.doctor_id === staff.doctor_id)) {
     job.params.patient = { patient_id: ctxAppt.patient_id, appointment_id: ctxAppt.id, name: ctxAppt.patient, token_no: ctxAppt.token_no, doctor: ctxAppt.doctor, doctor_id: ctxAppt.doctor_id, time: ctxAppt.time };
     return null;
@@ -418,7 +438,7 @@ async function resolve(job, staff) {
         return { status: 'rejected', message: 'You can see only your own queue. Nothing from another doctor was shown.' };
       }
       const asked = job.intent === 'count.seen' ? dateFrom(job.text) : null;
-      const ids = staff.role === 'doctor' && job.intent !== 'count.seen' ? [staff.doctor_id] : docs.length ? docs.map((d) => d.id) : S.activeDoctors(staff.clinic_id ?? 1).map((d) => d.id);
+      const ids = staff.role === 'doctor' ? [staff.doctor_id] : docs.length ? docs.map((d) => d.id) : S.activeDoctors(staff.clinic_id ?? 1).map((d) => d.id);
       const qs = ids.map((id) => S.queue(id, today));
       if (job.intent === 'count.seen') {
         const day = asked || today;
@@ -480,6 +500,7 @@ async function resolve(job, staff) {
       const day = dateFrom(job.text) || today;
       const n = (st) => one(`SELECT COUNT(*) AS n FROM appointments WHERE clinic_id = ? AND date = ? AND status IN (${st.map(() => '?').join(',')})`, clinicId, day, ...st).n;
       return answer(`OPD report · ${day === today ? 'today' : dayLabel(day)} (${day})`, [
+        { label: 'Total OPD visits (not cancelled)', value: String(n(['registered', 'vitals', 'waiting', 'with_doctor', 'rx_pending', 'done', 'no_show'])) },
         { label: 'Seen', value: String(n(['done'])) }, { label: 'Waiting or in room', value: String(n(['registered', 'vitals', 'waiting', 'with_doctor', 'rx_pending'])) },
         { label: 'No-shows', value: String(n(['no_show'])) }, { label: 'Urgent', value: String(one("SELECT COUNT(*) AS n FROM appointments WHERE clinic_id = ? AND date = ? AND red_flag IS NOT NULL", clinicId, day).n) },
       ], { view: staff.role === 'owner' ? 'today' : 'export' });
@@ -567,7 +588,11 @@ async function resolve(job, staff) {
       ].filter(Boolean), [w.length ? 'One value looks unusual: check it before saving' : 'Values look within normal recording ranges', `Doctor (${p.patient.doctor}) sees them instantly`, 'Recorded as “Desk” with the time']);
     }
     case 'patient.open': {
-      if (/\b(next|call next)\b/.test(lower)) return { status: 'navigate', message: 'Opening your queue.', navigate: { view: 'consult' } };
+      if (/\b(next|call next)\b/.test(lower)) {
+        if (!staff.doctor_id) return { status: 'navigate', message: 'Open the clinic queue to choose a doctor and patient.', navigate: { view: 'queue' } };
+        const next = S.queue(staff.doctor_id, today).active.find(a => ['registered','vitals','waiting','with_doctor'].includes(a.status));
+        return next ? { status: 'navigate', message: `Opening ${next.patient} from your queue.`, navigate: { view: 'consult', appointmentId: next.id } } : { status: 'answer', title: 'No patients waiting in your queue.', items: [] };
+      }
       const q = needPatient(job, staff);
       if (q) return q;
       if (!p.patient.appointment_id) return { status: 'failed', message: `${p.patient.name} has no visit with you today.` };
@@ -579,7 +604,7 @@ async function resolve(job, staff) {
       if (staff.role === 'doctor' && !one('SELECT 1 FROM appointments WHERE patient_id = ? AND doctor_id = ?', p.patient.patient_id, staff.doctor_id)) {
         return { status: 'rejected', message: 'This patient isn’t under your care. Nothing was shown.' };
       }
-      return memory(job, staff);
+      return await memory(job, staff);
     }
     default:
       return { status: 'unknown', message: 'I can’t do that yet.' };
@@ -593,7 +618,7 @@ function preview(job, title, items, effects) {
 }
 
 // ---------- Patient memory (doctor): only recorded facts, with dates and sources ----------
-function memory(job, staff) {
+async function memory(job, staff) {
   const p = job.params.patient;
   const pid = p.patient_id;
   const name = p.name;
@@ -648,10 +673,31 @@ function memory(job, staff) {
       return answer(`${name} · reported adherence`, ad ? [{ label: 'Doses marked taken', value: `${ad.percent}%`, sub: `${ad.taken} of ${ad.scheduled} scheduled doses, last 30 days, self-reported` }] : [{ label: 'Doses marked taken', value: 'No app data', sub: 'The family hasn’t used the medicine tracker' }], open);
     }
     case 'rx.sameAsLast': case 'rx.dictate': {
-      if (!p.appointment_id) return { status: 'failed', message: `${name} has no visit with you today, so there's nowhere to put a draft.` };
-      // Drafts are never patient-facing: create straight away; approval stays a deliberate tap.
-      job.ready = true;
-      return { status: 'auto' };
+      if (!p.appointment_id) return { status: 'failed', message: `${name} has no visit with you today. Open or book their visit first.` };
+      const appt = S.getAppointment(p.appointment_id, staff.clinic_id ?? 1);
+      if (!appt || appt.doctor_id !== staff.doctor_id) return { status: 'rejected', message: 'Only the assigned clinician can draft this prescription.' };
+      if (job.intent === 'rx.sameAsLast') {
+        const last = one("SELECT id, items FROM prescriptions WHERE patient_id = ? AND appointment_id != ? AND status IN ('approved','superseded') ORDER BY approved_at DESC LIMIT 1", pid, p.appointment_id);
+        if (!last) return { status: 'failed', message: `${name} has no earlier approved prescription. You can dictate a new one instead.` };
+        return preview(job, `Copy the previous prescription into a draft for ${name}`, json(last.items, []).map(x => ({ label: [x.drug,x.strength].filter(Boolean).join(' '), value: x.dose_pattern, sub: `${x.days || 'Unspecified'} days` })), ['Draft only. Review and approve before sharing.']);
+      }
+      // Remove the known patient name and command framing before parsing the actual dictation.
+      // This prevents "for Rahul" from becoming a drug name. No patient identity is inferred from medication.
+      let dictated = job.text;
+      const names = name.split(/\s+/).filter(w => w.length >= 3);
+      const patientName = names.map(w => w.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&')).join('(?:\\s+)?');
+      const first = names[0]?.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&') || '';
+      if (first) dictated = dictated.replace(new RegExp('\\b(?:for|to)\\s+(?:patient\\s+)?(?:'+patientName+'|'+first+')\\b', 'gi'), '');
+      if (first) dictated = dictated.replace(new RegExp('^\\s*(?:patient\\s+)?(?:'+patientName+'|'+first+')\\s*[:,]\\s*', 'i'), '');
+      dictated = dictated.replace(/^\s*token\s*#?\d+\s*[:,]?\s*/i,'').replace(/\b(?:for|to)\s+token\s*#?\d+\b/gi,'').replace(/^\s*(?:please\s+)?(?:add|prescribe|give|start|continue|dictate|write)\s+(?:(?:a|the|some)\s+)?(?:(?:medicine|medication|prescription|rx)\s*(?:for|to|:)?\s*)?/i,'').trim();
+      dictated = dictated.replace(/\b(?:for|to)\s+(?:this patient|the patient|her|him|them)\b/gi,'').trim();
+      if (/^(?:medicine|medication|prescription|rx|for|to|please)[\s.?!]*$/i.test(dictated)) dictated = '';
+      const content = (job.rxReply || dictated).trim();
+      const parsed = content ? await RX.parseDictation(content) : {items:[]};
+      const incomplete = parsed.items.filter(x => !x.drug || !x.strength || x.missing?.length);
+      if (!parsed.items.length || incomplete.length) return { status: 'clarify', slot: 'rxText', question: `What medicine, strength, dose schedule and duration should I add for ${name}? Say all four together.`, options: [], needsText: true };
+      job.params.parsedRx = parsed;
+      return preview(job, `Add ${parsed.items.length} medicine(s) to ${name}'s prescription draft`, parsed.items.map(x => ({label:[x.drug,x.strength].filter(Boolean).join(' '),value:x.dose_pattern,sub:`${x.days} days · ${x.food === 'any' ? 'food timing unspecified' : x.food+' food'}`,warn:x.unsure})), ['Draft only. Nothing is sent to the patient until the clinician reviews and approves.']);
     }
     default:
       return { status: 'unknown', message: 'I can’t do that yet.' };
@@ -691,7 +737,7 @@ async function execute(job, staff) {
       return { message: `Draft created from ${dayLabel(out.copiedFrom.slice(0, 10))}. Review it, then approve.`, navigate: { view: 'consult', appointmentId: p.patient.appointment_id } };
     }
     case 'rx.dictate': {
-      const out = await RX.dictate(p.patient.appointment_id, job.text, staff);
+      const out = RX.applyParsedDictation(p.patient.appointment_id, p.parsedRx, job.text, staff);
       return { message: `${out.added} medicine${out.added === 1 ? '' : 's'} added to the draft. Review, then approve.`, navigate: { view: 'consult', appointmentId: p.patient.appointment_id } };
     }
     default:

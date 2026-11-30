@@ -110,7 +110,7 @@ function locked() {
     <p class="muted">A staff member enters their PIN once to set up this device for the waiting room.</p>
     <div class="pin-dots" id="dots">${[0, 1, 2, 3].map((i) => html`<span class="${i < S.phoneDraft.length ? 'on' : ''}"></span>`)}</div>
     <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button data-act="pin" data-d="${n}">${n}</button>`)}<button class="fn" data-act="pinClear">Clear</button><button data-act="pin" data-d="0">0</button><button class="fn" data-act="pinDel" aria-label="Delete">${ic('arrowL')}</button></div>
-    <p class="k-error" role="alert">${S.err || ''}</p><a href="/staff" class="small">Back to the clinic workspace</a></div></main>`;
+    ${S.status.demo ? html`<p class="k-demo-tip">Fictional demo · Unlock using front desk PIN 4444.</p>` : ''}<p class="k-error" role="alert">${S.err || ''}</p><a href="/staff" class="small">Back to the clinic workspace</a></div></main>`;
 }
 
 function welcome() {
@@ -119,6 +119,7 @@ function welcome() {
     <div class="k-invite"><div class="k-identity">${ic('mic', 's')} Bharat Doctor</div><div class="lead" lang="${S.lang.slice(0, 2)}">${K.lead[S.lang]}</div>
       ${others.map((l) => html`<div class="alt" lang="${l.slice(0, 2)}">${K.lead[l]}</div>`)}</div>
     ${S.status.bookingAvailable === false ? html`<div class="k-banner warn">${ic('alert')} ${{ 'te-IN': 'ఈ రోజు బుకింగ్ అందుబాటులో లేదు. దయచేసి ముందు డెస్క్‌ని కలవండి.', 'hi-IN': 'अभी बुकिंग उपलब्ध नहीं है। कृपया फ्रंट डेस्क पर जाइए।', 'kn-IN': 'ಈಗ ಬುಕಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಮುಂಭಾಗದ ಡೆಸ್ಕ್‌ಗೆ ಬನ್ನಿ.', 'en-IN': 'Booking isn’t available right now. Please see the front desk.' }[S.lang]}</div>` : ''}
+    ${S.status.demo ? html`<div class="k-demo-tip"><b>Try the real check-in</b> Choose your language, tap to start, and answer using fictional details. Receive a digital token and QR when booked.</div>` : ''}
     <button class="orb-btn" data-act="start" aria-label="${L('tap')}" ${S.status.bookingAvailable === false ? 'disabled style="opacity:.4"' : ''}><span class="inner">${ic(voiceOn() ? 'mic' : 'arrowR')}<b>${voiceOn() ? L('tap') : L('tapStart')}</b><small>${voiceOn() ? L('anyLang') : ''}</small></span></button>
     <div class="k-langs" role="group" aria-label="Language">${LANGS.map((l) => html`<button data-act="lang" data-l="${l}" aria-pressed="${S.lang === l}" lang="${l.slice(0, 2)}">${NATIVE[l]}</button>`)}</div>
     ${!voiceOn() ? html`<div class="k-banner info">${ic('keyboard')} ${L('voiceOff')}</div>` : ''}
