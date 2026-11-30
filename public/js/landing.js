@@ -29,3 +29,12 @@ Promise.all([fetch('/api/status').then(r=>r.json()),fetch('/api/patient/demo/sta
     else { $('patient-demo-link').textContent='Open patient sign-in'; document.querySelector('.demo-patient-role .demo-role-label').hidden=true; }
   }
 }).catch(() => { if($('live-t')) $('live-t').textContent = 'Offline'; $('live')?.classList.add('off'); });
+
+// Close the mobile disclosure when an in-page section is chosen.
+const homeMenu = document.querySelector('.home-menu');
+homeMenu?.addEventListener('click', e => {
+  if (e.target.closest('a')) homeMenu.open = false;
+});
+homeMenu?.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { homeMenu.open = false; homeMenu.querySelector('summary')?.focus(); }
+});
