@@ -714,3 +714,62 @@ body.landing { background:#f7f9fd; }
 .landing .role:hover,.landing .tile:hover { border-color:#b8ccef;box-shadow:0 7px 26px #1427470c; }
 @media(max-width:560px){.role-explorer{padding:16px;gap:12px}.explorer-stage{padding:14px;min-height:260px}.explorer-tabs button{font-size:11px}.explorer-controls{gap:8px}.explorer-controls>*{flex:1;justify-content:center}.hero-live{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.directory-patient,.landing .role,.landing .tile{transition:none}.directory-patient:hover{transform:none}}
+
+/* Stable application chrome: only the working content scrolls. Auth, print and
+   fixed dialogs remain independent of the signed-in viewport. */
+body.staff:has(> #root > .shell),
+body.patient:has(> #root > .p-head),
+body.kiosk:has(> #root > .k-wrap) { overflow: hidden; padding-bottom: 0; }
+.staff #root > .shell { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.staff .rail { position: relative; top: auto; height: 100%; min-height: 0; flex-shrink: 0; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.staff .rail > :not(.rail-scroll) { flex-shrink: 0; }
+.staff .rail-scroll { min-height: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.staff .main { height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
+.staff .main > .topbar { flex: 0 0 auto; position: relative; top: auto; min-height: 76px; background: var(--surface); }
+.staff .workspace-heading { min-width: 0; }
+.staff .workspace-heading h1, .staff .workspace-heading .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staff .workspace-heading .sub { min-height: 16px; }
+.staff .workspace-scroll { flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding: 16px 0; }
+.staff .workspace-scroll > .content { min-width: 0; }
+.staff .workspace-brand-mobile { display: none; }
+.patient #root:has(> .p-head) { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+.patient #root > .p-head { position: relative; top: auto; flex-shrink: 0; min-height: 64px; background: var(--surface); padding-top: max(12px, env(safe-area-inset-top)); }
+.patient .patient-scroll { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding: 12px 0; }
+.patient .patient-scroll .p-main { padding-bottom: 28px; }
+.patient #root > .p-nav { position: relative; bottom: auto; left: auto; right: auto; transform: none; margin: 7px auto max(10px, env(safe-area-inset-bottom)); border-radius: 19px; width: min(690px, calc(100% - 24px)); z-index: 30; box-shadow: 0 3px 16px #1a315010; }
+.patient .p-head .who-btn { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; text-align: left; }
+.patient .p-head .who-btn .i { display: inline-block; vertical-align: -.15em; }
+.kiosk #root > .k-wrap { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+.kiosk .k-wrap > .k-top { flex: 0 0 auto; background: var(--surface); padding-top: max(16px, env(safe-area-inset-top)); position: relative; z-index: 20; }
+.kiosk.urgent .k-wrap > .k-top { background: transparent; }
+.kiosk .k-scroll { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: 12px 0; }
+.kiosk .k-scroll > .k-main { flex: 1 0 auto; }
+.kiosk .k-scroll > .k-bottom { flex: 0 0 auto; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+@media (max-width: 1024px) {
+  .staff #root > .shell { grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+  .staff .main > .topbar { min-height: 66px; padding: 8px 12px; gap: 8px; }
+  .staff .workspace-brand-mobile { display: inline-flex; align-items: center; flex: none; }
+  .staff .workspace-brand-mobile .bd-symbol { width: 25px; height: 25px; object-fit: contain; }
+  .staff .mobile-nav { position: relative; bottom: auto; left: auto; right: auto; flex-shrink: 0; background: var(--surface); }
+  .staff .workspace-scroll > .content { padding-bottom: 24px; }
+  .staff .workspace-scroll, .patient .patient-scroll { scrollbar-gutter: auto; }
+}
+@media (max-width: 600px) {
+  .staff .main > .topbar { padding: 7px 8px; gap: 5px; }
+  .staff .workspace-heading .workspace-kicker { font-size: 9px; letter-spacing: .025em; }
+  .staff .workspace-heading h1 { font-size: 16px; }
+  .staff .workspace-heading .sub { font-size: 10px; min-height: 12px; }
+  .staff .topbar .live { padding: 5px; }
+  .staff .topbar .mobile-menu { min-width: 34px; width: 34px; }
+  .staff .workspace-brand-mobile .bd-symbol { width: 22px; height: 22px; }
+  .staff .mobile-nav .nav-a { min-width: 0; flex: 1 1 0; padding-inline: 4px; }
+  .staff .mobile-nav .nav-a span { max-width: 100%; }
+  .patient #root > .p-nav { width: 100%; margin: 0; border-radius: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .patient #root > .p-head { min-height: 60px; padding: max(8px, env(safe-area-inset-top)) 9px 8px; }
+  .kiosk .k-wrap > .k-top { padding: max(10px, env(safe-area-inset-top)) 12px 10px; gap: 8px; }
+  .kiosk .k-top > div:not(.mark) { min-width: 0; }
+  .kiosk .k-top b { font-size: 16px; overflow-wrap: anywhere; }
+  .kiosk .k-top span:not(.clock) { font-size: 11px; }
+  .kiosk .k-top .clock { font-size: 12px; flex: none; }
+  .kiosk .k-lock { flex: none; }
+}
