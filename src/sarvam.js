@@ -4,7 +4,7 @@ import { allow } from './usage.js';
 import { reserveVoiceCredit, refundVoiceCredit } from './voice-credits.js';
 
 const BASE = 'https://api.sarvam.ai';
-const SUPPORTED = ['te-IN', 'hi-IN', 'kn-IN', 'en-IN'];
+const SUPPORTED = ['te-IN','hi-IN','kn-IN','en-IN','ta-IN','ml-IN','bn-IN','mr-IN','gu-IN','pa-IN','od-IN'];
 
 // 401/402/403 mean the account can't be used (bad key, no credits): pause voice instead of retrying every turn.
 function checkAccount(status, body) {

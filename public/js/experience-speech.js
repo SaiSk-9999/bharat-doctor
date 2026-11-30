@@ -7,7 +7,7 @@ export function createSpeechPlayer() {
     if(active){active.pause();active=null;}
     window.speechSynthesis?.cancel();
   }
-  function play(text,{audio,onEnd,rate=.96}={}) {
+  function play(text,{audio,onEnd,rate=.96,lang='en-IN'}={}) {
     stop();
     if(!text)return;
     const id=epoch;
@@ -19,7 +19,7 @@ export function createSpeechPlayer() {
       if(active){active.pause();active=null;}
       try {
         if(!window.speechSynthesis)return;
-        const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';u.rate=rate;u.onend=ended;
+        const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=rate;u.onend=ended;
         window.speechSynthesis.speak(u);
       }catch{}
     };

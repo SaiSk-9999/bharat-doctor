@@ -8,6 +8,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const money=p=>p==null?'—':'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
 const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}):'—';
 const time=t=>t?new Date('2000-01-01T'+t+':00Z').toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'UTC'}):'—';
+let handsFree=false,replyLang='en-IN';
 let S=null, reply='', mode='', error='', qr=null, busy=false, listening=false, recorder=null, recognition=null;
 const roles=['patient','desk','doctor','owner','aftercare'];
 const labels=['Patient','Front desk','Doctor','Clinic owner','Back to patient'];
@@ -40,9 +41,9 @@ async function api(path,body,raw=false){
 }
 const player=createSpeechPlayer();let replyAudio=null;
 function speak(text,follow=false){
-  player.play(text,{audio:text===reply?replyAudio:null,onEnd:follow?()=>{if(S?.proposed&&!busy&&!listening)startMic();}:undefined});
+  player.play(text,{audio:text===reply?replyAudio:null,lang:replyLang,onEnd:follow?()=>{if(handsFree&&S?.stage!=='complete'&&!busy&&!listening&&!document.hidden)startMic();}:undefined});
 }
-function stopVoice(){player.stop();recorder?.release();recorder=null;try{recognition?.abort()}catch{}recognition=null;listening=false;}
+function stopVoice(){handsFree=false;player.stop();recorder?.release();recorder=null;try{recognition?.abort()}catch{}recognition=null;listening=false;}
 const achievements=()=>({patient:!!S?.appointment,desk:!!(S?.achievement?.coordinated&&S?.achievement?.delay),doctor:!!S?.achievement?.approved,owner:!!(S?.achievement?.owner||(S?.stage==='owner'&&(ownerViewed||S.bill?.paidPaise))),aftercare:!!S?.achievement?.aftercare});
 function storySync(){
  if(!embedded)return;
@@ -96,6 +97,8 @@ function moves(plan,applied=false){
   return '<div class="preview-box"><p class="eyebrow">'+(applied?'Calendar updated · actual records':'Review proposed changes')+'</p><h3>'+esc(data.length)+' appointments '+(applied?'rescheduled':'to move')+'</h3><p>30-minute delay · reviewed '+esc(plan.reviewed)+' eligible/urgent appointments.</p><div class="move-list">'+data.map(m=>'<div class="move-item"><b>'+esc(m.patient)+'</b><del>'+time(m.from.time)+'</del><strong>→ '+time(m.to.time)+(m.nextDay?' · '+date(m.to.date):'')+'</strong></div>').join('')+'</div><p>'+esc(data.filter(m=>m.call||m.nextDay).length)+' patients need staff contact or confirmation. '+esc(plan.urgentKept.length)+' urgent visits kept in place.</p>'+(data.some(m=>m.call||m.nextDay)?'<p><b>Manual contact list:</b> '+data.filter(m=>m.call||m.nextDay).map(m=>esc(m.patient)+(m.nextDay?' (confirm new day)':' (contact about new time)')).join(', ')+'</p>':'')+(applied?'':button('confirm','Confirm changes','')+' '+button('cancel','Cancel','secondary'))+'</div>';
 }
 function proposal(){const p=S.proposed;if(!p)return '';
+  if(p.kind==='rx-review')return '<div class="preview-box"><h3>Review and approve</h3><p>Listen to the readback and say yes only after reviewing every field, or use the form below.</p></div>';
+  if(['issue','record-payment','verify-payment'].includes(p.kind))return '<div class="preview-box"><h3>Confirm the fictional payment action</h3>'+button('confirm','Confirm')+button('cancel','Cancel','secondary')+'</div>';
   if(p.kind==='delay')return moves(p.plan);
   if(p.kind==='doctor-block')return '<div class="preview-box"><p class="eyebrow">Review calendar change</p><h3>'+date(p.range.date)+' · 2 PM – 3 PM IST</h3><p>'+esc(p.plan.moves.length)+' appointments would move; '+esc(p.plan.urgentKept.length)+' urgent visits stay. Nothing changes before confirmation.</p><div class="move-list">'+p.plan.moves.map(m=>'<div class="move-item"><b>'+esc(m.patient)+'</b><del>'+time(m.from.time)+'</del><strong>→ '+date(m.to.date)+' '+time(m.to.time)+'</strong></div>').join('')+'</div>'+button('confirm','Confirm calendar block')+' '+button('cancel','Cancel','secondary')+'</div>';
   return '<div class="preview-box"><p class="eyebrow">Awaiting your confirmation</p><h3>'+(p.kind==='arrival'?'Mark Asha’s arrival + demo vitals':p.kind==='desk-registration'?'Register Nikhil Demo · '+date(p.date)+' · '+time(p.time):'Dr. Meera · '+date(p.date)+' · '+time(p.time))+'</h3><p>'+ (p.kind==='arrival'?'No patient record changes until you confirm.':'Check the proposed date and time before booking.')+'</p><div class="guide-row">'+button('confirm','Confirm')+button('cancel','Cancel','secondary')+'</div></div>';
@@ -105,7 +108,7 @@ function patientAccess(){
 }
 function voicePanel(){
   const script=currentScript(), v=S.voice;
-  return '<section class="voice-panel" aria-label="Bharat Doctor voice assistant"><div class="voice-kicker"><span>YOUR BHARAT DOCTOR ASSISTANT</span><span class="voice-state">'+(v.stt?'Provider ready':'Browser voice / text fallback')+'</span></div><div class="voice-body"><button type="button" class="mic-orb '+(listening?'recording':'')+'" data-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+(embedded?'<img src="/icons/bharat-doctor-symbol.png" alt="">':mic)+'</button><div><h2>'+(listening?'Listening…':'Tap to speak')+'</h2><p>'+(listening?'Speak, then pause. Tap again to stop.':'Speak naturally, or use the example command.')+'</p></div></div><div class="prompt-box"><small>TRY SAYING</small><blockquote>“'+esc(script)+'”</blockquote><button class="guide-btn small" data-command="'+esc(script)+'">Use this command →</button></div>'+(reply?'<div class="voice-response" role="status"><small>BHARAT DOCTOR · '+esc(mode==='speech'?'SPEECH CAPTURED':mode==='browser'?'BROWSER SPEECH':mode==='text'?'TEXT / EXAMPLE':'WORKFLOW UPDATE')+'</small><p>'+esc(reply)+'</p><button class="guide-btn secondary small" data-action="read-reply">Listen to response</button></div>':'')+'<details class="manual-toggle"><summary>Type instead / manual command</summary><form class="manual-form" id="manual-form"><textarea name="command" aria-label="Type a fictional command" placeholder="Ask Bharat Doctor…" maxlength="1000" rows="2" required></textarea><button class="guide-btn" type="submit">Send</button></form></details><div class="chips">'+roleCommands().filter(c=>c!==script).map(c=>'<button type="button" data-command="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div></section>';
+  return '<section class="voice-panel" aria-label="Bharat Doctor voice assistant"><div class="voice-kicker"><span>YOUR BHARAT DOCTOR ASSISTANT</span><span class="voice-state">'+(v.stt?'Provider ready':'Browser voice / text fallback')+'</span></div><div class="voice-body"><button type="button" class="mic-orb '+(listening?'recording':'')+'" data-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+(embedded?'<img src="/icons/bharat-doctor-symbol.png" alt="">':mic)+'</button><div><h2>'+(listening?'Listening…':'Tap to speak')+'</h2><p>'+(listening?'Speak, then pause. Tap again to stop.':'Speak naturally in your language. No exact script needed.')+'</p></div></div>'+(handsFree?button('stop-conversation','End voice conversation','secondary'):'')+'<div class="prompt-box"><small>EXAMPLE ONLY · SPEAK IN YOUR OWN WORDS</small><blockquote>“'+esc(script)+'”</blockquote><button class="guide-btn small" data-command="'+esc(script)+'">Use this command →</button></div>'+(reply?'<div class="voice-response" role="status"><small>BHARAT DOCTOR · '+esc(mode==='speech'?'SPEECH CAPTURED':mode==='browser'?'BROWSER SPEECH':mode==='text'?'TEXT / EXAMPLE':'WORKFLOW UPDATE')+'</small><p>'+esc(reply)+'</p><button class="guide-btn secondary small" data-action="read-reply">Listen to response</button></div>':'')+'<details class="manual-toggle"><summary>Type instead / manual command</summary><form class="manual-form" id="manual-form"><textarea name="command" aria-label="Type a fictional command" placeholder="Ask Bharat Doctor…" maxlength="1000" rows="2" required></textarea><button class="guide-btn" type="submit">Send</button></form></details><div class="chips">'+roleCommands().filter(c=>c!==script).map(c=>'<button type="button" data-command="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div></section>';
 }
 function patientPanel(){return '<section class="work-panel"><div class="panel-label"><span>Patient app · appointment</span><span>Live records</span></div>'+ticket(S.appointment)+proposal()+(S.appointment?patientAccess():'')+'</section>';}
 function deskPanel(){
@@ -146,31 +149,31 @@ function render(){
 async function work(fn,read=false){
  if(busy)return;busy=true;error='';render();
  const prior=S?.stage;
- try{const d=await fn();if(d?.state){S=d.state;reply=d.reply||'';replyAudio=d.audio||null;mode=d.mode||'';if(S.stage==='owner'&&['speech','browser','text'].includes(mode)&&reply)ownerViewed=true;qr=null;if(read&&reply)speak(reply,!!(S.proposed&&['speech','browser'].includes(mode)));}else if(d?.stage){S=d;reply='';mode='';qr=null;}return d;}
- catch(e){error=e.message;return null;}
+ try{const d=await fn();if(d?.state){S=d.state;reply=d.reply||'';replyAudio=d.audio||null;replyLang=d.lang||'en-IN';mode=d.mode||'';if(prior==='owner'&&S.stage==='owner'&&['speech','browser','text'].includes(mode)&&reply)ownerViewed=true;qr=null;if(read&&reply)speak(reply,!!(handsFree&&['speech','browser'].includes(mode)));}else if(d?.stage){S=d;reply='';mode='';qr=null;}return d;}
+ catch(e){handsFree=false;error=e.message;return null;}
  finally{busy=false;render();if(prior&&S&&prior!==S.stage){if(embedded)document.querySelector('#story-'+S.stage)?.scrollIntoView({block:'start',behavior:'auto'});else window.scrollTo({top:0,behavior:'instant'});}}
 }
 async function command(text,browser=false){
  if(!browser)stopVoice();
- await work(async()=>{const d=await api('/turn',{text,speak:true});if(browser)d.mode='browser';return d;},true);
+ await work(async()=>{const d=await api('/turn',{text,speak:true,language:browser?S.lang:undefined});if(browser)d.mode='browser';return d;},true);
 }
 async function startMic(){
  if(listening){recorder?.stop();recognition?.stop();return;}
- if(busy)return;player.stop();error='';listening=true;render();
+ if(busy)return;player.stop();handsFree=true;error='';listening=true;render();
  try{
    if(S.voice.stt){
-     recorder=createRecorder({maxMs:18000,noSpeechMs:6500});
-     const r=await recorder.listen();recorder.release();recorder=null;listening=false;
+     const rec=recorder=createRecorder({maxMs:18000,noSpeechMs:6500});
+     const r=await rec.listen();rec.release();if(recorder!==rec)return;recorder=null;listening=false;
      if(r.cancelled){render();return;}
      if(!r.wav)throw Error('Nothing was heard. Try again or use the example command.');
      await work(()=>api('/turn',r.wav,true),true);
    }else{
      const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
      if(!Speech)throw Error('Live provider speech is unavailable and this browser does not support speech recognition. Use the example command or type instead.');
-     const speech=recognition=new Speech();recognition.lang='en-IN';recognition.interimResults=false;recognition.continuous=false;
+     const speech=recognition=new Speech();recognition.lang=S.lang||'en-IN';recognition.interimResults=false;recognition.continuous=false;
      recognition.onresult=async ev=>{if(recognition!==speech)return;const text=ev.results[0][0].transcript;recognition=null;listening=false;await command(text,true);};
-     recognition.onerror=()=>{if(recognition!==speech)return;recognition=null;listening=false;error='Browser speech was unavailable or permission was denied. Use the example command or type instead.';render();};
-     recognition.onend=()=>{if(recognition!==speech)return;listening=false;recognition=null;render();};recognition.start();
+     recognition.onerror=()=>{if(recognition!==speech)return;recognition=null;listening=false;handsFree=false;error='Browser speech was unavailable or permission was denied. Use the example command or type instead.';render();};
+     recognition.onend=()=>{if(recognition!==speech)return;listening=false;recognition=null;handsFree=false;render();};recognition.start();
    }
  }catch(e){stopVoice();error=e.message;render();}
 }
@@ -180,6 +183,7 @@ root.addEventListener('click',async ev=>{
  const a=btn.dataset.action;
  if(a==='start'||a==='resume'){await work(()=>api(a==='resume'?'':'/start',a==='start'?{}:undefined));if(!S&&error)root.insertAdjacentHTML('afterbegin','<p class="guide-error">'+esc(error)+'</p>');return;}
  if(a==='mic'){await startMic();return;}
+ if(a==='stop-conversation'){stopVoice();render();return;}
  if(a==='read-reply'){if(!replyAudio&&!window.speechSynthesis){error='Audio is not supported in this browser. The response is available as text.';render();}else speak(reply);return;}
  if(a==='read-rx'){await command(scripts.aftercare);return;}
  if(a==='patient-app'){const d=await work(()=>api('/patient',{}));if(d?.url){try{sessionStorage.setItem('bd-guide-return',embedded?'landing':'standalone');}catch{}location.assign(d.url);}return;}
@@ -198,5 +202,5 @@ root.addEventListener('submit',async ev=>{
    await work(()=>api('/action',{kind:'review-rx',speak:true,items,advice:fd.get('advice'),followUp:fd.get('followUp'),note:fd.get('note'),reviewed:fd.get('reviewed')==='on'}),true);
  }
 });
-window.addEventListener('pagehide',stopVoice);
+window.addEventListener('pagehide',stopVoice);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();if(S&&!busy)render();}});
 (async()=>{try{const status=await api('/status');ready=true;demoEnabled=status.enabled;if(status.resumable){S=await api('');render();if(embedded&&location.hash==='#resume-story')storyScroll();}else intro(false,status.enabled);}catch(e){intro(false,false);if(embedded)document.querySelector('#story-patient [data-story-status]').textContent='Could not load the demo: '+e.message;else root.insertAdjacentHTML('afterbegin','<p class="guide-error">'+esc(e.message)+'</p>');}})();

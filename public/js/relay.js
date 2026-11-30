@@ -21,7 +21,7 @@ const indexOf=stage=>stage==='complete'?chapters.length:chapters.findIndex(c=>c.
 let mode='watch', state=null, index=0, visibleMax=0, enabled=false, resumable=false;
 let busy=false, listening=false, ownerViewed=false, readViewed=false, reply='', lastCommand='', error='', qr=null;
 let recorder=null, recognition=null, pendingFrame=false, advanceTimer=null, allowAutoAdvance=true;
-const player=createSpeechPlayer();let replyAudio=null;
+const player=createSpeechPlayer();let replyAudio=null, replyLang='en-IN', handsFree=false;
 let phase=chapters.map(()=>-1), shownAt=chapters.map(()=>null);
 let screenHTML=chapters.map(()=>null);
 const handsetHardware=$('bd-handset-hardware').innerHTML, handsetStatus=$('bd-handset-status').innerHTML;
@@ -135,7 +135,7 @@ function syncLive(){
   });
   if(index===chapters.length)markReceipt();else finale.hidden=true;
 }
-async function startLive(){
+async function startLive(autoMic=false){
   if(busy||!enabled||mode==='live')return;
   busy=true;setModeUI();error='';
   try{
@@ -147,7 +147,7 @@ async function startLive(){
     if(index===chapters.length)finale.scrollIntoView({behavior:'auto'});
   }catch(e){
     $('relay-mode-note').textContent=e.message+' Watch mode is still available.';
-  }finally{busy=false;setModeUI();if(mode==='live')syncLive();requestTick();}
+  }finally{busy=false;setModeUI();if(mode==='live'){syncLive();if(autoMic&&state.voice?.stt&&index<chapters.length)startMic();}requestTick();}
 }
 function appointmentCard(a){
   if(!a)return '';
@@ -172,6 +172,8 @@ function sampleCommand(){
 function proposalUI(){
   const p=state.proposed;if(!p)return '';
   let detail='';
+  if(p.kind==='rx-review')return result('Spoken review','Review the exact prescription','Say yes only after checking every field, or no to correct. The form below is an alternative.');
+  if(['issue','record-payment','verify-payment'].includes(p.kind))return result('Fictional payment preview','Confirm this change?')+button('confirm','Confirm',true)+button('cancel','Cancel');
   if(p.kind==='delay'||p.kind==='doctor-block')detail=rows((p.plan?.moves||[]).map(m=>[m.patient,time(m.from.time)+' → '+time(m.to.time)]));
   else if(p.kind==='arrival')detail='<p class="relay-phone-sub">Confirm fictional arrival and vitals.</p>';
   else detail='<p class="relay-phone-sub">'+esc(date(p.date))+' · '+esc(time(p.time))+' IST</p>';
@@ -190,11 +192,13 @@ function liveScreen(){
   const c=chapters[index],done=achieved(c.id,state,ownerViewed,readViewed);
   const sample=sampleCommand();
   let html='<div class="relay-live-pill">'+(busy?'Working…':listening?'Listening · tap to stop':state.voice?.stt?'Live provider voice available':'Browser voice / example fallback')+'</div>';
+  html+='<button type="button" class="relay-micro" data-relay-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+mic+'</button><p class="relay-whisper">'+(listening?'Listening… speak naturally':handsFree?'Conversation active · ready after the reply':'Tap once, then speak naturally in your language')+'</p>';
+  if(handsFree)html+=button('stop-conversation','End voice conversation');
   if(done){
     html+=actualOutcome(index);
     if(c.id==='patient'||c.id==='aftercare')html+=accessUI();
-    if(c.id==='owner'&&reply)html+=bubble('agent',reply);
-    html+='<p class="relay-whisper">Value achieved. Keep scrolling to the next role.</p>';
+    if(reply)html+=bubble('agent',reply);
+    html+='<p class="relay-whisper">Value achieved. Say “continue” when ready, or scroll to the next role.</p>';
   }else{
     html+='<div class="relay-phone-title">'+esc(c.help)+'</div>';
     if(c.id==='desk')html+=result('Same encounter',state.appointment?.patient||'Asha Demo',state.appointment?.checkedIn?'Arrival and vitals recorded':'Token '+state.appointment?.token+' · '+time(state.appointment?.time));
@@ -205,45 +209,47 @@ function liveScreen(){
     if(error)html+='<p class="relay-err" role="alert">'+esc(error)+'</p>';
     if(state.proposed)html+=proposalUI();
     if(c.id==='doctor'&&state.rx?.status==='draft')html+=rxUI();
-    html+='<button type="button" class="relay-micro" data-relay-action="mic" aria-label="'+(listening?'Stop listening':'Start speaking')+'">'+mic+'</button><p class="relay-whisper">'+(listening?'Listening…':'Tap to speak')+'</p>';
-    if(!listening)html+='<div class="relay-bubble user"><small>Try saying</small>'+esc(state.proposed?'Yes, confirm.':sample)+'</div>'+button('example',state.proposed?'Use example confirmation':'Use example command',true)+'<details><summary>Type instead</summary><form data-relay-form="command"><label><textarea maxlength="1000" required name="text" placeholder="Fictional command only"></textarea></label><button type="submit" class="relay-phone-btn">Send</button></form></details>';
+
+    if(!listening&&!handsFree)html+='<div class="relay-bubble user"><small>Example only · use your own words</small>'+esc(state.proposed?'Yes, confirm.':sample)+'</div>'+button('example',state.proposed?'Use example confirmation':'Use example command',true)+'<details><summary>Type instead</summary><form data-relay-form="command"><label><textarea maxlength="1000" required name="text" placeholder="Fictional command only"></textarea></label><button type="submit" class="relay-phone-btn">Send</button></form></details>';
     if(c.id==='doctor'&&!state.rx&&!state.proposed)html+=button('schedule','Show my schedule')+button('doctor-block','Block tomorrow 2–3 PM');
     if(c.id==='aftercare'&&!readViewed)html+=button('read-approved','Read approved instructions');
   }
   if(done&&error)html+='<p class="relay-err" role="alert">'+esc(error)+'</p>';
   if(reply&&(replyAudio||window.speechSynthesis)&&!listening)html+=button('repeat','Listen to response');
   setScreen(index,html);
-  if(busy)screen(index).querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);
+  if(busy)screen(index).querySelectorAll('button,input,textarea,select').forEach(el=>{if(el.dataset.relayAction!=='stop-conversation')el.disabled=true});
 }
 function stopVoice(){
-  player.stop();recorder?.release();recorder=null;const old=recognition;recognition=null;try{old?.abort()}catch{}listening=false;
+  handsFree=false;player.stop();recorder?.release();recorder=null;const old=recognition;recognition=null;try{old?.abort()}catch{}listening=false;
 }
 function speak(txt,follow=false){
-  player.play(txt,{audio:replyAudio,onEnd:follow?()=>{if(mode==='live'&&!busy&&state?.proposed&&document.visibilityState==='visible'&&sections[index]&&getProgress(sections[index]).visible)startMic();}:undefined});
+  player.play(txt,{audio:replyAudio,lang:replyLang,onEnd:follow?()=>{if(handsFree&&mode==='live'&&!busy&&document.visibilityState==='visible'&&sections[index]&&getProgress(sections[index]).visible)startMic();}:undefined});
 }
 async function transact(fn,{read=false,command='',isRead=false,voice=false}={}){
   if(busy||mode!=='live')return null;
-  busy=true;toggle.disabled=true;error='';if(command)lastCommand=command;
+  const previousStage=state.stage,hadAppointment=!!state.appointment;busy=true;toggle.disabled=true;error='';if(command)lastCommand=command;
   liveScreen();
   try{
     const d=await fn();
-    if(d.state){state=d.state;reply=d.reply||'';replyAudio=d.audio||null;
-      if(state.stage==='owner'&&d.mode&&reply)ownerViewed=true;
-      if(state.stage==='aftercare'&&state.rx?.status==='approved'&&reply&&(isRead||reply===state.rx.voice_text||reply==='Your doctor-approved prescription is shown here.'))readViewed=true;
+    if(d.state){state=d.state;reply=d.reply||'';replyAudio=d.audio||null;replyLang=d.lang||'en-IN';if(d.transcript)lastCommand=d.transcript;
+      if(previousStage==='owner'&&state.stage==='owner'&&d.mode&&reply)ownerViewed=true;
+      if(state.stage==='aftercare'&&state.rx?.status==='approved'&&reply&&(d.readApproved||isRead||reply===state.rx.voice_text||reply==='Your doctor-approved prescription is shown here.'))readViewed=true;
     }
-    if(read&&reply)speak(reply,!!(voice&&state.proposed));
+    if(!hadAppointment&&state.appointment&&state.stage==='patient'){try{qr=await api('/qr',{});}catch{}}
+    if(previousStage!==state.stage){syncLive();(sections[index]||finale).scrollIntoView({behavior:'auto',block:'start'});}
+    if(read&&reply&&(!voice||handsFree))speak(reply,!!(voice&&handsFree));
     return d;
-  }catch(e){error=e.message;return null;}
+  }catch(e){handsFree=false;error=e.message;return null;}
   finally{busy=false;toggle.disabled=false;syncLive();requestTick();}
 }
 async function turn(txt,{voice=false,read=false}={}){
-  stopVoice();
-  await transact(()=>api('/turn',{text:txt,speak:voice||read}),{command:txt,read:voice||read,voice,isRead:/read.*prescription|read.*instruction|what.*doctor.*prescrib|medicine/.test(txt.toLowerCase())});
+  if(!voice)stopVoice();
+  await transact(()=>api('/turn',{text:txt,speak:voice||read,language:voice?state.lang:undefined}),{command:txt,read:voice||read,voice,isRead:/read.*prescription|read.*instruction|what.*doctor.*prescrib|medicine/.test(txt.toLowerCase())});
 }
 async function startMic(){
   if(listening){recorder?.stop();recognition?.stop();return;}
   if(mode!=='live'||busy||index>=chapters.length)return;
-  stopVoice();listening=true;error='';liveScreen();
+  player.stop();handsFree=true;listening=true;error='';liveScreen();
   try{
     if(state.voice?.stt){
       const rec=recorder=createRecorder({maxMs:18000,noSpeechMs:6500});
@@ -254,10 +260,10 @@ async function startMic(){
     }else{
       const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
       if(!Speech)throw Error('Voice is unavailable in this browser. Use the example or type instead.');
-      const r=recognition=new Speech();r.lang='en-IN';r.continuous=false;r.interimResults=false;
+      const r=recognition=new Speech();r.lang=state.lang||'en-IN';r.continuous=false;r.interimResults=false;
       r.onresult=ev=>{if(recognition!==r)return;recognition=null;listening=false;turn(ev.results[0][0].transcript,{voice:true});};
-      r.onerror=()=>{if(recognition!==r)return;recognition=null;listening=false;error='Microphone or browser speech unavailable. Try an example or type.';liveScreen();};
-      r.onend=()=>{if(recognition!==r)return;recognition=null;listening=false;liveScreen();};r.start();
+      r.onerror=()=>{if(recognition!==r)return;recognition=null;listening=false;handsFree=false;error='Microphone or browser speech unavailable. Try an example or type.';liveScreen();};
+      r.onend=()=>{if(recognition!==r)return;recognition=null;listening=false;handsFree=false;liveScreen();};r.start();
     }
   }catch(e){stopVoice();error=e.message;liveScreen();}
 }
@@ -286,11 +292,12 @@ function tick(){
     const next=phaseAt(p);
     if(next>phase[index]){phase[index]=next;watchScreen(index);}
   }
+  if(mode==='live'&&handsFree&&!visible&&!busy){stopVoice();liveScreen();}
   const done=el.classList.contains('is-achieved'), now=performance.now();
   if(done){
     const elapsed=now-shownAt[index];el.querySelector('.relay-continue').disabled=elapsed<750||busy;
     if(elapsed<750){clearTimeout(advanceTimer);advanceTimer=setTimeout(requestTick,760-elapsed);}
-    else if(allowAutoAdvance&&canAdvance({done,shownAt:shownAt[index],now,progress:p,busy,visible}))advance(index);
+    else if(!handsFree&&allowAutoAdvance&&canAdvance({done,shownAt:shownAt[index],now,progress:p,busy,visible}))advance(index);
   }
 }
 function requestTick(){if(!pendingFrame){pendingFrame=true;requestAnimationFrame(tick);}}
@@ -298,13 +305,15 @@ root.addEventListener('click',async ev=>{
   const btn=ev.target.closest('[data-relay-action]');if(!btn)return;
   const i=Number(btn.closest('.relay-chapter')?.dataset.relayIndex);
   const a=btn.dataset.relayAction;
-  if(a==='start-live'){await startLive();return;}
+  if(a==='start-live'){await startLive(true);return;}
   if(a==='continue'){
     if(i===index)await advance(i,true);
     else if(i<index)(sections[i+1]||finale).scrollIntoView({behavior:'auto'});
     return;
   }
-  if(mode!=='live'||i!==index||busy)return;
+  if(mode!=='live'||i!==index)return;
+  if(a==='stop-conversation'){stopVoice();liveScreen();return;}
+  if(busy)return;
   if(a==='mic'){await startMic();return;}
   if(a==='example'){await turn(state.proposed?'Yes':sampleCommand(),{read:true});return;}
   if(a==='schedule'){await turn('Show my schedule.');return;}
@@ -326,7 +335,7 @@ root.addEventListener('submit',async ev=>{
     await transact(()=>api('/action',{kind:'review-rx',speak:true,items,advice:fd.get('advice'),followUp:fd.get('followUp'),note:fd.get('note'),reviewed:fd.get('reviewed')==='on'}),{read:true});
   }
 });
-toggle.addEventListener('click',()=>{if(!busy){if(mode==='live')resetWatch(true);else startLive();}});
+toggle.addEventListener('click',()=>{if(!busy){if(mode==='live')resetWatch(true);else startLive(true);}});
 $('relay-replay').addEventListener('click',()=>{if(!busy)resetWatch(true);});
 addEventListener('scroll',requestTick,{passive:true});addEventListener('resize',requestTick);
 addEventListener('pagehide',stopVoice);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();if(mode==='live'&&!busy)liveScreen();}});

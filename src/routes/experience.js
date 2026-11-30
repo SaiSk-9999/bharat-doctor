@@ -5,13 +5,15 @@ import { config } from '../config.js';
 import { textToSpeech } from '../sarvam.js';
 import { clinicVoice } from '../voice-credits.js';
 import * as E from '../experience.js';
+import { one,run } from '../db.js';
+import { interpret,localize } from '../experience-language.js';
 import { AppError } from '../schedule.js';
 const r=express.Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
 // Only server-generated replies are synthesized, and only on explicit interaction.
-async function replyAudio(e, reply, requested) {
+async function replyAudio(e, reply, requested, lang='en-IN') {
   if (!requested || typeof reply !== 'string' || process.env.EXPERIENCE_LIVE_VOICE !== '1' || !clinicVoice(e.clinic_id).tts) return null;
-  return textToSpeech(reply, 'en-IN');
+  return textToSpeech(reply, lang);
 }
 r.get('/experience/status',(req,res)=>res.json({enabled:config.demoMode,resumable:!!E.session(req)}));
 r.post('/experience/start',wrap((req,res)=>res.json(E.begin(req,res))));
@@ -23,14 +25,24 @@ r.post('/experience/turn',E.requireSession,express.raw({type:'audio/*',limit:'2m
   if(input.providerDown||!input.text)throw new AppError('voice_unavailable','Speech was not captured. Try again or use the manual input.',400);
   const e=E.session(req);
   if(!e||e.stage!==req.experience.stage)throw new AppError('stale','The experience step changed. Please try again.',409);
-  const reply=E.turn(e,input.text);
-  const audio=await replyAudio(e,reply,Buffer.isBuffer(req.body)||req.body?.speak===true);
-  res.json({reply,audio,mode:Buffer.isBuffer(req.body)?'speech':'text',state:E.state(e)});
+  const previous=one('SELECT default_lang FROM clinic WHERE id=?',e.clinic_id)?.default_lang;
+  const interpreted=await interpret(input.text,{sttLang:input.sttLang||req.body?.language,previous,stage:e.stage,pending:e.pending});
+  const fresh=E.session(req);
+  if(!fresh||fresh.stage!==e.stage||fresh.pending!==e.pending||fresh.turns!==e.turns)throw new AppError('stale','The experience changed. Please try again.',409);
+  run('UPDATE clinic SET default_lang=? WHERE id=?',interpreted.lang,e.clinic_id);
+  let original=E.turn(fresh,interpreted.english);
+  const updated=E.state(e);
+  if(e.stage==='owner'&&updated.stage==='owner'&&!updated.proposed)original+=' Ask another question, or say continue to return to Asha.';
+  const {reply,lang}=await localize(original,interpreted.lang);
+  const audio=await replyAudio(e,reply,Buffer.isBuffer(req.body)||req.body?.speak===true,lang);
+  const readApproved=e.stage==='aftercare'&&E.state(e).rx?.status==='approved'&&/prescription|medicine|instructions|what did|follow.up|read/.test(interpreted.english.toLowerCase())&&!/book|appointment|next visit|available|revisit/.test(interpreted.english.toLowerCase());
+  res.json({reply,audio,lang,transcript:input.text,readApproved,mode:Buffer.isBuffer(req.body)?'speech':'text',state:E.state(e)});
 }));
 r.post('/experience/action',E.requireSession,wrap(async(req,res)=>{
   const reply=E.action(req.experience,req.body.kind,req.body);
-  const audio=await replyAudio(req.experience,reply,req.body.speak===true && req.body.kind!=='next');
-  res.json({reply,audio,state:E.state(req.experience)});
+  const localized=await localize(reply,E.state(req.experience).lang);
+  const audio=await replyAudio(req.experience,localized.reply,req.body.speak===true && req.body.kind!=='next',localized.lang);
+  res.json({...localized,audio,state:E.state(req.experience)});
 }));
 r.post('/experience/patient',E.requireSession,wrap((req,res)=>res.json(E.handoff(req.experience,req,res))));
 r.post('/experience/qr',E.requireSession,wrap(async(req,res)=>{

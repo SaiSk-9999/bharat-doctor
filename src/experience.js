@@ -13,6 +13,7 @@ import * as RX from './rx.js';
 import * as B from './booking.js';
 import * as Bill from './billing.js';
 import { todayISO, addDaysISO, nowMinutes, fromMinutes, toMinutes, weekdayOf } from './time.js';
+import { decision } from './experience-language.js';
 import { clinicVoice } from './voice-credits.js';
 
 const TTL = 2 * 3600_000, MAX_ACTIVE = 64, MAX_STORED = 256, MAX_TURNS = 100;
@@ -93,7 +94,7 @@ export function begin(req,res) {
   const e=tx(()=>{
     const clinic=C.createClinic('Experience '+crypto.randomUUID().slice(0,8),{name:'Fictional experience',role:'system'});
     const id=clinic.id;
-    run("UPDATE clinic SET name='Bharat Doctor Experience Clinic',setup_done=1,default_lang='en-IN',voice_credits=?,walkin_pct=0 WHERE id=?",process.env.EXPERIENCE_LIVE_VOICE==='1'?12:0,id);
+    run("UPDATE clinic SET name='Bharat Doctor Experience Clinic',setup_done=1,default_lang='en-IN',voice_credits=?,walkin_pct=0 WHERE id=?",process.env.EXPERIENCE_LIVE_VOICE==='1'?30:0,id);
     const {date:scenarioDate,time:slotTime}=freshScenario();
     const d=C.saveDoctor({name:'Dr. Meera (demo)',speciality:'General physician',slot_minutes:10,sessions:Array.from({length:7},(_,weekday)=>({weekday,start:'09:00',end:'20:00'}))},{name:'Experience setup',role:'system',clinic_id:id},id);
     const staff=(name,role,doctorId=null)=>Number(run('INSERT INTO staff (name,role,doctor_id,pin_hash,clinic_id) VALUES (?,?,?,?,?)',name,role,doctorId,A.hashPin(rand()),id).lastInsertRowid);
@@ -150,7 +151,7 @@ export function state(e) {
     if((revisit?.id||null)!==e.revisit_id)set(e,'revisit_id',revisit?.id||null);
   }
   const achievement={registered:!!a,booked:!!a&&a.status!=='cancelled',coordinated:!!a?.checked_in_at,delay:!!delay?.moved?.length,documented:!!note,approved:!!rx.approved,paid:!!bill?.paidPaise,owner:e.stage==='aftercare'||e.stage==='complete',aftercare:!!rx.approved&&!!revisit&&revisit.status!=='cancelled'};
-  return {stage:e.stage,scenarioDate:e.scenario_date,slotTime:e.slot_time,expiresAt:e.expires_at,appointment:safeAppointment(a),intake,vitals,note:note?.text,delay,proposed:json(e.pending,null),rx:rx.approved||rx.draft?{...(rx.approved||rx.draft),voice_file:undefined}:null,bill,revisit:safeAppointment(revisit),metrics:metrics(e),schedule,achievement,voice:process.env.EXPERIENCE_LIVE_VOICE==='1'?clinicVoice(e.clinic_id):{stt:false,tts:false,llm:false,status:'not_configured'},queue:all("SELECT id FROM appointments WHERE clinic_id=? AND date=? AND status!='cancelled' ORDER BY time",e.clinic_id,e.scenario_date).map(x=>safeAppointment(S.getAppointment(x.id,e.clinic_id)))};
+  return {lang:one('SELECT default_lang FROM clinic WHERE id=?',e.clinic_id)?.default_lang||'en-IN',stage:e.stage,scenarioDate:e.scenario_date,slotTime:e.slot_time,expiresAt:e.expires_at,appointment:safeAppointment(a),intake,vitals,note:note?.text,delay,proposed:json(e.pending,null),rx:rx.approved||rx.draft?{...(rx.approved||rx.draft),voice_file:undefined}:null,bill,revisit:safeAppointment(revisit),metrics:metrics(e),schedule,achievement,voice:process.env.EXPERIENCE_LIVE_VOICE==='1'?clinicVoice(e.clinic_id):{stt:false,tts:false,llm:false,status:'not_configured'},queue:all("SELECT id FROM appointments WHERE clinic_id=? AND date=? AND status!='cancelled' ORDER BY time",e.clinic_id,e.scenario_date).map(x=>safeAppointment(S.getAppointment(x.id,e.clinic_id)))};
 }
 const requireStage=(e,...allowed)=>{if(!allowed.includes(e.stage))fail('Complete the current step before switching roles.');};
 function proposeBooking(e, revisit=false) {
@@ -161,12 +162,20 @@ function proposeBooking(e, revisit=false) {
   }
   if(!S.daySlots(e.doctor_id,slot.date).slots.some(x=>x.time===slot.time&&x.state==='free'))fail('The original slot is no longer available. Restart the experience to practice with a fresh schedule.');
   pending(e,{kind:revisit?'revisit':'booking',...slot});
-  return 'I found Dr. Meera at '+slot.time+' on '+slot.date+' (IST). Shall I book this fictional visit?';
+  return (revisit?'I have your existing patient record. ':'I already have Asha’s demo details. ')+'Dr. Meera is available at '+slot.time+' on '+slot.date+' (IST). Shall I book it? Say yes or no.';
 }
-function confirm(e) {
+function confirm(e,spokenReview=false) {
   const p=json(e.pending,null);if(!p)fail('There is no action awaiting confirmation.');
   return tx(()=>{
     const fresh=row(e.token_hash);if(JSON.stringify(json(fresh.pending,null))!==JSON.stringify(p))fail('The preview changed. Please review again.');
+    if(p.kind==='rx-review'){
+      requireStage(fresh,'doctor');
+      if(!spokenReview)fail('Review the displayed prescription and explicitly approve, or use the spoken review confirmation.');
+      const draft=RX.currentRx(fresh.appointment_id).draft;
+      if(!draft||hash(JSON.stringify(draft))!==p.signature)fail('The draft changed. Ask to review it again.');
+      const reply=action(fresh,'review-rx',{reviewed:true,items:draft.items,advice:draft.advice,tests:draft.tests,followUp:draft.follow_up_date,note:'Fictional check-up. Clinician reviewed the dictated instructions: '+(draft.dictation||draft.advice||'Reviewed draft')});
+      pending(fresh,null);return reply;
+    }
     if(p.kind==='booking'){
       requireStage(fresh,'patient');
       if(appt(fresh))fail('Your visit is already booked.');
@@ -181,7 +190,7 @@ function confirm(e) {
         const other=S.book({doctorId:e.doctor_id,patientId:id,source:'app',date:p.date,time:fromMinutes(toMinutes(p.time)+(i+1)*10)},actor(e,'desk'));
         if(i===0)S.setStatus(other.id,'waiting',actor(e,'desk'));
       }
-      pending(e,null);return 'Booked. Token '+a.token_no+' is visible in the patient and clinic records.';
+      pending(e,null);return 'Booked. Asha’s token is '+a.token_no+'. Her appointment is at '+a.time+' on '+a.date+'. The QR and appointment are ready. Say continue when you are ready to help the front desk.';
     }
     if(p.kind==='desk-registration'){
       requireStage(fresh,'desk');
@@ -196,7 +205,7 @@ function confirm(e) {
       // A late-night evaluator rehearses tomorrow's visit, not a real arrival today.
       S.setStatus(a.id,'waiting',actor(e,'desk'));
       P.addVitals(a.patient_id,a.id,{bp_sys:120,bp_dia:80,weight:60},'desk',actor(e,'desk'));
-      pending(e,null);return 'Arrival and the fictional vitals are recorded. The doctor sees the same visit.';
+      pending(e,null);return 'Arrival and fictional vitals are recorded. The doctor sees the same visit. You can now tell me if the doctor is running late.';
     }
     if(p.kind==='delay'){
       requireStage(fresh,'desk');
@@ -204,18 +213,21 @@ function confirm(e) {
       const result=S.blockRange({...p.range,reason:'other',expected:p.plan},actor(e,'desk'));
       S.setDoctorStatus(e.doctor_id,'running_late',30,actor(e,'desk'),e.scenario_date);
       set(e,'delay_result',JSON.stringify({...result,reviewed:p.plan.reviewed,minutes:30}));
-      pending(e,null);return result.moved.length+' appointments moved in the actual calendar. Open the patient app to see the new time.';
+      pending(e,null);return result.moved.length+' appointments moved in the actual calendar. '+(appt(fresh)?.checked_in_at?'Say continue to help the doctor.':'Tell me when Asha arrives to complete the front desk workflow.');
     }
     if(p.kind==='doctor-block'){
       requireStage(fresh,'doctor');
       const result=S.blockRange({...p.range,reason:'other',expected:p.plan},actor(e,'doctor'));
       pending(e,null);return 'Your calendar is blocked from 2 PM to 3 PM tomorrow. '+result.moved.length+' appointments were moved.';
     }
+    if(['issue','record-payment','verify-payment'].includes(p.kind)){
+      requireStage(fresh,'owner');const reply=action(fresh,p.kind,{verified:p.kind==='verify-payment'});pending(fresh,null);return reply;
+    }
     if(p.kind==='revisit'){
       requireStage(fresh,'aftercare');
       if(fresh.revisit_id)fail('Your next visit is already booked.');
       const a=B.bookFromApp(e.patient_id,{doctorId:e.doctor_id,date:p.date,time:p.time,reason:'Fictional return visit',via:'voice'});
-      set(e,'revisit_id',a.id);pending(e,null);return 'Your return visit is booked using your existing patient record.';
+      set(e,'revisit_id',a.id);pending(e,null);return 'Your return visit is booked for '+p.time+' on '+p.date+' using the same patient record. Say continue when ready to finish the experience.';
     }
     fail('Unsupported confirmation.');
   });
@@ -232,17 +244,28 @@ export function turn(e,input) {
   if(e.turns>=MAX_TURNS)fail('This demo reached its interaction limit. You can restart.',429);
   run('UPDATE experience_sessions SET turns=turns+1 WHERE token_hash=?',e.token_hash);
   const low=said.toLowerCase(), a=appt(e);
-  if(/^(yes|confirm|okay|ok|proceed|do it|yes please)[.! ]*$/i.test(said)&&e.pending)return confirm(e);
-  if(/^(no|cancel|not now)[.! ]*$/i.test(said)&&e.pending){pending(e,null);return 'Nothing changed. You can try another command.';}
+  if(e.pending&&(decision(said)==='yes'||(['booking','revisit'].includes(json(e.pending,null)?.kind)&&/^(?:yes[, ]+)?(?:book it|confirm booking|go ahead and book it)[.! ]*$/i.test(said)))){
+    const kind=json(e.pending,null)?.kind;
+    if(/book/i.test(said)&&!['booking','revisit'].includes(kind))return 'The current preview is not an appointment. Please answer the review question.';
+    return confirm(e,true);
+  }
+  if(decision(said)==='no'&&e.pending){pending(e,null);return 'Nothing changed. You can try another command.';}
+  if(/^(?:next(?: role| step)?|continue(?: to the next role)?|move on|go to (?:the )?(?:front desk|doctor|owner|patient)|i am ready|i'm ready)[.! ]*$/i.test(said)){
+    if(e.pending)return 'There is a change awaiting your decision. Say yes or no first.';
+    const done={patient:!!a,desk:!!(a?.checked_in_at&&e.delay_result&&json(e.delay_result,{}).moved?.length),doctor:!!(a&&RX.currentRx(a.id).approved),owner:!!one("SELECT 1 FROM audit WHERE clinic_id=? AND action='experience.owner_view'",e.clinic_id),aftercare:!!e.revisit_id&&!!one("SELECT 1 FROM audit WHERE clinic_id=? AND action='experience.rx_read'",e.clinic_id)}[e.stage];
+    if(done)return action(e,'next');
+    return 'Let us finish this role first. Tell me what you would like to do.';
+  }
+  if(/\b(?:do not|don't|don’t|not yet|never|cancel|instead of)\b/i.test(said))return 'No changes made. Tell me the action you want when ready.';
   switch(e.stage){
     case 'patient':
       if(a)return 'Asha Demo is booked with '+a.doctor+' at '+a.time+', token '+a.token_no+'.';
-      if(/book|appointment|register|available|visit|check.up/.test(low))return proposeBooking(e);
-      return 'For this fictional rehearsal, ask me to book Asha Demo for a routine check-up. No real patient details are needed.';
+      if(decision(said)==='yes'||/book|appointment|register|available|visit|check.up|\bslot\b|\btoken\b|see (?:a|the) doctor|consultation|schedule|help (?:her|asha|this (?:lady|patient))/.test(low))return proposeBooking(e);
+      return 'I already know Asha’s fictional details. Would you like me to find her an appointment with Dr. Meera? You can ask in your own words.';
     case 'desk':
       if(/late|delay|rearrange|reschedule/.test(low)){
         const mins=low.match(/(\d+)\s*(?:minutes?|mins?)/);
-        if(mins&&Number(mins[1])!==30)return 'This rehearsal supports a 30-minute delay. Please say “Doctor will be 30 minutes late” to preview it.';
+        if(mins&&Number(mins[1])!==30)return 'This fictional scenario uses a 30-minute delay. Shall I show the 30-minute schedule change? Ask me to preview it.';
         return proposeDelay(e);
       }
       if(/register.*(?:new|another)|new patient/.test(low)){
@@ -251,7 +274,7 @@ export function turn(e,input) {
         if(!slot)return 'There are no available slots. Please check the calendar.';
         pending(e,{kind:'desk-registration',...slot});return 'I can register the fictional patient Nikhil Demo at '+slot.time+' on '+slot.date+'. Confirm to create the patient and appointment.';
       }
-      if(/arriv|check.in|vitals|token.*here/.test(low)){
+      if(/arriv|check.in|vitals|token.*here|(?:she|patient|asha) (?:is|has come) (?:here|in)|mark.*present/.test(low)){
         const number=low.match(/token\s+(\d+)/);
         if(number&&Number(number[1])!==a.token_no)return 'This guided visit belongs to Asha Demo, token '+a.token_no+'. Please confirm the correct patient.';
         if(a.checked_in_at)return 'Asha Demo is already checked in.';
@@ -262,27 +285,35 @@ export function turn(e,input) {
       return 'Ask for Asha’s appointment, the waiting count, mark arrival, or rearrange the delayed schedule.';
     case 'doctor':
       if(/block|unavailable/.test(low)){
-        if(!/tomorrow/.test(low)||!/(?:2\s*(?:p\.?m\.?)|14:00)/.test(low)||!/(?:3\s*(?:p\.?m\.?)|15:00)/.test(low))return 'Try the demo calendar command: “Block my calendar tomorrow from 2 PM to 3 PM.”';
+        if(/\d|today|next week/.test(low)&&(!/tomorrow/.test(low)||!/(?:2\s*(?:p\.?m\.?)|14:00)/.test(low)||!/(?:3\s*(?:p\.?m\.?)|15:00)/.test(low)))return 'This fictional calendar uses tomorrow from 2 PM to 3 PM. Tell me if you want to block those hours.';
         const range={doctorId:e.doctor_id,date:addDaysISO(todayISO(),1),start:'14:00',end:'15:00'};
         if(S.activeBlocks(e.doctor_id,range.date).some(b=>b.start<range.end&&b.end>range.start))return 'That time already overlaps a calendar block. Nothing changed.';
         const plan=S.previewBlock(range,actor(e,'doctor'));
         pending(e,{kind:'doctor-block',range,plan});return 'I can block tomorrow from 2 PM to 3 PM. '+plan.moves.length+' affected visits would move; '+plan.urgentKept.length+' urgent visits stay. Confirm?';
       }
       if(/schedule|calendar|availability/.test(low)){const cal=S.daySlots(e.doctor_id,addDaysISO(todayISO(),1));return 'Tomorrow: '+cal.slots.filter(x=>x.state==='free').length+' available slots, '+cal.slots.filter(x=>x.state==='booked').length+' booked slots, '+cal.blocks.length+' blocks.';}
-      if(/approve|share|sign\b/.test(low))return 'Only the assigned clinician can approve a reviewed prescription. Use the explicit Approve button.';
+      if(/approve|share|sign\b|review.*prescription/.test(low)){
+        const draft=RX.currentRx(a.id).draft;
+        if(!draft)return 'There is no draft yet. Dictate the fictional prescription first.';
+        return reviewPreview(e,draft);
+      }
       if(/history|find|details|vitals|intake/.test(low))return 'Asha Demo, routine check-up. The intake and any recorded vitals are shown in the visit.';
-      if(!/\b(add|start|continue|tablet|paracetamol|dolo|review|rest)\b/i.test(said))return 'Dictate the fictional prescription script or open the manual draft. Do not enter real medical information.';
+      if(!/\b(add|start|continue|tablet|paracetamol|dolo|review|rest|prescribe|give|take|medicine|mg|advise)\b/i.test(said))return 'Tell me the fictional medicine, strength, frequency and duration in your own words. Do not enter real medical information.';
       if(RX.currentRx(a.id).approved)return 'The prescription has already been approved.';
       // Deterministic existing dictation parser, no extra paid LLM calls in public demos.
-      const parsed=RX.rulesDictation(said);
+      const parsed=RX.rulesDictation(said.replace(/\b(?:prescribe|give|take)\b/gi,'Add').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten) days?\b/gi,m=>({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10}[m.split(' ')[0].toLowerCase()])+' days'));
       if(!parsed.items.length&&!parsed.advice)return 'No supported prescription instructions were identified. Please use the sample script or edit manually.';
       S.setStatus(a.id,'with_doctor',actor(e,'doctor'));
       const draft=RX.ensureDraft(a.id,actor(e,'doctor'));
       RX.saveDraft(draft.id,{...parsed,items:parsed.items.map(x=>({...x,unsure:true}))},actor(e,'doctor'));
       run('UPDATE prescriptions SET dictation=? WHERE id=?',said,draft.id);
-      return 'Draft prepared from your dictation. Review every medicine, strength, dose, duration and instruction before approving.';
+      return reviewPreview(e,RX.currentRx(a.id).draft);
     case 'owner':{
       const m=metrics(e);
+      if(/\b(?:issue|create)\b.*\bbill\b/.test(low)){pending(e,{kind:'issue'});return 'Issue the fictional consultation bill for ₹200? Say yes or no.';}
+      if(/\b(?:record|log)\b.*\b(?:cash|payment)\b/.test(low)){pending(e,{kind:'record-payment'});return 'Record the fictional cash payment? It will remain unverified. Say yes or no.';}
+      if(/\bverify\b.*\b(?:cash|payment|receipt)\b/.test(low)){pending(e,{kind:'verify-payment'});return 'Have you verified the fictional cash receipt? Say yes or no.';}
+      audit(actor(e,'owner'),'experience.owner_view','clinic',e.clinic_id,null,{fictional:true});
       if(/average|spend/.test(low))return m.averagePaise==null?'There are no verified paying visits yet.': 'Average verified collection per paying visit is ₹'+(m.averagePaise/100).toFixed(2)+', across '+m.payingVisits+' paying visit(s).';
       if(/unpaid|outstanding/.test(low))return m.unpaid.count+' unpaid bill(s), ₹'+(m.unpaid.outstandingPaise/100).toFixed(2)+' outstanding.';
       if(/collect|revenue|payment|earning/.test(low))return 'Verified fictional collections today: ₹'+(m.collectedPaise/100).toFixed(2)+'. No real payment was made.';
@@ -290,13 +321,20 @@ export function turn(e,input) {
       return m.completed+' completed consultations, '+m.waiting+' waiting patients, '+m.booked+' total bookings for this rehearsal day.';
     }
     case 'aftercare':{
-      if(/book|appointment|next visit|available|revisit/.test(low))return e.revisit_id?'Your return visit is already booked.':proposeBooking(e,true);
+      if(/book|appointment|next visit|available|revisit|\bslot\b/.test(low))return e.revisit_id?'Your return visit is already booked.':proposeBooking(e,true);
       const rx=RX.currentRx(a.id).approved;
-      if(/prescription|medicine|instructions|what did|follow.up|read/.test(low)&&rx)return rx.voice_text||'Your doctor-approved prescription is shown here.';
+      if(/prescription|medicine|instructions|what did|follow.up|read/.test(low)&&rx){audit(actor(e,'desk'),'experience.rx_read','appointment',a.id,null,{fictional:true});return rx.voice_text||'Your doctor-approved prescription is shown here.';}
       return 'I can read the doctor-approved instructions or find another appointment. I cannot give new treatment advice.';
     }
     default:return 'Your guided visit is complete.';
   }
+}
+function reviewPreview(e,draft){
+  const issues=RX.approvalIssues({...draft,items:draft.items.map(x=>({...x,unsure:false}))});
+  if(draft.items.some(x=>!String(x.strength||'').trim())||issues.length){pending(e,null);return 'Draft saved, but some medicine strength, dosage or duration details are missing or unclear. Please dictate the complete corrected prescription or edit the draft. Nothing has been shared.';}
+  pending(e,{kind:'rx-review',signature:hash(JSON.stringify(draft))});
+  const lines=draft.items.map(x=>x.drug+' '+x.strength+', dose '+x.dose_pattern+', '+x.days+' days, food timing '+x.food).join('; ');
+  return 'Fictional prescription draft for Asha. '+(lines||'')+(draft.advice?' Advice: '+draft.advice+'.':'')+(draft.tests?' Tests: '+draft.tests+'.':'')+(draft.follow_up_date?' Follow-up: '+draft.follow_up_date+'.':'')+' Review every field as the assigned clinician. Have you reviewed and approved this exact draft? Say yes to approve and share, or no to correct it.';
 }
 export function action(e,kind,body={}) {
   const a=appt(e), desk=actor(e,'desk'), doc=actor(e,'doctor'), owner=actor(e,'owner');
@@ -306,7 +344,7 @@ export function action(e,kind,body={}) {
     const checks={patient:!!a&&a.status!=='cancelled',desk:!!(a?.checked_in_at&&e.delay_result&&json(e.delay_result,{}).moved?.length),doctor:!!(a&&RX.currentRx(a.id).approved),owner:true,aftercare:!!e.revisit_id};
     const next={patient:'desk',desk:'doctor',doctor:'owner',owner:'aftercare',aftercare:'complete'}[e.stage];
     if(!next||!checks[e.stage])fail('Complete the current task first.');
-    pending(e,null);set(e,'stage',next);return 'Welcome to the next role.';
+    pending(e,null);set(e,'stage',next);return ({desk:'You are now Swathi at the front desk. Asha’s visit is already registered. Ask me to check her in, or manage the schedule.',doctor:'You are now Dr. Meera. Asha’s visit and vitals are ready. Ask for her details, your schedule, or dictate a fictional prescription.',owner:'You are now the clinic owner. Ask me about visits, waiting patients, or collections.',aftercare:'You are Asha again. Ask me to read your approved prescription or book a return visit.',complete:'You completed the fictional clinic journey.'})[next];
   }
   if(kind==='manual-rx'){
     requireStage(e,'doctor');
@@ -330,8 +368,8 @@ export function action(e,kind,body={}) {
         const noteId=Number(run('INSERT INTO notes (patient_id,appointment_id,author_id,text,shared,created_at) VALUES (?,?,?,?,?,?)',a.patient_id,a.id,doc.id,note,0,nowISO()).lastInsertRowid);
         audit(doc,'note.add','note',noteId,null,{shared:false,source:'experience-reviewed'});
       }
-      RX.approve(saved.id,doc);
-      return 'The assigned doctor approved the reviewed prescription. It is now available to Asha in the patient app.';
+      RX.approve(saved.id,doc);pending(e,null);
+      return 'The assigned doctor approved the reviewed prescription. It is now available to Asha in the patient app. Say continue to see the owner’s clinic report.';
     });
   }
   if(kind==='issue'){
