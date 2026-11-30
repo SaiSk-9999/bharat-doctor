@@ -21,7 +21,7 @@ import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
 import { detectRedFlag } from '../safety.js';
 import { speechToText } from '../sarvam.js';
-import { assistantInput, assistantTurn } from '../assistant.js';
+import { assistantInput, assistantTurn, staffVoiceResponse } from '../assistant.js';
 import { seed } from '../seed.js';
 import { todayISO, addDaysISO, label12, dayLabel } from '../time.js';
 import { LANG_EN, PENDING_REVIEW } from '../lang.js';
@@ -578,16 +578,16 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
     try { context = JSON.parse(decodeURIComponent(req.headers['x-ctx'] || '%7B%7D')) || {}; } catch { context = {}; }
   }
   const out = await assistantTurn({ kind: 'staff', staff: req.staff, context }, input);
-  res.json({ ...out, sttMs: input.sttMs });
+  res.json(await staffVoiceResponse({ ...out, sttMs: input.sttMs }, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1'));
 }));
-r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value))));
+r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value), req.staff, req.query.voice === '1'))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
-  res.json(await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input));
+  res.json(await staffVoiceResponse(await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input), req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1'));
 }));
-r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await VA.confirm(req.staff, req.params.id))));
+r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.confirm(req.staff, req.params.id), req.staff, req.query.voice === '1'))));
 r.post('/voice/command/:id/cancel', staffAny, (req, res) => res.json(VA.cancel(req.staff, req.params.id)));
 
 // ---------- Check-in (booked vs physically present) ----------
