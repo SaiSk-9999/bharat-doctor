@@ -31,17 +31,17 @@ function patientDrawer(id) {
 export default {
   render(root) {
     this.destroy();
-    const state = {root, filter:'all', q:'', sort:'recent', page:1, layout:'cards', epoch:0, result:null};
+    const state = {root, filter:'all', q:'', sort:'recent', page:1, layout:'list', epoch:0, result:null};
     active = state;
     mount(root,html`<div class="directory-page">
-      <div class="directory-intro"><div><span class="directory-kicker">YOUR CLINIC · PATIENT RECORDS</span><h2>Every patient, in one place.</h2><p class="muted">Find a person, see their previous visits, or register their next appointment.</p></div><button class="btn primary" data-new>${ic('plus')} New patient</button></div>
+      <div class="directory-intro"><div><p class="muted">Search patient records, review visit history, and register appointments.</p></div><button class="btn primary" data-new>${ic('plus')} New patient</button></div>
       <div class="directory-metrics" data-metrics aria-label="Patient overview"><div><span>Total patients</span><b>—</b></div><div><span>Visiting today</span><b>—</b></div><div><span>Returning patients</span><b>—</b></div></div>
-      <div class="directory-tools"><div class="directory-search"><span>${ic('search')}</span><input id="patient-search" class="input" placeholder="Search name or mobile number" aria-label="Search patient name or mobile number" autocomplete="off" maxlength="80"><button data-clear class="btn ghost icon" aria-label="Clear search" hidden>${ic('x')}</button></div>
-        <div class="directory-tool-end"><label class="small muted">Sort <select class="input" data-sort aria-label="Sort patients"><option value="recent">Newest registered</option><option value="name">Name A–Z</option></select></label><div class="directory-layout" role="group" aria-label="View layout"><button class="btn" data-layout="cards" aria-pressed="true">Cards</button><button class="btn" data-layout="list" aria-pressed="false">List</button></div></div></div>
+      <section class="directory-panel" aria-label="Patient directory"><div class="directory-tools"><div class="directory-search"><span>${ic('search')}</span><input id="patient-search" class="input" placeholder="Search name or mobile number" aria-label="Search patient name or mobile number" autocomplete="off" maxlength="80"><button data-clear class="btn ghost icon" aria-label="Clear search" hidden>${ic('x')}</button></div>
+        <div class="directory-tool-end"><label class="small muted">Sort <select class="input" data-sort aria-label="Sort patients"><option value="recent">Newest registered</option><option value="name">Name A–Z</option></select></label><div class="directory-layout" role="group" aria-label="View layout"><button class="btn" data-layout="cards" aria-pressed="false">Cards</button><button class="btn" data-layout="list" aria-pressed="true">List</button></div></div></div>
       <div class="directory-tabs" role="group" aria-label="Patient filters">${[['all','All patients'],['today','Visiting today'],['returning','Returning']].map(([v,l])=>html`<button data-filter="${v}" aria-pressed="${v==='all'}">${l}</button>`)}</div>
-      <div class="row wrap"><span class="small muted grow" data-count aria-live="polite">Loading patients…</span></div>
-      <div data-results class="patient-directory-results" aria-busy="true"><div class="skel" style="height:120px"></div></div>
-      <div class="directory-pagination" data-pagination></div></div>`);
+      <div class="directory-count"><span class="small muted" data-count aria-live="polite">Loading patients…</span></div><div class="directory-list-head" aria-hidden="true"><span>Patient</span><span>Contact &amp; visits</span><span>Status &amp; profile</span></div>
+      <div data-results class="patient-directory-results is-list" aria-busy="true"><div class="skel" style="height:120px"></div></div>
+      <div class="directory-pagination" data-pagination></div></section></div>`);
     const results=root.querySelector('[data-results]');
     function display(){
       const d=state.result;
@@ -49,6 +49,7 @@ export default {
       root.querySelector('[data-metrics]').querySelectorAll('b').forEach((b,i)=>b.textContent=[d.totals.total,d.totals.today,d.totals.returning][i]);
       root.querySelector('[data-count]').textContent=d.count+' patient'+(d.count===1?'':'s')+(state.q?' matching your search':'');
       results.classList.toggle('is-list',state.layout==='list');
+      root.querySelector('.directory-list-head').hidden=state.layout!=='list';
       mount(results,d.people.length?d.people.map(p=>html`<button class="directory-patient" data-person="${p.id}" aria-label="Open ${p.name}'s profile"><div class="directory-person"><span class="directory-avatar">${initials(p.name)}</span><span class="grow"><b>${p.name}</b><small>${personMeta(p)||'Profile registered'}</small></span>${ic('arrowR','s')}</div><div class="directory-patient-meta"><span>${ic('smartphone','s')} ${mobile(p)}</span><span>${p.visitCount} visit${p.visitCount===1?'':'s'}</span></div><div class="directory-patient-bottom"><span class="directory-state ${p.visitingToday?'present':''}">${p.visitingToday?'Visiting today':p.visitCount>1?'Returning patient':p.visitCount===0?'New profile':'Registered'}</span><span class="directory-open">View profile ${ic('arrowR','s')}</span></div></button>`):html`<div class="directory-empty">${ic('users','l')}<h3>${state.q||state.filter!=='all'?'No matching patients':'No patients registered yet'}</h3><p class="muted">${state.q||state.filter!=='all'?'Try another name or filter.':'Register the first patient to build the clinic directory.'}</p><button class="btn" ${state.q||state.filter!=='all'?'data-reset':'data-new'}>${state.q||state.filter!=='all'?'Show all patients':'Register a patient'}</button></div>`);
       const max=Math.max(1,Math.ceil(d.count/d.pageSize));
       mount(root.querySelector('[data-pagination]'),max>1?html`<button class="btn" data-page="${d.page-1}" ${d.page===1?'disabled':''}>Previous</button><span class="small muted">Page ${d.page} of ${max}</span><button class="btn" data-page="${d.page+1}" ${d.page===max?'disabled':''}>Next</button>`:'');

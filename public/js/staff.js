@@ -312,6 +312,7 @@ async function route() {
   $$('[data-nav]').forEach((a) => (a.getAttribute('data-nav') === target ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const el = $('#view');
   if (app.view !== target) {
+    $('.main').scrollTop = 0;
     current?.destroy?.();
     el.innerHTML = '<div class="skel" style="height:120px"></div>';
   }

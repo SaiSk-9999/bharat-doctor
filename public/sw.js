@@ -1,6 +1,6 @@
 // Cache the public application shell only.
-const SHELL = 'bd-shell-v8';
-const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/css/experience.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/js/spoken-choice.js', '/js/voice-visual.js', '/js/role-guide.js', '/css/role-guide.css', '/icons/bharat-doctor-logo.png', '/icons/bharat-doctor-symbol.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+const SHELL = 'bd-shell-v9';
+const FILES = ['/app', '/app.html', '/css/base.css', '/css/staff.css', '/css/app.css', '/css/assistant.css', '/css/experience.css', '/js/core.js', '/js/icons.js', '/js/voice.js', '/js/patient.js', '/js/patient-i18n.js', '/js/spoken-choice.js', '/js/voice-visual.js', '/js/role-guide.js', '/css/role-guide.css', '/css/workspace.css', '/icons/bharat-doctor-logo.png', '/icons/bharat-doctor-symbol.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

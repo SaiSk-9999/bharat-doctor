@@ -243,7 +243,7 @@ function draw() {
         <button data-act="go" data-v="visits"><span>${ic('file')}</span><b>${t('recordsNav')}</b>${ic('chevR','s')}</button>
         <button data-act="go" data-v="meds"><span>${ic('pill')}</span><b>${t('meds')}</b>${ic('chevR','s')}</button>
       </div>
-      <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : (views[S.view] || viewToday)()}</main>
+      <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : html`<section class="p-view-heading"><h1>${t(({appointments:'appointmentsNav',meds:'careNav',visits:'recordsNav',notices:'notices'})[S.view] || 'homeNav')}</h1></section>${(views[S.view] || viewToday)()}`}</main>
     <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('assistantNav')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
     ${S.sheet ? S.sheet() : ''}`);
 }
