@@ -2,10 +2,12 @@
 // the desk form and the desk's voice backup.
 import { one, all, run, tx, nowISO, audit, json } from './db.js';
 import { ensurePhone, takePrintablePin } from './auth.js';
-import { book, AppError } from './schedule.js';
+import { book, AppError, getAppointment, checkIn, setStatus } from './schedule.js';
 import { vitalWarnings } from './understand.js';
 import { emit } from './events.js';
 import { todayISO, label12 } from './time.js';
+
+import { VITAL_FIELDS } from '../public/js/vital-fields.js';
 
 export const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || ''));
 
@@ -74,21 +76,37 @@ export function savePatient(f0, actor) {
 }
 
 export function addVitals(patientId, appointmentId, v, source, actor) {
-  const vals = {
-    bp_sys: num(v.bp_sys), bp_dia: num(v.bp_dia), sugar: num(v.sugar), weight: num(v.weight),
-  };
+  const vals = Object.fromEntries(VITAL_FIELDS.map(([key]) => [key, num(v[key])]));
+  if (Object.values(vals).some(value => value != null && value < 0) || vals.spo2 > 100) {
+    throw new AppError('invalid_vitals', 'Check numeric readings and enter oxygen saturation from 0 to 100 percent.');
+  }
   if (Object.values(vals).every((x) => x == null)) return null;
   if ((vals.bp_sys == null) !== (vals.bp_dia == null)) throw new AppError('bp_incomplete', 'Enter both blood pressure numbers (top and bottom), or leave both empty.');
   const clinicId = actor?.clinic_id ?? 1;
   const patient = one('SELECT 1 FROM patients WHERE id = ? AND clinic_id = ?', patientId, clinicId);
   const visit = appointmentId == null || one('SELECT 1 FROM appointments WHERE id = ? AND patient_id = ? AND clinic_id = ?', appointmentId, patientId, clinicId);
   if (!patient || !visit) throw new AppError('not_found', 'Visit or patient not found.', 404);
-  const r = run('INSERT INTO vitals (patient_id, appointment_id, bp_sys, bp_dia, sugar, weight, source, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    patientId, appointmentId, vals.bp_sys, vals.bp_dia, vals.sugar, vals.weight, source, actor?.name || source, nowISO());
+  const keys=Object.keys(vals);
+  const r=run(`INSERT INTO vitals (patient_id, appointment_id, ${keys.join(',')}, source, created_by, created_at)
+    VALUES (?,?,${keys.map(()=>'?').join(',')},?,?,?)`,
+    patientId, appointmentId, ...Object.values(vals), source, actor?.name || source, nowISO());
   audit(actor, 'vitals.add', 'vitals', Number(r.lastInsertRowid), null, vals);
   emit('appointments', {}, { staff: true, clinicId });
-  return { ...vals, warnings: vitalWarnings(vals) };
+  return { id:Number(r.lastInsertRowid), ...vals, warnings: vitalWarnings(vals) };
 }
+export function recordVisitVitals(id, values, actor) {
+  return tx(() => {
+    const visit=getAppointment(id, actor.clinic_id);
+    if (!visit) throw new AppError('not_found','Appointment not found.',404);
+    if (actor.role==='doctor' && visit.doctor_id!==actor.doctor_id) throw new AppError('forbidden','This visit is assigned to another doctor.',403);
+    const saved=addVitals(visit.patient_id,id,values,'desk',actor);
+    if (!saved) throw new AppError('empty','No measured readings were supplied.');
+    if (!visit.checked_in_at) checkIn(id,actor);
+    if (visit.status==='registered') setStatus(id,'vitals',actor);
+    return saved;
+  });
+}
+
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
 
 // One path for every registration. Returns the appointment, plus a printable PIN

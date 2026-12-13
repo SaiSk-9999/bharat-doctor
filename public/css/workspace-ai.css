@@ -101,3 +101,6 @@
   .va-controls button { font-size: .78rem; padding-inline: .55rem; }
   .va-workspace { padding-top: .72rem; }
 }
+.ai-vitals-edit { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; padding:.5rem 0; }
+.ai-vitals-edit label { display:grid; gap:.2rem; font-size:.85rem; }
+.ai-vitals-edit input { width:100%; border:1px solid #d5dfed; border-radius:.35rem; padding:.35rem; }

@@ -1,3 +1,4 @@
+import { recordedVitals, VITAL_FIELDS } from './vital-fields.js';
 // Doctor workspace: my queue · 10-second glance + since last visit · prescription composer.
 // The AI only drafts. "Approve & share" is the only way anything reaches the patient.
 import { api, html, mount, ic, $, $$, delegate, toast, toastError, overlay, confirmDialog, busy, time12, dateLabel, statusBadge, LANG_LABEL, debounce, ago, clock, speakBrowser, stopSpeaking } from './core.js';
@@ -135,7 +136,7 @@ function drawMain() {
         <div class="g-row"><span class="k">Problem</span><span class="v">${i.complaint || html`<span class="na">Not recorded</span>`}${i.duration && !String(i.complaint || '').toLowerCase().includes(String(i.duration).toLowerCase()) ? html` <span class="muted" style="font-weight:500">· ${i.duration}</span>` : ''} ${src}</span></div>
         <div class="g-row"><span class="k">Medicines</span><span class="v">${meds.length ? meds.map((m, k) => html`${k ? ', ' : ''}${m.unsure ? html`<mark class="unsure" title="Unclear when spoken${m.options ? `: ${m.options.join(' or ')}?` : ''}">${m.name}</mark>` : m.name}`) : html`<span class="na">None reported</span>`} <span class="src patient">Patient-reported</span></span></div>
         <div class="g-row"><span class="k">Allergies</span><span class="v">${allergy}</span></div>
-        <div class="g-row"><span class="k">Vitals today</span><span class="v">${v ? html`<span class="num">${v.bp_sys ? `BP ${v.bp_sys}/${v.bp_dia}` : ''}${v.sugar ? ` · Sugar ${v.sugar}` : ''}${v.weight ? ` · ${v.weight} kg` : ''}</span> ${v.warnings?.length ? html`<span class="badge amber">Unusual value: confirm</span>` : ''} <span class="src desk">Desk · ${clock(v.created_at)}</span>` : html`<span class="na">Not taken yet</span>`}</span></div>
+        <div class="g-row"><span class="k">Vitals today</span><span class="v">${v ? html`<span class="num">${recordedVitals(v).map(([label,value])=>`${label} ${value}`).join(' · ')}</span> ${v.warnings?.length ? html`<span class="badge amber">Unusual value: confirm</span>` : ''} <span class="src desk">Desk · ${clock(v.created_at)}</span>` : html`<span class="na">Not taken yet</span>`}</span></div>
         <div class="g-row"><span class="k">New uploads</span><span class="v">${newUploads ? html`<a href="#uploads" data-act="scrollUploads">${newUploads} new from the patient</a> <span class="src patient">Not verified</span>` : html`<span class="na">None</span>`}</span></div>
       </div></section>
     <section class="card rec-card" id="c-rec" aria-labelledby="rec-h"></section>
@@ -172,7 +173,7 @@ function sinceLast() {
   };
   return html`<section class="card"><div class="card-h">${ic('activity')}<h3 class="grow">Since last visit</h3>${prev ? html`<span class="small muted">Last visit ${dateLabel(prev.date)} (${ago(prev.date + 'T12:00:00Z')})</span>` : ''}</div>
     ${cols.length ? html`<div style="overflow-x:auto"><table class="trend"><thead><tr><th></th>${cols.map((r) => html`<th class="num">${r.date ? dateLabel(r.date, { day: 'numeric', month: 'short' }) : 'Today'}</th>`)}<th>Change</th></tr></thead><tbody>
-      ${[['bp', 'BP'], ['sugar', 'Sugar'], ['weight', 'Weight']].filter(([k]) => cols.some((r) => (k === 'bp' ? r.bp_sys : r[k]) != null)).map(([k, l]) => html`<tr><td><b>${l}</b></td>${cols.map((r) => html`<td class="${now && r.id === now.id ? 'now' : ''}">${cell(k, r)}</td>`)}<td>${arrow(k)}</td></tr>`)}
+      ${[['bp', 'BP'], ...VITAL_FIELDS.filter(([key])=>!key.startsWith('bp_')).map(([key,label])=>[key,label])].filter(([k]) => cols.some((r) => (k === 'bp' ? r.bp_sys : r[k]) != null)).map(([k, l]) => html`<tr><td><b>${l}</b></td>${cols.map((r) => html`<td class="${now && r.id === now.id ? 'now' : ''}">${cell(k, r)}</td>`)}<td>${arrow(k)}</td></tr>`)}
     </tbody></table></div>` : ''}
     <div class="card-b stack" style="gap:8px;font-size:14px;border-top:1px solid var(--line-2)">
       ${data.lastRx ? html`<div><span class="muted">Last prescription</span> (${data.lastRx.doctor}, ${dateLabel(data.lastRx.approved_at.slice(0, 10))}): <b>${data.lastRx.items.map((x) => `${x.drug} ${x.strength} ${x.dose_pattern}`).join(' · ')}</b></div>` : ''}

@@ -1,3 +1,4 @@
+import { VITAL_FIELDS } from './vital-fields.js';
 // Vitals Mode: the next patient, three readings, save, next. Say it or type it; nothing saves without a tap.
 import { api, html, mount, ic, $, delegate, toast, toastError, busy, ago } from './core.js';
 import { createRecorder } from './voice.js';
@@ -56,8 +57,7 @@ function draw() {
           ${heard ? html`<div class="small muted">Heard: “${heard}”. Check the boxes below, then save.</div>` : html`<div class="small muted">Values fill the boxes below for you to check. Nothing saves until you tap Save.</div>`}</div></div>` : ''}
         <form class="vm-line" data-line="1"><label class="sr-only" for="vm-text">Type the readings</label><input id="vm-text" class="input" placeholder="Or type: BP 150/90, sugar 210, weight 68" autocomplete="off"><button class="btn">Fill</button></form>
         <div class="vm-fields">
-          ${field('bp_sys', 'BP top', 'mmHg', warn.includes('bp_sys') || warn.includes('bp_order'))}${field('bp_dia', 'BP bottom', 'mmHg', warn.includes('bp_dia') || warn.includes('bp_order'))}
-          ${field('sugar', 'Blood sugar', 'mg/dL', warn.includes('sugar'))}${field('weight', 'Weight', 'kg', warn.includes('weight'))}
+          ${VITAL_FIELDS.map(([key,label,unit])=>field(key,label,unit,warn.includes(key) || key.startsWith('bp_') && warn.includes('bp_order')))}
         </div>
         ${warn.length ? html`<div class="banner caution">${ic('alert')}<div>A highlighted value is outside the usual recording range. Re-check it. It will still save if correct.</div></div>` : ''}
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-act="clear">Clear</button><button class="btn primary lg" data-act="save">${ic('check')} Save & next patient</button></div>
@@ -72,9 +72,9 @@ async function applyText(text) {
   if (out.token != null) {
     const hit = list.pending.find((x) => x.token_no === out.token) || list.done.find((x) => x.token_no === out.token);
     const same = list.pending.filter((x) => x.token_no === out.token);
-    if (same.length > 1) toast(`Two patients have token ${out.token}. Tap the right one on the left.`, 'error');
-    else if (hit && hit.id !== sel) { sel = hit.id; toast(`Switched to token ${hit.token_no}, ${hit.name}.`, 'info'); }
-    else if (!hit) toast(`Token ${out.token} isn't waiting for vitals. Check it in first.`, 'error');
+    if (same.length > 1) return toast(`Two patients have token ${out.token}. Tap the right one on the left.`, 'error');
+    else if (hit && hit.id !== sel) { sel = hit.id; f = {}; toast(`Switched to token ${hit.token_no}, ${hit.name}.`, 'info'); }
+    else if (!hit) return toast(`Token ${out.token} isn't waiting for vitals. Check it in first.`, 'error');
   }
   f = { ...f, ...Object.fromEntries(Object.entries(out.vitals).map(([k, v]) => [k, String(v)])) };
   warn = out.warnings;
@@ -108,7 +108,7 @@ const actions = {
   },
   save: (b) => busy(b, async () => {
     const p = current();
-    const body = { bp_sys: f.bp_sys, bp_dia: f.bp_dia, sugar: f.sugar, weight: f.weight, via: heard ? 'voice' : 'manual' };
+    const body = { ...f, via: heard ? 'voice' : 'manual' };
     if ((f.bp_sys && !f.bp_dia) || (!f.bp_sys && f.bp_dia)) return toast('Enter both BP numbers (top and bottom).', 'error');
     try {
       const out = await api(`/api/appointments/${p.id}/vitals`, { method: 'POST', body });

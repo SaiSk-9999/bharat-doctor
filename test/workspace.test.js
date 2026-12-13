@@ -183,3 +183,57 @@ test('Founder voice reviews existing lead state and leaves provisioning to the p
     if (prior===undefined) delete process.env.FOUNDER_KEY; else process.env.FOUNDER_KEY=prior;
   }
 });
+
+test('reception voice stages all supported vitals, fixes a correction and updates the doctor record exactly once',async()=>{
+  const desk=browser(), doctor=browser();
+  ok(await desk('/staff/login','POST',{staffId:4,pin:'4444'}));
+  ok(await doctor('/staff/login','POST',{staffId:2,pin:'2222'}));
+  const doc=one('SELECT doctor_id,clinic_id FROM staff WHERE id=2');
+  const patientId=Number(run("INSERT INTO patients (name,lang,created_at,clinic_id) VALUES ('Sai Fictional','en-IN',?,?)",new Date().toISOString(),doc.clinic_id).lastInsertRowid);
+  const token=95;
+  const id=Number(run("INSERT INTO appointments (patient_id,doctor_id,date,time,token_no,status,source,clinic_id,created_at) VALUES (?,?,?,'19:00',?,'registered','desk',?,?)",
+    patientId,doc.doctor_id,todayISO(),token,doc.clinic_id,new Date().toISOString()).lastInsertRowid);
+  const v={id,token_no:token};
+  const thread=ok(await desk(clinic+'/threads','POST'));
+  const identify=ok(await turn(desk,clinic,thread,'Record vitals for patient Sai.'));
+  assert.match(identify.messages.at(-1).content.text,/What readings/);
+  const readings=ok(await turn(desk,clinic,identify.thread,'Record vitals for token '+token+'. BP 120 over 80, pulse 76, temperature 98.6 Fahrenheit, oxygen saturation 98 percent, respiratory rate 18, weight 72 kilograms and height 169 centimetres'));
+  assert.ok(readings.proposal);
+  const corrected=ok(await turn(desk,clinic,readings.thread,'Actually, pulse is 78.',readings.proposal.id));
+  assert.equal(corrected.proposal.rows.find(row=>row.label==='Pulse').value,'78 bpm');
+  assert.equal((await decide(desk,clinic,readings)).status,409);
+  const uncertain=ok(await turn(desk,clinic,corrected.thread,'Seven',corrected.proposal.id));
+  assert.equal(uncertain.proposal.id,corrected.proposal.id);
+  assert.equal(uncertain.receipt,undefined);
+  const saved=ok(await turn(desk,clinic,uncertain.thread,'Save it.',uncertain.proposal.id));
+  assert.equal(saved.receipt.appointmentId,v.id);
+  const retry=ok(await decide(desk,clinic,corrected));
+  assert.equal(retry.receipt.recordId,saved.receipt.recordId);
+  const got=ok(await doctor('/consult/'+v.id)).vitalsToday;
+  const fields=['bp_sys','bp_dia','pulse','temperature_c','spo2','respiratory_rate','weight','height_cm'];
+  assert.deepEqual(fields.map(key=>got[key]),[120,80,78,37,98,18,72,169]);
+  const docThread=ok(await doctor(clinic+'/threads','POST'));
+  const picked=ok(await turn(doctor,clinic,docThread,'Show vitals for token '+v.token_no));
+  const refused=ok(await turn(doctor,clinic,picked.thread,'Private note: Fictional patient reports a symptom.'));
+  assert.equal(refused.proposal,null);
+  assert.match(refused.messages.at(-1).content.text,/consent/);
+  ok(await doctor('/consult/'+v.id+'/recording','POST',{patientConsent:true}));
+  const note=ok(await turn(doctor,clinic,refused.thread,'Private note: Fictional patient reports a symptom.'));
+  const noteSaved=ok(await decide(doctor,clinic,note));
+  assert.deepEqual({...one('SELECT text,shared FROM notes WHERE id=?',noteSaved.receipt.recordId)},{
+    text:'Fictional patient reports a symptom.',shared:0
+  });
+
+  const {bill}=ok(await desk('/appointments/'+v.id+'/bill','POST',{}));
+  ok(await desk('/bills/'+bill.id+'/items','PUT',{items:[{name:'Fictional consultation',kind:'consultation',quantity:1,unitPricePaise:20000}]}));
+  ok(await desk('/bills/'+bill.id+'/issue','POST',{}));
+  const payment=ok(await turn(desk,clinic,saved.thread,'Prepare a payment of 100 rupees cash for token '+v.token_no));
+  assert.equal(payment.proposal.manual,true);
+  assert.equal((await turn(desk,clinic,payment.thread,'Yes',payment.proposal.id)).status,422);
+  const paymentSaved=ok(await decide(desk,clinic,payment));
+  assert.equal(paymentSaved.receipt.status,'pending');
+  const ledger=ok(await desk('/appointments/'+v.id+'/bill')).bill;
+  assert.equal(ledger.pendingPaise,10000);
+  assert.equal(ledger.paidPaise,0);
+
+});

@@ -8,11 +8,13 @@ import { t, doseLine } from './lang.js';
 import { openHandoff, supportedLocale } from './workspace-language.js';
 import { parseBookingRequest, proposeSlots, bookFromApp, cancelFromApp, onlineFreeSlots, onlineDays } from './booking.js';
 import * as S from './schedule.js';
-import { addVitals, registerVisit, validPhone } from './patients.js';
+import { recordVisitVitals, registerVisit, validPhone } from './patients.js';
 import { patientUpdates } from './ask.js';
 import { prescribingVisit, parseDictation, applyParsedDictation } from './rx.js';
-import { dailyTotals, unpaidBills } from './billing.js';
+import { billForAppointment, recordPayment, dailyTotals, unpaidBills } from './billing.js';
 import { todayISO, label12, addDaysISO, fromMinutes, nowMinutes } from './time.js';
+import { recordedVitals } from '../public/js/vital-fields.js';
+import { addConsultNote, current as currentConsult } from './consult.js';
 import { digest } from './workspace-store.js';
 import { spokenBookingChoice } from '../public/js/spoken-choice.js';
 
@@ -134,6 +136,7 @@ function selection(s,text,context,{next=false, booked=false}={}) {
   }
   const names = list.filter(v=>v.patient.length>=3 && text.toLowerCase().includes(v.patient.toLowerCase()));
   if (names.length) return names.length===1 ? visitById(s,names[0].id) : null;
+  if (/\bfor\s+(?!this\b|that\b|the\b|today\b|now\b|tomorrow\b)[\p{L}]/iu.test(text)) return null;
   if (next) {
     const usable = booked ? list : list.filter(r=>WAITING.has(r.status)&&r.checked_in_at);
     const tied = usable[0] && usable.filter(v=>v.time===usable[0].time && (v.position ?? null)===(usable[0].position ?? null));
@@ -239,9 +242,11 @@ function timeline(s,{text,locale},context,intent) {
 
 function showsDoctors(s,{text},context) {
   const named=namedDoctor(s,text);
-  const visible=named.length?named:doctors(s);
+  const allDoctors=doctors(s);
+  const specialty=allDoctors.find(d=>d.speciality && text.toLowerCase().includes(d.speciality.toLowerCase()))?.speciality;
+  const visible=named.length?named:specialty?allDoctors.filter(d=>d.speciality===specialty):allDoctors;
   const list=visible.map(d=>row(d.name,[d.speciality,S.doctorStatus(d.id)?.status?.replaceAll('_',' ')].filter(Boolean).join(' · ')));
-  return answer(list.length?'Here is the clinic doctor directory.':'No active doctors are listed.',{...context,doctorId:named.length===1?named[0].id:context.doctorId},{ rows:list });
+  return answer(list.length?'Here are doctors in this clinic’s directory.':'No active doctors are listed.',{...context,doctorId:named.length===1?named[0].id:context.doctorId},{ rows:list });
 }
 
 const spokenMobile = /(?<!\d)(?:\+91[ -]?)?[6-9](?:[ -]?\d){9}(?![ -]?\d)/u;
@@ -312,9 +317,9 @@ function clinical(s,{text},context,intent) {
   if (s.staff.doctor_id!==v.doctor_id && intent!=='vitalsRead') return answer('Clinical history is limited to the assigned clinician.',selected);
   if (intent==='next'||intent==='recording') return answer(`Token ${v.token_no} · ${v.patient}.`,selected,{link:staffVisit(v.id)});
   if (intent==='vitalsRead') {
-    const readings=all('SELECT bp_sys,bp_dia,sugar,weight FROM vitals WHERE patient_id=? ORDER BY created_at DESC,id DESC LIMIT 3',v.patient_id);
+    const readings=all('SELECT * FROM vitals WHERE patient_id=? ORDER BY created_at DESC,id DESC LIMIT 3',v.patient_id);
     return answer(readings.length?'Recent recorded vitals.':'No vitals are recorded.',selected,{rows:readings.map((x,i)=>row(`Reading ${i+1}`,
-      [x.bp_sys&&x.bp_dia?`BP ${x.bp_sys}/${x.bp_dia}`:null,x.sugar?`Sugar ${x.sugar}`:null,x.weight?`Weight ${x.weight} kg`:null].filter(Boolean).join(' · ')))});
+      recordedVitals(x).map(([label,value])=>label+' '+value).join(' · ')))});
   }
   if(intent==='updates') {
     return answer('Recent patient-reported updates.',selected,{rows:patientUpdates(v.patient_id).slice(0,4).map(x=>row(x.kind,x.text)),link:staffVisit(v.id)});
@@ -364,6 +369,21 @@ function snapshot(s,tool,args) {
       signature:[old.status,old.delay_min,old.updated_at,affected.map(v=>[v.id,v.status,v.time,v.wait_min])] };
   }
   const v=visitById(s,args.visitId);
+  if (tool==='payment') {
+    const bill=v && billForAppointment(v.id,s.clinicId);
+    if (!bill || bill.status!=='issued') fail('bill_missing','An issued bill is required. Open Billing.');
+    if (args.amountPaise>bill.availablePaise) fail('payment_balance','The amount is above the available balance. Review the bill.');
+    return {title:'Review pending payment',manual:true,rows:[row('Patient',v.patient),row('Bill',bill.receiptNo||bill.id),
+      row('Amount',rupees(args.amountPaise)),row('Method',args.method)],
+      signature:[v.id,bill.id,bill.status,bill.availablePaise,bill.paymentRevision]};
+  }
+  if (tool==='consultNote') {
+    if (!v || v.doctor_id!==s.staff.doctor_id) fail('forbidden','Only the assigned clinician can save a note.',403);
+    const recording=currentConsult(v.id);
+    if (!recording?.consentAt) fail('consent_required','Open Consultations and record consent before dictating.',422);
+    return {title:'Review private consultation note',rows:[row('Patient',v.patient),row('Dictated note',args.note)],
+      signature:[v.id,v.doctor_id,recording.id,recording.consentAt]};
+  }
   if (!v || !WAITING.has(v.status) && tool!=='draft') fail('visit_changed','This visit is no longer eligible.');
   if ((tool==='checkin'||tool==='cancelVisit') && v.checked_in_at) fail('already_arrived','This visit is already checked in.');
   if (tool==='moveVisit') {
@@ -379,7 +399,7 @@ function snapshot(s,tool,args) {
   }
   if (tool==='checkin' && v.date!==todayISO()) fail('visit_changed','Choose a visit scheduled for today.');
   if (tool==='draft') prescribingVisit(v.id,s.staff);
-  const extra=tool==='vitalsWrite'?Object.entries(args.vitals).map(([k,n])=>row(k,n)):tool==='draft'
+  const extra=tool==='vitalsWrite'?recordedVitals(args.vitals).map(([label,value])=>row(label,value)):tool==='draft'
     ? args.parsed.items.map(item=>row(item.drug,[item.strength,item.dose_pattern||'Schedule needs review',item.days?item.days+' days':'Duration needs review'].filter(Boolean).join(' · '))):[];
   const currentRx=tool==='draft' && all("SELECT id,items,dictation,status FROM prescriptions WHERE appointment_id=? AND status IN ('draft','approved') ORDER BY id",v.id);
   const lastVitals=tool==='vitalsWrite' && one('SELECT MAX(id) AS id FROM vitals WHERE appointment_id=?',v.id)?.id;
@@ -388,14 +408,14 @@ function snapshot(s,tool,args) {
     signature:[v.id,v.doctor_id,v.patient_id,v.date,v.time,v.status,v.checked_in_at,currentRx,lastVitals] };
 }
 
-const WRITES={booking:P,moveVisit:P,registration:R,cancelVisit:P,checkin:R,delay:R,vitalsWrite:R,draft:D};
+const WRITES={booking:P,moveVisit:P,registration:R,cancelVisit:P,checkin:R,delay:R,vitalsWrite:R,draft:D,consultNote:D,payment:R};
 function makePreview(s,tool,args,context) {
   if (!WRITES[tool]?.includes(s.role)) fail('forbidden','Your role cannot perform this action.',403);
   try {
-    const {title,rows,signature}=snapshot(s,tool,args);
+    const {title,rows,signature,manual}=snapshot(s,tool,args);
     return answer('Review the exact details before confirming.',context,{
-      proposal:{ tool,args,fingerprint:digest(signature),view:{ title,rows } },
-      speakText:[title,...rows.slice(0,4).map(x=>x.spokenValue??x.value),'Say yes to confirm, or tell me what to change.'].join('. ')
+      proposal:{ tool,args,fingerprint:digest(signature),view:{ title,rows,manual } },
+      speakText:[title,...rows.slice(0,4).map(x=>x.spokenValue??x.value),manual?'Review and confirm on screen.':'Say yes to confirm, or tell me what to change.'].join('. ')
     });
   } catch (error) {
     if (error instanceof S.AppError) return answer(error.message,context);
@@ -423,6 +443,18 @@ export function perform(s,tool,args,fingerprint) {
       receipt:{recordId:args.doctorId,minutes:state.delay_min},context:{doctorId:args.doctorId},link:'/staff#/opd'};
   }
   const v=visitById(s,args.visitId);
+  if (tool==='payment') {
+    const before=billForAppointment(v.id,s.clinicId);
+    const bill=recordPayment(before.id,s.clinicId,{amountPaise:args.amountPaise,method:args.method,expectedRevision:before.paymentRevision},s.staff);
+    const payment=bill.payments.findLast(p=>!before.payments.some(old=>old.id===p.id));
+    if (!payment) fail('payment_changed','The payment list changed. Reopen Billing.');
+    return {text:'Payment entry saved pending verification. It is excluded from verified collections.',
+      receipt:{recordId:payment.id,status:'pending'},context:{visitId:v.id},link:'/staff#/billing'};
+  }
+  if (tool==='consultNote') {
+    const id=addConsultNote(v.id,s.staff,{text:args.note,fromVoice:true});
+    return {text:'Private consultation note saved.',receipt:{recordId:id},context:{visitId:v.id,noteTask:null},link:staffVisit(v.id)};
+  }
   if (tool==='moveVisit') {
     const moved=S.reschedule(v.id,{date:args.date,time:args.time},{
       name:`${v.patient} (patient app)`,role:'patient',clinic_id:s.clinicId
@@ -443,18 +475,82 @@ export function perform(s,tool,args,fingerprint) {
     return {text:'Private prescription draft saved. Open the consultation to review it.',receipt:{recordId:out.rx.id,status:'draft'},
       context:{visitId:v.id},link:staffVisit(v.id)};
   }
-  const saved=addVitals(v.patient_id,v.id,args.vitals,'desk',s.staff);
-  if (!saved) fail('empty','No measured readings were saved.');
-  if (!v.checked_in_at) S.checkIn(v.id,s.staff);
-  if (v.status==='registered') S.setStatus(v.id,'vitals',s.staff);
-  return {text:`Measured vitals were saved for token ${v.token_no}.`,receipt:{recordId:one('SELECT MAX(id) AS id FROM vitals WHERE appointment_id=?',v.id).id,appointmentId:v.id},context:{visitId:v.id},link:'/staff#/vitals'};
+  const saved=recordVisitVitals(v.id,args.vitals,s.staff);
+  return {text:`Measured vitals were saved for token ${v.token_no}.`,receipt:{recordId:saved.id,appointmentId:v.id},
+    context:{visitId:v.id,vitalsTask:null},link:'/staff#/vitals'};
+}
+
+const vitalsWords=/\bvitals?\b|\bbp\b|blood pressure|pulse|temperature|oxygen saturation|spo\s*2|respiratory rate|weight|height|sugar|నాడి|బరువు|नाड़ी|वजन|ನಾಡಿ|ತೂಕ/iu;
+const heightWords=/\bheight\b|ఎత్తు|ऊंचाई|ಎತ್ತರ/iu;
+const temperatureWords=/\btemp(?:erature)?\b|ఉష్ణోగ్రత|तापमान|ತಾಪಮಾನ/iu;
+
+function collectVitals(s,{text,previous},context) {
+  const task=context.vitalsTask && context.vitalsTask.until>Date.now()?context.vitalsTask:null;
+  const named=/\b(?:for\s+(?:patient\s+)?|patient\s+)([\p{L}][\p{L}\p{M} .'-]{1,70}?)(?=\s+(?:bp|pulse|temp(?:erature)?|oxygen|respiratory|weight|height|sugar|with)\b|[:,.!?]|$)/iu.exec(text)?.[1]?.trim();
+  const identity=text.split(/(?:[.,:]\s*|\s+)(?=\b(?:bp|blood pressure|pulse|temp(?:erature)?|oxygen saturation|respiratory rate|weight|height|sugar)\b)/iu,1)[0];
+  const token=spokenTokenNumber(identity);
+  const visits=doctors(s).flatMap(d=>S.queue(d.id,todayISO()).active).filter(v=>WAITING.has(v.status));
+  const names=named?visits.filter(v=>v.patient.normalize('NFKC').toLowerCase().split(/\s+/)
+    .join(' ').startsWith(named.normalize('NFKC').toLowerCase()+' ') || v.patient.toLowerCase()===named.toLowerCase()):[];
+  const previousVisitId=task?.visitId ?? previous?.args?.visitId;
+  const eligible=token!==undefined?visits.filter(v=>v.token_no===token):
+    named?names:visits.filter(v=>v.id===previousVisitId || !task && v.id===context.visitId);
+  const visit=eligible.length===1?visitById(s,eligible[0].id):null;
+  const base=visit&&previousVisitId===visit.id?task?.vitals||previous?.args?.vitals||{}:{};
+  const parsed=parseVitals(text);
+  const vitals={...base,...parsed};
+  const needsTemperature=temperatureWords.test(text)?parsed.temperature_c==null:
+    Boolean(visit&&previousVisitId===visit.id&&task?.needsTemperature);
+  const needsHeight=heightWords.test(text)?parsed.height_cm==null:Boolean(visit&&previousVisitId===visit.id&&task?.needsHeight);
+  const next={...context,vitalsTask:{visitId:visit?.id??null,vitals,needsTemperature,needsHeight,until:Date.now()+300000}};
+  if (!visit) return answer('Which visit should I record the vitals for? Give the exact token or full patient name.',next,{
+    rows:eligible.slice(0,8).map(v=>row(`Token ${v.token_no} · ${v.patient}`,`${v.label}`))
+  });
+  if (needsTemperature) return answer('Was that temperature in Celsius or Fahrenheit? Repeat the reading with its unit.',next);
+  if (needsHeight) return answer('Repeat the height in centimetres so I can record it precisely.',next);
+  if (!Object.keys(vitals).length) return answer(`What readings should I record for ${visit.patient}, token ${visit.token_no}?`,next);
+  if ((vitals.bp_sys==null)!==(vitals.bp_dia==null)) return answer('What are both blood pressure numbers?',next);
+  const result=makePreview(s,'vitalsWrite',{visitId:visit.id,vitals},next);
+  if (result.proposal) result.proposal.view.vitals=vitals;
+  if (result.proposal && !visit.checked_in_at) result.proposal.view.rows.push(row('Arrival','Saving also checks this patient in.'));
+  if (result.proposal && vitalWarnings(vitals).length) result.text='Some readings need review. Check the values before confirming.';
+  return result;
 }
 
 const registry={
   clinic:{roles:P, run:clinicFacts},
   doctors:{roles:[...P,...STAFF],run:showsDoctors},
   registration:{roles:R,run:receptionRegistration},
-  availability:{roles:R,run:(s,input,c)=>{
+  bill:{roles:R,run:(s,{text},c)=>{
+    const v=selection(s,text,c);
+    const bill=v&&billForAppointment(v.id,s.clinicId);
+    if (!v||!bill) return answer(v?'No active bill exists for this visit.':'Which visit? Give its exact token or full patient name.',c,{link:'/staff#/billing'});
+    return answer('Bill details from the clinic ledger.',{...c,visitId:v.id},{link:'/staff#/billing',rows:[
+      row('Patient',v.patient),row('Status',bill.status),row('Total',rupees(bill.totalPaise)),
+      row('Verified payment',rupees(bill.paidPaise)),row('Pending verification',rupees(bill.pendingPaise)),
+      row('Available balance',rupees(bill.availablePaise))
+    ]});
+  }},
+  payment:{roles:R,run:(s,{text,previous},c)=>{
+    const v=selection(s,text,c);
+    const prior=previous?.tool==='payment'&&previous.args.visitId===v?.id?previous.args:null;
+    const amt=text.match(/(?:₹\s*|\bamount\s+(?:is\s+)?)(\d{1,7}(?:\.\d{1,2})?)(?![\d.])|\b(\d{1,7}(?:\.\d{1,2})?)\s*(?:rupees?|INR)\b/i);
+    const amountPaise=amt?Math.round(Number(amt[1]||amt[2])*100):prior?.amountPaise;
+    const methods=[...new Set(text.toLowerCase().match(/\b(?:cash|upi|card)\b/g)||[])];
+    const method=methods.length===1?methods[0]:methods.length===0?prior?.method:null;
+    if (!v||!amountPaise||!method) return answer('Give one visit, an exact amount in rupees and one payment method. You will confirm it on screen.',c,{link:'/staff#/billing'});
+    return makePreview(s,'payment',{visitId:v.id,amountPaise,method},{...c,visitId:v.id});
+  }},
+  consultNote:{roles:D,run:(s,{text,originalText},c)=>{
+    const v=selection(s,text,c);
+    if (!v||v.doctor_id!==s.staff.doctor_id) return answer('Select your assigned consultation first.',c,{link:'/staff#/consult'});
+    if (!currentConsult(v.id)?.consentAt) return answer('Record the patient’s consent in Consultations before dictating.',c,{link:staffVisit(v.id)});
+    const note=(originalText||text).match(/\b(?:private|consultation) note(?:\s*:|\s+saying)\s*([\s\S]+)/i)?.[1]?.trim() || (c.noteTask?.visitId===v.id&&c.noteTask.until>Date.now()?(originalText||text).trim():'');
+    if (!note) return answer('Dictate the exact text after “private note”.',{...c,visitId:v.id,noteTask:{visitId:v.id,until:Date.now()+300000}},{link:staffVisit(v.id)});
+    return makePreview(s,'consultNote',{visitId:v.id,note},{...c,visitId:v.id});
+  }},
+
+  availability:{roles:[...P,...R],run:(s,input,c)=>{
     const matches=namedDoctor(s,input.text);
     const doc=matches[0] || doctors(s).find(d=>d.id===c.doctorId);
     if (!doc || matches.length>1) return showsDoctors(s,input,c);
@@ -500,15 +596,7 @@ const registry={
     const doc=delayDoctor(s,text,c,previous?.tool==='delay'?previous.args:null);
     return doc?makePreview(s,'delay',{doctorId:doc.id,date:todayISO(),minutes},{...c,doctorId:doc.id}):answer('Which doctor is delayed?',c);
   }},
-  vitalsWrite:{roles:R,run:(s,{text},c)=>{
-    const vitals=parseVitals(text);
-    const visit=selection(s,text,c);
-    if(!visit || !Object.keys(vitals).length) return answer('Specify the visit and measured readings before recording vitals.',c);
-    const result=makePreview(s,'vitalsWrite',{visitId:visit.id,vitals},c);
-    if(result.proposal && !visit.checked_in_at) result.proposal.view.rows.push(row('Arrival','Saving also checks this patient in.'));
-    if(result.proposal && vitalWarnings(vitals).length) result.text='Some readings need review. Check the values before confirming.';
-    return result;
-  }},
+  vitalsWrite:{roles:R,run:collectVitals},
   draft:{roles:D,run:(s,{text,parsed},c)=>{
     const v=selection(s,'',c);
     if(!v || !parsed?.items?.length && !parsed?.advice) return answer('Select an assigned consultation, then dictate the intended prescription details.',c);
@@ -525,7 +613,8 @@ function localIntent(s,text,context,previous) {
     if ((previous?.tool==='moveVisit' || context.offers?.[0]?.visitId) && /^(?:actually|instead|change|make it)\b/i.test(x)) return 'reschedule';
     if(/cancel.*(?:appointment|visit|booking|token)|(?:appointment|visit).*cancel/i.test(x)) return 'cancelVisit';
     if(/address|location|contact|hours|fees?|charges?|services|facilit|polic|first time|support|human|complaint|ఫీజు|చిరునామా|फीस|शुल्क|ಶುಲ್ಕ/i.test(x)) return 'clinic';
-    if(/speciali[st]|which doctor|list.*doctor|doctors/i.test(x)) return 'doctors';
+    if (/\b(?:availability|available times|free slots)\b/i.test(x) && namedDoctor(s,text).length===1 && !parseBookingRequest(x,s.subject).date) return 'availability';
+    if(/speciali[st]|which doctor|list.*doctor|doctors|nearby doctor/i.test(x)) return 'doctors';
     if(/previous visit|visit history|medical record/i.test(x)) return 'history';
     const {date,part,doctorFrom}=parseBookingRequest(x,s.subject);
     const visitRequest=/\b(?:see|meet|consult|visit|come|stop by|get in)\b|రావ|వచ్చ|కలవ|आ सक|आऊ|मिल|ಬರ|ಭೇಟಿ/u.test(x);
@@ -550,7 +639,12 @@ function localIntent(s,text,context,previous) {
   if (/\b(?:approve|sign|share)\b.*(?:prescription|draft)|\bdiagnos/i.test(x)) return 'refuse';
   if (/\b(?:late|delay)\b/i.test(x)||previous?.tool==='delay' && /\b\d+\s*min/i.test(x)) return 'delay';
   if (/check[ -]?in|has arrived|mark.*arrived/i.test(x)) return 'checkin';
-  if (/\b(?:save|record|enter|add)\b.*(?:vitals|bp|weight|sugar)/i.test(x)) return 'vitalsWrite';
+  const activeVitals=context.vitalsTask?.until>Date.now() || previous?.tool==='vitalsWrite';
+  if (R.includes(s.role) && (((/\b(?:save|record|enter|add|take|log|capture)\b|दर्ज|रिकॉर्ड|నమోదు|రికార్డ్|ದಾಖಲಿಸಿ/iu.test(x))&&vitalsWords.test(x)) ||
+    activeVitals && (vitalsWords.test(x)||spokenTokenNumber(x)!==undefined||/^patient\s+/iu.test(x)))) return 'vitalsWrite';
+  if (D.includes(s.role)&&(/\b(?:dictate|add|save|write)\b.*\b(?:private|consultation) note\b|\b(?:private|consultation) note\s*:/i.test(x)||context.noteTask?.until>Date.now())) return 'consultNote';
+  if (R.includes(s.role)&&(/\b(?:prepare|record|add|enter)\b.*\bpayment\b/i.test(x) || previous?.tool==='payment'&&/^actually\b/i.test(x))) return 'payment';
+  if (R.includes(s.role)&&/\b(?:show|find|retrieve|open|view)\b.*\bbill\b/i.test(x)) return 'bill';
   if (/\b(?:draft|dictate|prescribe)\b/i.test(x)) return 'draft';
   if (/prescription|previous rx/i.test(x)) return 'previousRx';
   if (/vitals|last.*(?:pressure|weight)/i.test(x)) return 'vitalsRead';
@@ -571,6 +665,9 @@ export async function understand(s,input,context,previous) {
   if(detectRedFlag(input.text)) return {intent:'urgent'};
   if(s.role==='patient' && asksAdvice(input.text)) return {intent:'support'};
   let intent = localIntent(s,input.text,context,previous);
+  if (!intent && previous?.tool==='vitalsWrite' && /^\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)[.!]?\s*$/i.test(input.text)) {
+    return {intent:'repeatVitalConfirmation'};
+  }
   if(!intent && keys.llm) {
     const allowed=Object.keys(registry).filter(key=>registry[key].roles.includes(s.role));
     try {
@@ -594,6 +691,9 @@ export function respond(s,input,context,plan,previous) {
   }
   if(intent==='support') return openHandoff(s,input.locale,context,fact(s,'assistance',input.locale)||fact(s,'contact',input.locale),false);
   if(intent==='refuse') return answer('I can help with authorized clinic tasks. A clinician must make and review medical decisions.',context);
+  if (intent==='repeatVitalConfirmation'||!intent&&previous?.tool==='vitalsWrite') {
+    return answer('I still have your readings. Say yes to save the preview, or tell me what needs changing.',context,{preserveProposal:true});
+  }
   const action=registry[intent];
   if(intent==='delay' && previous?.tool==='delay' && !/\b(?:15|30|60)\s*(?:min|minutes)/i.test(input.text)) return answer('That delay was not applied. Choose 15, 30, or 60 minutes for a new preview.',context);
   if(!action || !action.roles.includes(s.role)) {

@@ -7,6 +7,7 @@
 // - No diagnosis or treatment is ever generated. A prescription item is only proposed when the doctor
 //   dictated it, and it always arrives flagged "unclear" so the doctor must review it before approval.
 // - Nothing here reaches the patient. Saving creates a PRIVATE note; prescriptions are approved separately.
+import { emit } from './events.js';
 import crypto from 'node:crypto';
 import { one, run, json, audit, nowISO, tx } from './db.js';
 import { keys } from './config.js';
@@ -190,6 +191,19 @@ export async function generate(sid, appointmentId, staff) {
   })().finally(() => inFlight.delete(s.id));
   inFlight.set(s.id, job);
   return job;
+}
+
+export function addConsultNote(id, staff, {text, shared=false, fromVoice=false}) {
+  const visit=getAppointment(id,staff.clinic_id);
+  assertDoctor(staff,visit);
+  const value=String(text||'').trim();
+  if (!value) throw new AppError('empty','Write a note first.');
+  if (fromVoice && !current(id)?.consentAt) throw new AppError('consent_required','Record patient consent in Consultations before dictating a note.',422);
+  const noteId=Number(run('INSERT INTO notes (patient_id,appointment_id,author_id,text,shared,created_at) VALUES (?,?,?,?,?,?)',
+    visit.patient_id,visit.id,staff.id,value,shared?1:0,nowISO()).lastInsertRowid);
+  audit(staff,'note.add','note',noteId,null,{shared,fromVoice});
+  emit(shared?'visits':'appointments',{},shared?{patientIds:[visit.patient_id]}:{staff:true,clinicId:staff.clinic_id});
+  return noteId;
 }
 
 // The doctor's reviewed fields become ONE private clinical note (idempotent: saving twice updates it).

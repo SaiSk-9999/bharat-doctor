@@ -161,6 +161,9 @@ removeLegacyConstraint('clinic', /\s+CHECK\s*\(\s*id\s*=\s*1\s*\)/i);
 
 // Additive migrations for databases created before a column existed.
 const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+for (const field of ['pulse', 'temperature_c', 'spo2', 'respiratory_rate', 'height_cm']) {
+  if (!hasCol('vitals', field)) db.exec(`ALTER TABLE vitals ADD COLUMN ${field} REAL`);
+}
 if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEXT');
 // real_data = 1 marks a clinic holding real patient records: the demo OTP is then refused.
 // Optional clinic-specific voice allowance; legacy and keyless demo stay unmetered.

@@ -175,6 +175,21 @@ export function parseVitals(text) {
   if (sugar) out.sugar = Number(sugar[1]);
   const weight = t.match(/(?:weight|wt|वजन|वज़न|బరువు|ತೂಕ)\D{0,12}(\d{2,3}(?:\.\d)?)/) || t.match(/(\d{2,3}(?:\.\d)?)\s*(?:kg|kgs|kilo)/);
   if (weight) out.weight = Number(weight[1]);
+  const measurements = {
+    pulse: /(?:\bpulse\b|heart rate|నాడి|नाड़ी|ನಾಡಿ)\s*(?:is|:)?\s*(\d{1,3})(?!\d)/u,
+    spo2: /(?:oxygen saturation|spo\s*2|ఆక్సిజన్|ऑक्सीजन|ಆಮ್ಲಜನಕ)\s*(?:is|:)?\s*(\d{1,3}(?:\.\d+)?)(?!\d)/u,
+    respiratory_rate: /(?:respiratory rate|respiration rate|breathing rate|శ్వాస రేటు|श्वसन दर|ಉಸಿರಾಟದ ದರ)\s*(?:is|:)?\s*(\d{1,3})(?!\d)/u,
+    height_cm: /(?:\bheight\b|ఎత్తు|ऊंचाई|ಎತ್ತರ)\s*(?:is|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm\b|centimet(?:re|er)s?\b|సెంటీమీట|सेंटीमीटर|ಸೆಂಟಿಮೀಟ)/u,
+  };
+  for (const [key,pattern] of Object.entries(measurements)) {
+    const match=t.match(pattern);
+    if (match) out[key]=Number(match[1]);
+  }
+  const temperature=t.match(/(?:temperature|temp\b|ఉష్ణోగ్రత|तापमान|ತಾಪಮಾನ)\s*(?:is|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:degrees?\s*|°\s*)?(fahrenheit|celsius|f|c)\b/u);
+  if (temperature) {
+    const reading=Number(temperature[1]);
+    out.temperature_c=temperature[2].startsWith('f')?Math.round((reading-32)*50/9)/10:reading;
+  }
   return out;
 }
 

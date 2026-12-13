@@ -1,3 +1,4 @@
+import { VITAL_FIELDS } from './vital-fields.js';
 import { api as sendApi, html, mount } from './core.js';
 import { createRecorder } from './voice.js';
 import { voiceOrb, voiceWave } from './voice-visual.js';
@@ -188,12 +189,18 @@ function voicePanel() {
     <section class="va-workspace" aria-label="Contextual workspace">
       <h2>Workspace</h2>
       ${proposal?html`<article class="va-card va-action"><h3>${proposal.title}</h3>
-        ${items(proposal.rows)}<div class="ai-proposal-actions">
+        ${items(proposal.rows)}
+        ${proposal.vitals?html`<details><summary>Edit measured values</summary><form id="ai-vitals-edit" class="ai-vitals-edit">
+          ${VITAL_FIELDS.map(([key,label,unit])=>html`<label>${label} (${unit})
+            <input name="${key}" inputmode="decimal" type="number" step="any" min="0" value="${proposal.vitals[key]??''}"></label>`)}
+          <button class="ai-button" type="submit" ${state.busy?'disabled':''}>Update preview</button>
+        </form></details>`:''}
+        <div class="ai-proposal-actions">
           ${button(proposal.title==='Review fictional prescription'?'Approve reviewed draft':'Confirm',
             proposal.title==='Review fictional prescription'?'approve-draft':'confirm','ai-button ai-primary',state.busy)}
           ${button('Cancel','cancel','ai-button',state.busy)}
         </div>
-        <p class="va-help">${proposal.title==='Review fictional prescription'?'Review the fields and approve explicitly on screen.':'You can ask for a change or respond by speaking.'}</p>
+        <p class="va-help">${proposal.title==='Review fictional prescription'||proposal.manual?'Review the fields and confirm explicitly on screen.':'You can ask for a change or respond by speaking.'}</p>
       </article>`:hasResult?html`<article class="va-card">
         <h3>${optionList?'Available appointments':message.receipt?'Saved to clinic records':message.heading||'Result'}</h3>
         <p>${message.text}</p>${items(message.rows)}${optionList}
@@ -490,10 +497,21 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',async event=>{
   const form=event.target;
-  if(!['ai-compose','ai-rename','ai-knowledge'].includes(form.id)) return;
+  if(!['ai-compose','ai-rename','ai-knowledge','ai-vitals-edit'].includes(form.id)) return;
   event.preventDefault();
   if(form.id==='ai-compose') return submit(form.querySelector('#ai-input').value.trim());
   const fields=Object.fromEntries(new FormData(form));
+  if(form.id==='ai-vitals-edit') {
+    const bp=fields.bp_sys&&fields.bp_dia?`BP ${fields.bp_sys}/${fields.bp_dia}`:'';
+    if (Boolean(fields.bp_sys)!==Boolean(fields.bp_dia)) {
+      state.error='Enter both blood pressure numbers to update the preview.';
+      render();
+      return;
+    }
+    const terms=VITAL_FIELDS.filter(([key])=>!key.startsWith('bp_')&&fields[key]!=='')
+      .map(([key,label,unit])=>`${label} ${fields[key]} ${unit}`);
+    return submit([bp,...terms].filter(Boolean).join(', '));
+  }
   if(form.id==='ai-rename') {
     state.rename=false;
     const thread=await mutate(base+'/threads/'+state.detail.thread.id,'PATCH',fields);

@@ -32,6 +32,7 @@ export function pendingDecision(text,pending,{speech=false}={}){
   // Explicit action words must match the pending action. The single-letter S is
   // an observed STT truncation, accepted ONLY with the explicit booking command.
   if(['booking','revisit'].includes(kind)&&new RegExp('^(?:(?:yes|yeah|yep|okay|ok|sure|please'+(speech?'|s':'')+') )*(?:book it|book (?:the|this|that) appointment|confirm booking|confirm (?:the|this|that) (?:appointment|booking|visit)|go ahead and book it)(?: please)?$','u').test(s))return 'yes';
+  if(kind==='vitalsWrite'&&/^(?:(?:yes|ok|okay|please) )*(?:save|record)(?: it| (?:the |these )?(?:vitals|readings))(?: please)?$/u.test(s))return 'yes';
   const d=decision(raw);
   if(d==='yes'&&/\bbook\b/i.test(raw)&&!['booking','revisit'].includes(kind))return null;
   return d;

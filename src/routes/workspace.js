@@ -148,8 +148,8 @@ for(const kind of ['staff','patient','evaluator','founder']) {
       (/^(?:actually[,]?\s+)?(?:please\s+)?cancel that[.!]*$/i.test(text) ? 'no' :
         pendingDecision(text,{kind:currentProposal.tool},{speech:raw}));
     if(decision) {
-      if (decision==='yes' && currentProposal.tool==='evaluatorRxApproval') {
-        throw new AppError('review_required','Review the exact fields and select Approve reviewed draft.',422);
+      if (decision==='yes' && ['evaluatorRxApproval','payment'].includes(currentProposal.tool)) {
+        throw new AppError('review_required','Review the exact fields and confirm on screen.',422);
       }
       const result=store.decide(verified(req,kind),id,proposalId,revision,decision==='yes'?'confirm':'cancel',
         (tool,args,fingerprint)=>execute(s,tool,args,fingerprint), { requestId,text,locale });
@@ -163,7 +163,7 @@ for(const kind of ['staff','patient','evaluator','founder']) {
     const special=s.evaluator&&['kiosk','onboarding'].includes(s.role);
     const normalized=s.evaluator && s.live && locale!=='en-IN' && s.role!=='doctor'
       ? (await interpret(text,{sttLang:locale,previous:context.locale,stage:s.role})).english : text;
-    const understood={text:normalized,locale};
+    const understood={text:normalized,originalText:text,locale};
     const plan=special?null:await understand(s,understood,context,previous);
     const result=store.finishTurn(verified(req,kind),id,{requestId,text,locale,revision},()=>{
       const guide=s.evaluator && evaluatorTurn(s,{locale,preferred:localeHeader(req)},context,normalized);

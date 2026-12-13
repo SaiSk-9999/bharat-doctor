@@ -150,6 +150,9 @@ export function decide(s,id,proposalId,revision,decision,perform, spoken = null)
     let receipt;
     if (decision === 'cancel') {
       clearProposal(id,'cancelled');
+      const taskKey={vitalsWrite:'vitalsTask',consultNote:'noteTask',registration:'registration'}[p.tool];
+      if (taskKey) delete old[taskKey];
+      saveContext(id,{...old,offers:[],offerUntil:0});
       append(id,'assistant',{ text:'Proposal cancelled. No changes were saved.', locale:old.locale });
     } else {
       const result = perform(p.tool,json(p.args,{}),p.fingerprint);

@@ -4,7 +4,6 @@ const demoRoles = new Set(['patient','desk','doctor','owner','kiosk','onboarding
 let dialog;
 let frame;
 let opener;
-let changed = false;
 let playback;
 
 function ensureDrawer() {
@@ -23,8 +22,6 @@ function ensureDrawer() {
     playback=null;
     frame=null;
     opener?.focus();
-    if (changed) document.dispatchEvent(new Event('bd:assistant-record-saved'));
-    changed=false;
   });
   document.body.append(dialog);
 }
@@ -34,7 +31,6 @@ export function openBharatDoctor(role,{trigger=document.activeElement,evaluation
   ensureDrawer();
   if (dialog.open) return;
   opener=trigger;
-  changed=false;
   playback=createWorkspacePlayback();
   if (start) playback.unlock();
   const activeFrame=document.createElement('iframe');
@@ -72,6 +68,6 @@ document.addEventListener('click',event=>{
 
 window.addEventListener('message',event=>{
   if (event.origin!==location.origin || event.source!==frame?.contentWindow) return;
-  if (event.data?.type==='bd-assistant-saved') changed=true;
+  if (event.data?.type==='bd-assistant-saved') document.dispatchEvent(new Event('bd:assistant-record-saved'));
   if (event.data?.type==='bd-assistant-close' && dialog?.open) dialog.close();
 });
