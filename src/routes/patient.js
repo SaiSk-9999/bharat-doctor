@@ -18,7 +18,9 @@ import { staffAlert } from '../notices.js';
 import { todayISO, addDaysISO, label12 } from '../time.js';
 import { LANGS } from '../lang.js';
 import { patientUpdates } from '../ask.js';
-import { assistantInput, assistantTurn } from '../assistant.js';
+import { tr } from '../../public/js/patient-i18n.js';
+import { spokenBookingChoice } from '../../public/js/spoken-choice.js';
+import { assistantInput, assistantTurn, issueSpeech, takeSpeech } from '../assistant.js';
 import { speechLocale } from '../assistant-language.js';
 import { writeReport, readReport, discardReport } from '../report-storage.js';
 import { textToSpeech } from '../sarvam.js';
@@ -313,9 +315,44 @@ r.get('/book/options', sel, (req, res) => {
   res.json({ doctors, doctorId, days: doctorId ? B.onlineDays(doctorId) : [] });
 });
 // One booking path for the calendar and for a confirmed Sahayak voice proposal.
+const patientSpeechScope = (req) => ({
+  actor: 'patient:' + req.patientId, clinicId: req.patientSession.clinic_id,
+  sessionToken: req.patientSession.token,
+});
+const spokenSlot = (slot, lang) => {
+  const date = new Date(slot.date + 'T' + slot.time + ':00+05:30');
+  return new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long',
+    hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(date);
+};
+const patientSpeech = (req, text, lang) => req.query.audio === 'deferred'
+  ? { speechText: text, ...issueSpeech(text, lang, patientSpeechScope(req)) } : {};
+r.post('/voice/speech/:ticket', sel, wrap(async (req, res) => {
+  res.json(await takeSpeech(req.params.ticket, patientSpeechScope(req)));
+}));
 r.post('/book', sel, wrap((req, res) => {
-  const a = B.bookFromApp(req.patientId, { doctorId: req.body.doctorId, date: String(req.body.date || ''), time: String(req.body.time || ''), reason: req.body.reason, via: req.body.via === 'voice' ? 'voice' : 'calendar' });
-  res.json({ appointment: { id: a.id, token: a.token_no, doctor: a.doctor, date: a.date, time: a.time, label: a.label } });
+  const doctorId = Number(req.body.doctorId);
+  const date = String(req.body.date || '');
+  const time = String(req.body.time || '');
+  if (req.body.offerId && !req.body.recover) {
+    const entry = patientOffers.get(req.patientSession.token);
+    if (entry?.id !== req.body.offerId || entry.patientId !== req.patientId || entry.until < Date.now() ||
+        !entry.proposals.some((slot) => slot.doctorId === doctorId && slot.date === date && slot.time === time)) {
+      throw new S.AppError('booking_offer_expired', 'That offer changed. Ask for current times before confirming.', 409);
+    }
+  }
+  // On an explicit recovery request, return the exact existing booking for this patient.
+  // Never treat a different time or another patient's booking as confirmation.
+  const recovered = req.body.via === 'voice' && req.body.recover === true && one(
+    `SELECT id FROM appointments WHERE clinic_id = ? AND patient_id = ? AND doctor_id = ?
+      AND date = ? AND time = ? AND source = 'app' AND status NOT IN ('cancelled','no_show')`,
+    req.patientSession.clinic_id, req.patientId, doctorId, date, time);
+  if (req.body.recover === true && !recovered) throw new S.AppError('booking_unconfirmed', 'The selected booking could not be verified. Check your appointments before trying again.', 409);
+  const a = recovered ? S.getAppointment(recovered.id, req.patientSession.clinic_id) :
+    B.bookFromApp(req.patientId, { doctorId, date, time, reason: req.body.reason, via: req.body.via === 'voice' ? 'voice' : 'calendar' });
+  const lang = speechLocale('', null, req.query.lang);
+  const text = tr(lang, 'bookedTitle') + '. ' + a.doctor + '. ' + spokenSlot(a, lang) + '.';
+  res.json({ appointment: { id: a.id, token: a.token_no, doctor: a.doctor, date: a.date, time: a.time, label: a.label },
+    ...(recovered ? { recovered: true } : {}), ...patientSpeech(req, text, lang) });
 }));
 r.post('/appointments/:id/cancel', sel, wrap((req, res) => {
   B.cancelFromApp(req.patientId, Number(req.params.id));
@@ -335,7 +372,9 @@ r.get('/visits', sel, (req, res) => {
     return {
       ...v, label: label12(v.time), sharedNotes: shared, versions,
       rx: sx && {
-        id: sx.id, version: sx.version, items: sx.items, advice: sx.advice, tests: sx.tests, follow_up_date: sx.follow_up_date, approved_at: sx.approved_at,
+        id: sx.id, version: sx.version,
+        items: sx.items.map(({ drug, strength, form, dose_pattern, food, days, quantity }) => ({ drug, strength, form, dose_pattern, food, days, quantity })),
+        advice: sx.advice, tests: sx.tests, follow_up_date: sx.follow_up_date, approved_at: sx.approved_at,
         voice: (() => { const vs = RX.voiceState(sx.id); return { status: vs.status, url: vs.status === 'ready' ? `/api/patient/rx/${sx.id}/audio?k=${vs.key}` : null, text: vs.text, lang: vs.lang }; })(),
       },
     };
@@ -381,21 +420,41 @@ r.post('/meds/undo', sel, wrap((req, res) => { undoTaken(req.patientId, req.body
 r.post('/meds/refill', sel, wrap((req, res) => { boughtMore(req.patientId, req.body); res.json(medsToday(req.patientId)); }));
 r.post('/meds/times', sel, wrap((req, res) => { setReminderTimes(req.patientId, req.body); res.json(medsToday(req.patientId)); }));
 
+// Short-lived proposals are bound to the selected patient and login session.
+const patientOffers = new Map();
+function offer(req, proposals) {
+  const now = Date.now();
+  for (const [token, entry] of patientOffers) if (entry.until < now) patientOffers.delete(token);
+  if (patientOffers.size >= 128 && !patientOffers.has(req.patientSession.token)) return null;
+  const id = randomUUID();
+  patientOffers.set(req.patientSession.token, { id, patientId: req.patientId, proposals, until: now + 300_000 });
+  return id;
+}
+function offerSpeech(proposals, lang) {
+  const sameDay = proposals.every((slot) => slot.date === proposals[0].date);
+  const time = new Intl.DateTimeFormat(lang, { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  const when = new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
+  const instant = (slot) => new Date(slot.date + 'T' + slot.time + ':00+05:30');
+  const options = proposals.map((slot, i) => (i + 1) + '. ' + (sameDay ? time.format(instant(slot)) : spokenSlot(slot, lang)));
+  return (sameDay ? when.format(instant(proposals[0])) + '. ' : '') + options.join('. ') + '. ' + tr(lang, 'assistantSelect');
+}
 // ---------- Ask (voice or text) ----------
 r.post('/ask', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !A.demoGuestAllowed(req.patientSession.clinic_id)) requireAssistantCredit(req.patientSession.clinic_id);
   const input = await assistantInput(req.body, req.patientSession.clinic_id);
   if (input.providerDown) return res.json({ status: 'unclear', providerDown: true });
   const p = one('SELECT lang FROM patients WHERE id = ?', req.patientId);
-  input.replyLang = speechLocale(input.text, input.sttLang, p.lang);
+  input.replyLang = speechLocale(input.text, input.sttLang, req.query.lang || p.lang);
   const out = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
-  if (out.proposals?.length) {
-    const say = { 'en-IN': 'Say first, second or third to choose an available time.', 'te-IN': 'సమయం ఎంచుకోవడానికి మొదటిది, రెండవది లేదా మూడవది అని చెప్పండి.', 'hi-IN': 'समय चुनने के लिए पहला, दूसरा या तीसरा बोलें।', 'kn-IN': 'ಸಮಯ ಆಯ್ಕೆ ಮಾಡಲು ಮೊದಲನೆಯದು, ಎರಡನೇ ಅಥವಾ ಮೂರನೇ ಎಂದು ಹೇಳಿ.' }[input.replyLang] || 'Say first, second or third to choose an available time.';
-    out.text += ' ' + out.proposals.map((x, i) => `${i + 1}. ${x.label}.`).join(' ') + ' ' + say;
-  }
-  let audio = null;
-  if (clinicVoice(req.patientSession.clinic_id).tts && out.text && req.query.voice !== '0') audio = await textToSpeech(out.text, input.replyLang).catch(() => null);
-  res.json({ heard: input.text, ...out, lang: input.replyLang, audio });
+  const proposals = out.proposals || [];
+  const offerId = proposals.length ? offer(req, proposals) : null;
+  if (!offerId) patientOffers.delete(req.patientSession.token);
+  const speechText = proposals.length ? [proposals[0].doctor + '.', offerSpeech(proposals, input.replyLang)].join(' ') : out.text;
+  const deferred = req.query.audio === 'deferred';
+  const audio = !deferred && clinicVoice(req.patientSession.clinic_id).tts && speechText && req.query.voice !== '0'
+    ? await textToSpeech(speechText, input.replyLang) : null;
+  res.json({ heard: input.text, ...out, offerId, lang: input.replyLang, sttMs: input.sttMs, audio,
+    ...(deferred ? patientSpeech(req, speechText, input.replyLang) : { text: speechText }) });
 }));
 r.get('/voice/status', A.requirePatient, (req, res) => res.json(clinicVoice(req.patientSession.clinic_id)));
 r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
@@ -405,7 +464,39 @@ r.post('/ask/reply', sel, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(a
   input.replyLang = speechLocale(input.text, input.sttLang, req.query.lang || p.lang);
   if (detectRedFlag(input.text)) {
     const answer = await assistantTurn({ kind: 'patient', patientId: req.patientId }, input);
-    return res.json({ heard: input.text, answer: { ...answer, lang: input.replyLang } });
+    return res.json({ heard: input.text, answer: { ...answer, lang: input.replyLang }, ...patientSpeech(req, answer.text, input.replyLang) });
+  }
+  const heard = { heard: input.text, providerDown: input.providerDown, lang: input.replyLang, sttMs: input.sttMs };
+  if (!input.providerDown && req.query.offer) {
+    const entry = patientOffers.get(req.patientSession.token);
+    if (entry?.id !== req.query.offer || entry.patientId !== req.patientId || entry.until < Date.now()) {
+      throw new S.AppError('booking_offer_expired', 'Those times have expired. Ask for new times.', 409);
+    }
+    const selected = /^\d$/.test(req.query.selected ?? '') ? Number(req.query.selected) : null;
+    const choice = spokenBookingChoice(input.text, { count: entry.proposals.length, selected });
+    if (choice.kind === 'select') {
+      const slot = entry.proposals[choice.index];
+      const line = slot.doctor + '. ' + spokenSlot(slot, input.replyLang) + '. ' + tr(input.replyLang, 'assistantConfirm');
+      return res.json({ ...heard, choice, ...patientSpeech(req, line, input.replyLang) });
+    }
+    if (choice.kind === 'cancel') patientOffers.delete(req.patientSession.token);
+    if (choice.kind === 'unclear') {
+      const requested = B.parseBookingRequest(input.text, req.patientId);
+      if ((requested.date || requested.part || requested.doctorFrom === 'named') &&
+          !/\b(?:not|don.t|never|unless|if|but)\b|వద్దు|नहीं|ಬೇಡ/iu.test(input.text)) {
+        const previous = entry.proposals[selected] || entry.proposals[0];
+        const { proposals } = B.proposeSlots(req.patientId, input.text, previous);
+        if (proposals.length) {
+          const id = offer(req, proposals);
+          const text = offerSpeech(proposals, input.replyLang);
+          return res.json({ ...heard, replacement: { intent: 'book', status: 'answer', proposals,
+            offerId: id, text: tr(input.replyLang, 'assistantSelect'), lang: input.replyLang, action: { type: 'book' } },
+            ...patientSpeech(req, text, input.replyLang) });
+        }
+      }
+      return res.json({ ...heard, choice, ...patientSpeech(req, tr(input.replyLang, selected == null ? 'assistantSelect' : 'assistantConfirm'), input.replyLang) });
+    }
+    return res.json({ ...heard, choice });
   }
   res.json({ heard: input.text, providerDown: input.providerDown, lang: input.replyLang });
 }));

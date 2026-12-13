@@ -2,7 +2,7 @@
 // and returns a 16 kHz mono WAV (what speech-to-text likes best). No "stop" tap needed.
 const TARGET_RATE = 16000;
 
-export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpeechMs = 8000, maxMs = 30000 } = {}) {
+export function createRecorder({ speechLevel = 0.02, minSpeechMs = 40, endSilenceMs = 1300, noSpeechMs = 8000, maxMs = 30000 } = {}) {
   let ctx, stream, source, node, chunks, state, watchdog, generation = 0;
 
   async function ensureMic(attempt) {
@@ -45,22 +45,33 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
       source = ctx.createMediaStreamSource(stream);
       node = ctx.createScriptProcessor(4096, 1, 1);
       chunks = [];
-      state = { started: performance.now(), lastVoice: 0, heard: false, done: false, resolve };
+      state = { started: performance.now(), lastVoice: 0, voicedSamples: 0, heard: false, done: false, resolve };
       watchdog = setInterval(() => { if (!state || state.done) return; const now=performance.now(); if ((state.heard && now-state.lastVoice>endSilenceMs)||(!state.heard && now-state.started>noSpeechMs)||now-state.started>limit) finish(); }, 200);
       node.onaudioprocess = (e) => {
         if (state.done) return;
         const data = e.inputBuffer.getChannelData(0);
         chunks.push(new Float32Array(data));
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-        const rms = Math.sqrt(sum / data.length);
-        onLevel?.(rms);
         const now = performance.now();
-        if (rms > speechLevel) {
-          if (!state.heard) onSpeech?.();
-          state.heard = true;
-          state.lastVoice = now;
+        const windowSize = Math.floor(ctx.sampleRate / 50);
+        const minimumSamples = Math.ceil(ctx.sampleRate * minSpeechMs / 1000);
+        let sum = 0;
+        for (let start = 0; start < data.length; start += windowSize) {
+          const end = Math.min(start + windowSize, data.length);
+          let energy = 0;
+          for (let i = start; i < end; i++) energy += data[i] * data[i];
+          sum += energy;
+          if (Math.sqrt(energy / (end - start)) > speechLevel) {
+            state.voicedSamples += end - start;
+            if (state.voicedSamples >= minimumSamples) {
+              if (!state.heard) onSpeech?.();
+              state.heard = true;
+              state.lastVoice = now;
+            }
+          } else {
+            state.voicedSamples = 0;
+          }
         }
+        onLevel?.(Math.sqrt(sum / data.length));
         const elapsed = now - state.started;
         if ((state.heard && now - state.lastVoice > endSilenceMs) || (!state.heard && elapsed > noSpeechMs) || elapsed > limit) finish();
       };
@@ -75,7 +86,12 @@ export function createRecorder({ speechLevel = 0.02, endSilenceMs = 1300, noSpee
     clearInterval(watchdog);
     try { source.disconnect(); node.disconnect(); } catch { /* already */ }
     const silent = !state.heard;
-    state.resolve({ wav: silent ? null : encodeWav(merge(chunks), ctx.sampleRate), silent, ms: Math.round(performance.now() - state.started) });
+    const captureEnd = performance.now();
+    performance.measure('bd.voice.capture', { start: state.started, end: captureEnd });
+    if (!silent) performance.measure('bd.voice.endpoint', { start: state.lastVoice, end: captureEnd });
+    const wav = silent ? null : encodeWav(merge(chunks), ctx.sampleRate);
+    if (wav) performance.measure('bd.voice.encode', { start: captureEnd });
+    state.resolve({ wav, silent, endedAt: state.lastVoice || null, ms: Math.round(performance.now() - state.started) });
   }
   function cancel() {
     generation++;

@@ -98,6 +98,17 @@ test('3. patient describes the problem (typed; voice needs the speech key) and b
   assert.ok(today.free.every((s) => s.time >= '10:00'), 'past times are not offered');
   const b = ok(await phone('/api/patient/book', { doctorId: 1, date: MON, time: today.free[0].time, reason: 'Fever and cough for 3 days' }), 'book');
   assert.ok(b.appointment.token > 0);
+  const recovered = ok(await phone('/api/patient/book', {
+    doctorId: 1, date: MON, time: b.appointment.time, via: 'voice', recover: true,
+  }), 'recover exact booking');
+  assert.equal(recovered.appointment.id, b.appointment.id);
+  assert.equal(recovered.recovered, true);
+  const missing = await phone('/api/patient/book', {
+    doctorId: 1, date: MON, time: '00:00', via: 'voice', recover: true,
+  });
+  assert.equal(missing.status, 409);
+  assert.equal(missing.body.code, 'booking_unconfirmed');
+
   ctx.visit1 = b.appointment;
   const qr = ok(await phone(`/api/patient/appointments/${b.appointment.id}/qr`), 'qr');
   assert.match(qr.payload, /^BDV1\./);
@@ -128,11 +139,47 @@ test('5. doctor sees the summary, records with consent (typed transcript), appro
   const g = ok(await doctor(`/api/consult/${ctx.visit1.id}/recording/${sid}/generate`, {}), 'generate');
   assert.equal(g.draft?.via, 'rules', 'no AI key: rules draft');
   const draft = ok(await doctor(`/api/consult/${ctx.visit1.id}/rx/draft`, {}), 'rx draft').rx;
-  ok(await doctor(`/api/rx/${draft.id}`, { items: [{ drug: 'Paracetamol', strength: '500 mg', form: 'tab', dose_pattern: '1-0-1', food: 'after', days: 5 }], advice: 'Drink plenty of fluids.', follow_up_date: TUE }, 'PUT'), 'save draft');
-  const ap = ok(await doctor(`/api/rx/${draft.id}/approve`, {}), 'approve').rx;
+  const otherDoctor = device('10.1.0.4');
+  ok(await otherDoctor('/api/staff/login', { staffId: 2, pin: '5824' }), 'different doctor login');
+  const script = 'Demo tablet, one tablet once daily for three days.';
+  assert.equal((await desk(`/api/consult/${ctx.visit1.id}/rx/dictate`, { text: script })).status, 403);
+  assert.equal((await otherDoctor(`/api/consult/${ctx.visit1.id}/rx/dictate`, { text: script })).status, 403);
+  assert.equal((await otherDoctor(`/api/rx/${draft.id}/approve`, {})).status, 403);
+  const dictated = ok(await doctor(`/api/consult/${ctx.visit1.id}/rx/dictate`, { text: script }), 'dictate').rx;
+  assert.equal(dictated.dictation, script);
+  assert.equal(dictated.items[0].drug, 'Demo tablet');
+  assert.equal(dictated.items[0].dose_pattern, '');
+  assert.equal((await doctor(`/api/rx/${draft.id}/approve`, { revision: dictated.revision })).status, 422);
+  for (const suffix of ['voice', 'audio']) assert.equal((await phone(`/api/patient/rx/${draft.id}/${suffix}`)).status, 404);
+  assert.equal((await phone(`/print/rx/${draft.id}`)).status, 404);
+  const draftsVisible = ok(await phone('/api/patient/visits'), 'records before approval');
+  assert.ok(draftsVisible.visits.every((visit) => visit.rx?.id !== draft.id));
+  const reviewed = ok(await doctor(`/api/rx/${draft.id}`, { items: [{ drug: 'Paracetamol', strength: '500 mg', form: 'tab', dose_pattern: '1-0-1', food: 'after', days: 5 }], advice: 'Drink plenty of fluids.', follow_up_date: TUE }, 'PUT'), 'save draft').rx;
+  assert.equal((await doctor(`/api/rx/${draft.id}/approve`, { revision: dictated.revision })).status, 409);
+  const ap = ok(await doctor(`/api/rx/${draft.id}/approve`, { revision: reviewed.revision }), 'approve').rx;
   assert.equal(ap.status, 'approved');
   ctx.rxId = ap.id;
   assert.equal(one('SELECT status FROM appointments WHERE id = ?', ctx.visit1.id).status, 'done');
+});
+
+test('concurrent payment requests share a receipt entry and role dashboards reflect verified money', async () => {
+  const b = ok(await desk(`/api/appointments/${ctx.visit1.id}/bill`, {}), 'start bill').bill;
+  ok(await desk(`/api/bills/${b.id}/items`, { items: [{ name: 'Fictional test consultation', unitPricePaise: 30000 }] }, 'PUT'), 'add fee');
+  const issued = ok(await desk(`/api/bills/${b.id}/issue`, {}), 'issue').bill;
+  const payload = { amountPaise: 30000, method: 'cash', expectedRevision: issued.paymentRevision };
+  const url = `/api/bills/${b.id}/payments`;
+  const results = await Promise.all([desk(url, payload), desk(url, payload), doctor(url, payload)]);
+  for (const result of results) assert.equal(ok(result, 'record').bill.payments.length, 1);
+  const pending = ok(await desk(`/api/appointments/${ctx.visit1.id}/bill`), 'refresh pending').bill;
+  assert.equal(pending.pendingPaise, 30000);
+  assert.equal(pending.paidPaise, 0);
+  assert.equal(pending.availablePaise, 0);
+  const [entry] = pending.payments;
+  ok(await doctor(`/api/payments/${entry.id}/verify`, {}), 'verify');
+  const retry = ok(await desk(url, payload), 'retry from stale view').bill;
+  assert.equal(retry.payments.length, 1);
+  assert.equal(retry.paidPaise, 30000);
+  assert.deepEqual(all('SELECT status, amount_paise FROM payments WHERE bill_id = ?', b.id).map((row) => ({ ...row })), [{ status: 'verified', amount_paise: 30000 }]);
 });
 
 test('6. patient gets the talking prescription (text now; audio needs the speech key)', async () => {

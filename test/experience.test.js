@@ -113,7 +113,7 @@ test('desk registration, invalid arrival, stale delay preview and provider fallb
  await b.turn('Book a routine check-up');let out=await b.action('confirm');const a=out.state.appointment;
  await b.action('next');await b.turn('Token 99999 has arrived');
  assert.equal((await b.get()).proposed,null);
- await b.turn('Doctor will be 15 minutes late');assert.equal((await b.get()).proposed,null);
+ await b.turn('Doctor will be 45 minutes late');assert.equal((await b.get()).proposed,null);
  await b.turn('Register another fictional patient');assert.equal((await b.get()).queue.length,3);
  out=await b.action('confirm');assert.equal(out.state.queue.length,4);
  assert.ok(out.state.queue.some(x=>x.patient==='Nikhil Demo'));

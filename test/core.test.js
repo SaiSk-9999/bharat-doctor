@@ -179,7 +179,7 @@ test('taken can be undone within 10 minutes only', () => {
 
 test('dictation rules, approval gating and versioning', () => {
   fresh();
-  const d = rulesDictation('Continue Metformin 500, 1-0-1, 30 days after food. Add Telma 40, 1-0-0, 30 days. Avoid sugar. Review in 1 month.');
+  const d = rulesDictation('Continue Metformin 500, 1-0-1, 30 days after food. Add Telma 40, 1-0-0, 30 days. Avoid sugar. Review in 30 days.');
   assert.equal(d.items.length, 2);
   assert.deepEqual([d.items[0].drug, d.items[0].strength, d.items[0].dose_pattern, d.items[0].days, d.items[0].quantity, d.items[0].food], ['Metformin', '500', '1-0-1', 30, 60, 'after']);
   assert.equal(d.items[1].drug, 'Telma');

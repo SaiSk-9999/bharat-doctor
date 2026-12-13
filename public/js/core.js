@@ -311,38 +311,63 @@ export function alertSound() {
   } catch { /* ignore */ }
 }
 
+// Live synthesis occasionally takes several seconds. The result is already visible
+// while audio is pending, so give the provider time before using the device voice.
+export const VOICE_AUDIO_TIMEOUT_MS = 5500;
 let currentAudio = null;
+let finishPlayback = null;
 export function stopSpeaking() {
   currentAudio?.pause();
   currentAudio = null;
+  finishPlayback?.(false);
   window.speechSynthesis?.cancel();
 }
 // Plays base64 WAV; resolves when finished (or immediately if blocked).
-export function playB64(b64) {
+export function playB64(b64, onPlaying) {
   stopSpeaking();
   return new Promise((resolve) => {
     const a = new Audio(`data:audio/wav;base64,${b64}`);
     currentAudio = a;
-    a.onended = () => resolve(true);
-    a.onerror = () => resolve(false);
-    a.play().catch(() => resolve(false));
+    const started = performance.now();
+    const finish = (ok) => {
+      if (finishPlayback !== finish) return;
+      finishPlayback = null;
+      if (currentAudio === a) currentAudio = null;
+      resolve(ok);
+    };
+    finishPlayback = finish;
+    a.onplaying = () => {
+      a.onplaying = null;
+      performance.measure('bd.voice.playback-start', { start: started });
+      onPlaying?.();
+    };
+    a.onended = () => finish(true);
+    a.onerror = () => finish(false);
+    a.play().catch(() => finish(false));
   });
 }
 // Browser speech fallback. Resolves false when no suitable voice exists.
-export function speakBrowser(text, lang) {
+export function speakBrowser(text, lang, onPlaying) {
   return new Promise((resolve) => {
     const synth = window.speechSynthesis;
     if (!synth || !text) return resolve(false);
     const voices = synth.getVoices();
     const voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang?.startsWith(lang.slice(0, 2)));
     if (!voice && lang !== 'en-IN') return resolve(false);
-    synth.cancel();
+    stopSpeaking();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
     if (voice) u.voice = voice;
     u.rate = 0.92;
-    u.onend = () => resolve(true);
-    u.onerror = () => resolve(false);
-    synth.speak(u);
+    u.onstart = () => onPlaying?.();
+    const finish = (ok) => {
+      if (finishPlayback !== finish) return;
+      finishPlayback = null;
+      resolve(ok);
+    };
+    finishPlayback = finish;
+    u.onend = () => finish(true);
+    u.onerror = () => finish(false);
+    try { synth.speak(u); } catch { finish(false); }
   });
 }

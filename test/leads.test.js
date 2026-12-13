@@ -99,6 +99,75 @@ test('founder key: off when unset or short, timing-safe match when set', () => {
   if (prev === undefined) delete process.env.FOUNDER_KEY; else process.env.FOUNDER_KEY = prev;
 });
 
+test('reviewed lead provisions one isolated clinic, then the owner must activate and configure it', async () => {
+  const express = (await import('express')).default;
+  const { once } = await import('node:events');
+  const { randomBytes } = await import('node:crypto');
+  const leadsRoutes = (await import('../src/routes/leads.js')).default;
+  const staffRoutes = (await import('../src/routes/staff.js')).default;
+  wipe();
+  clear();
+  run("INSERT INTO clinic (id, name) VALUES (1, 'Existing clinic')");
+  const { ref } = registerLead(valid());
+  const id = one('SELECT id FROM leads WHERE ref = ?', ref).id;
+  const key = randomBytes(24).toString('hex');
+  const previous = process.env.FOUNDER_KEY;
+  process.env.FOUNDER_KEY = key;
+  const app = express();
+  app.use(express.json());
+  app.use('/api', leadsRoutes);
+  app.use('/api', staffRoutes);
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ code: error.code }));
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const base = 'http://127.0.0.1:' + server.address().port + '/api';
+    const request = (url, { method = 'GET', body, headers = {} } = {}) => fetch(base + url, {
+      method, headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body),
+    });
+    const endpoint = `/founder/leads/${id}/provision`;
+    const input = { ownerName: 'Fictional Clinic Owner', pin: '5682' };
+    assert.equal((await request(endpoint, { method: 'POST', body: input })).status, 401);
+    const founder = { 'x-founder-key': key };
+    assert.equal((await request(endpoint, { method: 'POST', body: input, headers: founder })).status, 409);
+    assert.equal((await request(`/founder/leads/${id}`, { method: 'PATCH', body: { stage: 'agreed' }, headers: founder })).status, 200);
+    const provision = () => request(endpoint, { method: 'POST', body: input, headers: founder });
+    const first = await provision();
+    assert.equal(first.status, 201);
+    const { clinic } = await first.json();
+    const second = await provision();
+    assert.equal(second.status, 200);
+    assert.deepEqual((await second.json()).clinic, clinic);
+    assert.equal(one('SELECT real_data FROM clinic WHERE id = ?', clinic.id).real_data, 1);
+    assert.equal(one('SELECT stage FROM leads WHERE id = ?', id).stage, 'onboarding');
+    const owner = one("SELECT id FROM staff WHERE clinic_id = ? AND role = 'owner'", clinic.id);
+    const loginBody = { staffId: owner.id, pin: input.pin };
+    assert.equal((await request('/staff/login', { method: 'POST', body: loginBody })).status, 404);
+    const login = await request('/staff/login', { method: 'POST', body: loginBody, headers: { cookie: `bd_clinic=${clinic.id}` } });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).me.must_change_pin, true);
+    const session = { cookie: login.headers.getSetCookie()[0].split(';')[0] };
+    assert.equal((await request('/setup', { headers: session })).status, 403);
+    assert.equal((await request('/staff/pin', { method: 'POST', headers: session, body: { current: input.pin, pin: '6294' } })).status, 200);
+    assert.equal((await request('/setup/clinic', { method: 'PUT', headers: session, body: { name: 'Configured Clinic', languages: ['en-IN'], defaultLang: 'en-IN' } })).status, 200);
+    const createdDoctor = await request('/setup/doctors', { method: 'POST', headers: session, body: {
+      name: 'Fictional Doctor', sessions: [{ weekday: 2, start: '09:00', end: '13:00' }],
+    } });
+    assert.equal(createdDoctor.status, 200);
+    const { doctor } = await createdDoctor.json();
+    assert.equal((await request('/setup/staff', { method: 'POST', headers: session, body: { name: 'Fictional Desk', role: 'desk', pin: '4758' } })).status, 200);
+    const setup = await (await request('/setup', { headers: session })).json();
+    assert.equal(setup.clinic.setupDone, true);
+    assert.equal(setup.doctors[0].id, doctor.id);
+    assert.ok(setup.staff.some((staff) => staff.role === 'desk'));
+    assert.equal(one('SELECT name FROM clinic WHERE id = 1').name, 'Existing clinic');
+  } finally {
+    server.close();
+    if (previous === undefined) delete process.env.FOUNDER_KEY;
+    else process.env.FOUNDER_KEY = previous;
+  }
+});
+
 test('registration rate limit: 5 per IP per hour', () => {
   resetLeadLimits();
   const t = 1_000_000;

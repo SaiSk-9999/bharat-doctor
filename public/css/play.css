@@ -1,0 +1,47 @@
+.play-body{background:#f4f6fa;color:#172942;--play-line:#dce3ed}
+.play-width{width:min(1180px,calc(100% - 48px));margin-inline:auto}
+.play-header{background:#fff;border-bottom:1px solid var(--play-line)}
+.play-bar,.play-head-actions,.play-brand{display:flex;align-items:center;gap:14px}
+.play-bar{justify-content:space-between;min-height:66px}
+.play-brand{font-size:1.05rem;font-weight:750;text-decoration:none;color:#172942}
+.play-brand img{object-fit:contain}
+.play-roles-link{color:var(--primary-ink);font-weight:650;text-decoration:none;white-space:nowrap}
+.play-main{display:grid;gap:20px;padding:27px 0 55px}
+.play-overview{display:flex;justify-content:space-between;align-items:flex-start;gap:15px}
+.play-overview h1{font-size:clamp(1.68rem,4.5vw,2.55rem);margin:4px 0;color:#172942;letter-spacing:-.048em}
+.play-overview p{color:#42556f;max-width:720px}
+.play-overview .play-overline{color:var(--primary-ink);font-size:.74rem;font-weight:750;text-transform:uppercase;letter-spacing:.08em}
+.play-date{background:#fff;border:1px solid var(--play-line);border-radius:9px;color:#42556f;font-size:.8rem;padding:7px 10px;white-space:nowrap}
+.play-voice{color:white;background:#142950;border-radius:20px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:17px;align-items:center;padding:20px 24px}
+.play-voice-icon{width:54px;height:54px;border-radius:14px;display:grid;place-items:center;background:#203c6b;color:#dcecff}
+.play-voice-icon .i{width:27px;height:27px}
+.play-voice h2{font-size:1.35rem;margin:0 0 4px}
+.play-voice p{color:#dce8fb}
+.play-voice-actions{display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-end}
+.play-button{min-height:39px;border:1px solid #cbd8e9;border-radius:9px;padding:8px 11px;background:#fff;color:var(--primary-ink);font-weight:700}
+.play-button:hover{border-color:var(--primary)}
+.play-button.inverse{background:#fff;color:#143d86;border-color:#fff}
+.play-button.outline{background:transparent;color:#fff;border-color:#6881ac}
+.play-button.quiet{background:#f2f6ff;border-color:#d4dff1}
+.play-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.play-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.play-metric,.play-section{background:#fff;border:1px solid var(--play-line);border-radius:15px;padding:16px;min-width:0}
+.play-section h2{font-size:1.15rem;margin:0 0 10px}
+.play-section p{color:#42556f;margin:0 0 10px}
+.play-metric span,.play-metric small{display:block;color:#42556f}
+.play-metric strong{display:block;color:#172942;font-size:1.77rem;line-height:1.15;margin:6px 0 3px;font-variant-numeric:tabular-nums}
+.play-visits{list-style:none;padding:0;margin:0}
+.play-visits li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid #e9edf3;padding:9px 0}
+.play-visits li[hidden]{display:none}
+.play-visits li>div{flex:1;min-width:118px}
+.play-visits small{display:block;color:#42556f}
+.play-token{background:#e9f1ff;color:#1546a0;display:grid;place-items:center;width:35px;height:35px;border-radius:10px;font-weight:750}
+.play-status{color:#254765;font-size:.8rem}
+.play-list{margin:0 0 9px}
+.play-list div{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border-top:1px solid #e9edf3;padding:8px 0}
+.play-list dt{color:#42556f}.play-list dd{margin:0;font-weight:700;text-align:right}
+.play-search{display:grid;gap:4px;margin-bottom:10px;color:#42556f}
+.play-search input{width:min(100%,380px);padding:7px 9px;border:1px solid #cbd8e9;border-radius:7px}
+.play-confirm{color:var(--success)!important;font-weight:650}
+@media(max-width:770px){.play-width{width:calc(100% - 28px)}.play-overview{flex-wrap:wrap}.play-voice{grid-template-columns:auto 1fr;padding:14px;gap:11px}.play-voice-actions{grid-column:1/-1;justify-content:flex-start}.play-main{gap:14px;padding-top:17px}}
+@media(max-width:565px){.play-grid{grid-template-columns:1fr}.play-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.play-head-actions,.play-brand{gap:7px}.play-brand img{width:31px;height:31px}.play-brand,.play-roles-link,.play-button.quiet{font-size:.84rem}.play-metric{padding:12px}}

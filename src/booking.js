@@ -132,9 +132,17 @@ export function parseBookingRequest(text, patientId) {
 }
 
 // Up to 3 real free slots on the asked day (or the nearest day after it), in the asked part of the day if possible.
-export function proposeSlots(patientId, text) {
+export function proposeSlots(patientId, text, previous) {
   const req = parseBookingRequest(text, patientId);
   if (!req.doctor) return { ...req, proposals: [], exact: false };
+  if (previous) {
+    if (req.doctorFrom !== 'named') {
+      const clinicId = one('SELECT clinic_id FROM patients WHERE id = ?', patientId)?.clinic_id;
+      const doctor = S.activeDoctors(clinicId).find((d) => d.id === previous.doctorId);
+      if (doctor) req.doctor = doctor;
+    }
+    req.date ||= previous.date;
+  }
   const start = req.date || todayISO();
   for (let i = 0; i <= HORIZON; i++) {
     const date = addDaysISO(start, i);

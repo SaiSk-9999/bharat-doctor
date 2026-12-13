@@ -11,7 +11,8 @@ import { keys, config } from '../config.js';
 import * as S from '../schedule.js';
 import { requireStaff, staffFromReq, staffLogin, setCookie, clearCookie, readCookie, canActForDoctor, canSeePatient, staffList, resetPhonePin, changeStaffPin, clinicIdFromReq, demoGuestAllowed } from '../auth.js';
 import { clinicPublic, saveClinic, listDoctors, saveDoctor, listStaff, saveStaff } from '../clinic.js';
-import { registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
+import { recordVisitVitals, registerVisit, peopleOnPhone, patientCard, addVitals, validPhone } from '../patients.js';
+import { VITAL_FIELDS } from '../../public/js/vital-fields.js';
 import { parseVitals, vitalWarnings } from '../understand.js';
 import * as RX from '../rx.js';
 import * as CS from '../consult.js';
@@ -21,7 +22,7 @@ import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
 import { detectRedFlag } from '../safety.js';
 import { speechToText } from '../sarvam.js';
-import { assistantInput, assistantTurn, staffVoiceResponse } from '../assistant.js';
+import { assistantInput, assistantTurn, staffVoiceResponse, takeStaffSpeech } from '../assistant.js';
 import { speechLocale } from '../assistant-language.js';
 import { seed } from '../seed.js';
 import { todayISO, addDaysISO, label12, dayLabel } from '../time.js';
@@ -218,18 +219,12 @@ r.post('/appointments/:id/cancel', deskOrOwner, wrap((req, res) => {
 }));
 r.post('/appointments/:id/reschedule', deskOrOwner, wrap((req, res) => res.json(S.reschedule(Number(req.params.id), req.body, req.staff))));
 r.post('/appointments/:id/vitals', staffAny, wrap((req, res) => {
-  const a = S.getAppointment(Number(req.params.id), req.staff.clinic_id);
-  if (!a) throw new S.AppError('not_found', 'Appointment not found.', 404);
-  forbidUnlessDoctor(req.staff, a.doctor_id);
-  const v = req.body.text ? { ...parseVitals(req.body.text), ...clean(req.body) } : clean(req.body);
-  const saved = addVitals(a.patient_id, a.id, v, 'desk', req.staff);
-  if (!saved) throw new S.AppError('empty', 'No vitals found. Try “BP 130 by 80, sugar 140, weight 65”.');
-  track('vitals', { role: req.staff.role, clinicId: req.staff.clinic_id, outcome: req.body.via === 'voice' ? 'voice' : 'manual' });
-  if (!a.checked_in_at) S.checkIn(a.id, req.staff);
-  if (a.status === 'registered') S.setStatus(a.id, 'vitals', req.staff);
-  res.json({ vitals: saved });
+  const values=Object.fromEntries(VITAL_FIELDS.filter(([key])=>req.body[key]!==undefined && req.body[key]!=='')
+    .map(([key])=>[key,req.body[key]]));
+  const saved=recordVisitVitals(Number(req.params.id),req.body.text?{...parseVitals(req.body.text),...values}:values,req.staff);
+  track('vitals',{role:req.staff.role,clinicId:req.staff.clinic_id,outcome:req.body.via==='voice'?'voice':'manual'});
+  res.json({vitals:saved});
 }));
-const clean = (b) => Object.fromEntries(['bp_sys', 'bp_dia', 'sugar', 'weight'].filter((k) => b[k] !== undefined && b[k] !== '').map((k) => [k, b[k]]));
 r.post('/appointments/:id/reset-pin', deskOrOwner, wrap((req, res) => {
   const a = S.getAppointment(Number(req.params.id), req.staff.clinic_id);
   if (!a) throw new S.AppError('not_found', 'Not found.', 404);
@@ -265,6 +260,8 @@ function consultData(id, staff, markGlance = true) {
   const notes = all('SELECT n.*, s.name AS author FROM notes n LEFT JOIN staff s ON s.id = n.author_id WHERE n.patient_id = ? ORDER BY n.created_at DESC LIMIT 10', a.patient_id);
   const uploads = all('SELECT id, kind, title, mime, size, transcript, source, created_by, created_at, opened_at FROM uploads WHERE patient_id = ? ORDER BY created_at DESC', a.patient_id);
   const lastRx = one(`SELECT * FROM prescriptions WHERE patient_id = ? AND status IN ('approved','superseded') AND appointment_id != ? ORDER BY approved_at DESC LIMIT 1`, a.patient_id, id);
+  const canPrescribe = staff.doctor_id === a.doctor_id;
+  const rx = RX.currentRx(id);
   return {
     appointment: { ...a, wait: S.waitFor(id) },
     patient: { id: p.id, name: p.name, age: p.age, gender: p.gender, lang: p.lang, langName: LANG_EN[p.lang], phoneLast4: p.phone?.slice(-4), conditions: p.conditions, allergies: p.allergies, allergies_status: p.allergies_status, medicines: json(p.medicines, []), langPendingReview: !!PENDING_REVIEW[p.lang] },
@@ -277,8 +274,8 @@ function consultData(id, staff, markGlance = true) {
     notes,
     uploads,
     lastRx: lastRx ? { ...RX.shape(lastRx), doctor: one('SELECT name FROM doctors WHERE id = ?', lastRx.doctor_id).name } : null,
-    rx: RX.currentRx(id),
-    canPrescribe: staff.doctor_id === a.doctor_id,
+    rx: canPrescribe ? rx : { ...rx, draft: null, versions: rx.versions.filter((version) => version.status !== 'draft') },
+    canPrescribe,
     updates: patientUpdates(a.patient_id, history[0] ? `${history[0].date}T00:00:00` : null),
     recording: CS.current(a.id),
   };
@@ -295,6 +292,7 @@ r.post('/consult/:id/call', requireStaff('doctor', 'owner'), wrap((req, res) => 
 r.post('/consult/:id/rx/draft', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.ensureDraft(Number(req.params.id), req.staff) })));
 r.post('/consult/:id/rx/same', requireStaff('doctor', 'owner'), wrap((req, res) => res.json(RX.sameAsLast(Number(req.params.id), req.staff))));
 r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
+  RX.prescribingVisit(Number(req.params.id), req.staff);
   let text = req.body?.text;
   let stt = null;
   if (Buffer.isBuffer(req.body)) {
@@ -310,14 +308,14 @@ r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({
   res.json({ ...out, heard: text, sttMs: stt?.ms ?? null });
 }));
 r.put('/rx/:id', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.saveDraft(Number(req.params.id), req.body, req.staff) })));
-r.post('/rx/:id/approve', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.approve(Number(req.params.id), req.staff) })));
+r.post('/rx/:id/approve', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.approve(Number(req.params.id), req.staff, { revision: req.body?.revision }) })));
 r.get('/rx/:id/issues', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ issues: RX.approvalIssues(RX.staffPrescription(Number(req.params.id), req.staff)) })));
 r.post('/rx/:id/play', staffAny, wrap((req, res) => {
   RX.staffPrescription(Number(req.params.id), req.staff);
   RX.recordPlay(Number(req.params.id), 'desk');
   res.json({ ok: true });
 }));
-r.get('/drugs', staffAny, (req, res) => res.json({ drugs: RX.drugSuggestions(req.query.q) }));
+r.get('/drugs', staffAny, (req, res) => res.json({ drugs: RX.drugSuggestions(req.query.q, req.staff.clinic_id) }));
 
 // ---------- Consented consultation recording → reviewed draft (doctor only, own patient) ----------
 const docOnly = requireStaff('doctor', 'owner');
@@ -343,14 +341,7 @@ r.post('/consult/:id/recording/:sid/to-rx', docOnly, wrap((req, res) => res.json
 r.post('/consult/:id/recording/:sid/discard', docOnly, wrap((req, res) => res.json(CS.discard(req.params.sid, req.params.id, req.staff))));
 
 r.post('/consult/:id/notes', requireStaff('doctor', 'owner'), wrap((req, res) => {
-  const a = S.getAppointment(Number(req.params.id), req.staff.clinic_id);
-  if (!a) throw new S.AppError('not_found', 'Appointment not found.', 404);
-  forbidUnlessDoctor(req.staff, a.doctor_id);
-  const text = String(req.body.text || '').trim();
-  if (!text) throw new S.AppError('empty', 'Write a note first.');
-  const id = Number(run('INSERT INTO notes (patient_id, appointment_id, author_id, text, shared, created_at) VALUES (?,?,?,?,?,?)', a.patient_id, a.id, req.staff.id, text, req.body.shared ? 1 : 0, nowISO()).lastInsertRowid);
-  audit(req.staff, 'note.add', 'note', id, null, { shared: !!req.body.shared });
-  if (req.body.shared) emit('visits', {}, { patientIds: [a.patient_id] });
+  CS.addConsultNote(Number(req.params.id),req.staff,{text:req.body.text,shared:Boolean(req.body.shared)});
   res.json({ ok: true });
 }));
 // ---------- Billing (5.0 priority 4): desk/owner only - never a clinical decision ----------
@@ -369,7 +360,7 @@ r.post('/bills/:id/issue', deskOrOwner, wrap((req, res) => res.json({ bill: BILL
 r.post('/bills/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidBill(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
 r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.recordPayment(Number(req.params.id), req.staff.clinic_id, req.body, req.staff) })));
 r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff.clinic_id, req.staff) })));
-r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
+r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff, { pendingOnly: req.body.pendingOnly === true }) })));
 r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id), req.staff.clinic_id) })));
 r.get('/billing/visits', deskOrOwner, (req, res) => {
   const date = dateParam(req.query.date);
@@ -568,10 +559,15 @@ r.post('/voice/topup-request', ownerOnly, wrap((req, res) => {
   requestVoiceTopup(req.staff.clinic_id, req.staff);
   res.json(clinicVoice(req.staff.clinic_id, { owner: true }));
 }));
+const speechSession = (req) => req.query.audio === 'deferred' ? readCookie(req, 'bd_staff') : null;
+r.post('/voice/speech/:ticket', staffAny, wrap(async (req, res) => {
+  res.json(await takeStaffSpeech(req.params.ticket, req.staff, readCookie(req, 'bd_staff')));
+}));
 r.get('/voice/examples', staffAny, (req, res) => res.json({ examples: VA.examplesFor(req.staff.role, !!req.staff.doctor_id) }));
 r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
+  input.speechSession = speechSession(req);
   let context = req.body?.ctx || {};
   if (Buffer.isBuffer(req.body)) {
     if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
@@ -579,22 +575,24 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
     try { context = JSON.parse(decodeURIComponent(req.headers['x-ctx'] || '%7B%7D')) || {}; } catch { context = {}; }
   }
   const out = await assistantTurn({ kind: 'staff', staff: req.staff, context }, input);
-  const locale = speechLocale(input.text, input.sttLang);
+  input.previousLang = req.query.lang;
+  const locale = speechLocale(input.text, input.sttLang, input.previousLang);
   if (out.id) VA.commandLanguage(req.staff, out.id, locale);
   res.json(await staffVoiceResponse({ ...out, sttMs: input.sttMs }, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
 }));
-r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id) }))));
+r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id), speechSession: speechSession(req) }))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
+  input.speechSession = speechSession(req);
   if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
   input.previousLang = VA.commandLanguage(req.staff, req.params.id);
   const out = await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input);
   const locale = speechLocale(input.text, input.sttLang, input.previousLang);
-  VA.commandLanguage(req.staff, req.params.id, locale);
-  res.json(await staffVoiceResponse(out, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
+  VA.commandLanguage(req.staff, out.id || req.params.id, locale);
+  res.json(await staffVoiceResponse({ ...out, sttMs: input.sttMs }, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
 }));
-r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.confirm(req.staff, req.params.id), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id) }))));
+r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.confirm(req.staff, req.params.id), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id), speechSession: speechSession(req) }))));
 r.post('/voice/command/:id/cancel', staffAny, (req, res) => res.json(VA.cancel(req.staff, req.params.id)));
 
 // ---------- Check-in (booked vs physically present) ----------
@@ -659,7 +657,7 @@ r.get('/vitals/next', deskOrOwner, (req, res) => {
     WHERE a.clinic_id = ? AND a.date = ? AND a.status IN ('registered','vitals','waiting') AND a.checked_in_at IS NOT NULL ORDER BY a.red_flag IS NULL, a.checked_in_at`, req.staff.clinic_id, today);
   res.json({
     pending: rows.filter((r) => !r.has_vitals).map((r) => ({ ...r, label: label12(r.time) })),
-    done: rows.filter((r) => r.has_vitals).map((r) => ({ ...r, label: label12(r.time), vitals: one('SELECT bp_sys, bp_dia, sugar, weight, created_at FROM vitals WHERE appointment_id = ? ORDER BY created_at DESC LIMIT 1', r.id) })),
+    done: rows.filter((r) => r.has_vitals).map((r) => ({ ...r, label: label12(r.time), vitals: one('SELECT * FROM vitals WHERE appointment_id = ? ORDER BY created_at DESC LIMIT 1', r.id) })),
   });
 });
 

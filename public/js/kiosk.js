@@ -1,6 +1,7 @@
+import { voiceOrb } from './voice-visual.js';
 // Waiting-room kiosk: a polite clinic assistant, one question at a time.
 // Voice-led, but every step also works by touch or typing. Clears itself after each patient.
-import { api, html, mount, ic, $, $$, delegate, esc, playB64, speakBrowser, stopSpeaking, thinkingTone, initials, raw } from './core.js';
+import { api, html, mount, ic, $, $$, delegate, esc, playB64, speakBrowser, stopSpeaking, initials, raw } from './core.js';
 import { createRecorder } from './voice.js';
 
 const root = $('#root');
@@ -25,6 +26,8 @@ const K = {
   paused: { 'te-IN': 'వినడం ఆపాను. మళ్ళీ మాట్లాడాలంటే మైక్ నొక్కండి', 'hi-IN': 'सुनना रोका है। फिर बोलने के लिए माइक दबाइए', 'kn-IN': 'ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿದೆ. ಮತ್ತೆ ಮಾತನಾಡಲು ಮೈಕ್ ಒತ್ತಿ', 'en-IN': 'Listening paused. Tap the mic to speak again' },
   pause: { 'te-IN': 'వినడం ఆపు', 'hi-IN': 'सुनना रोकें', 'kn-IN': 'ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿ', 'en-IN': 'Pause listening' },
   tapToAnswer: { 'te-IN': 'జవాబు చెప్పడానికి నొక్కండి', 'hi-IN': 'जवाब देने के लिए दबाइए', 'kn-IN': 'ಉತ್ತರಿಸಲು ಒತ್ತಿ', 'en-IN': 'Tap to answer' },
+  walkInNoMobile: { 'te-IN': 'మొబైల్ లేదా? ముందు డెస్క్‌కు వెళ్లండి', 'hi-IN': 'मोबाइल नहीं है? फ्रंट डेस्क पर जाएँ', 'kn-IN': 'ಮೊಬೈಲ್ ಇಲ್ಲವೇ? ಮುಂಭಾಗದ ಡೆಸ್ಕ್‌ಗೆ ಹೋಗಿ', 'en-IN': 'No mobile number? Go to the front desk' },
+  availableVisit: { 'te-IN': 'అందుబాటులో ఉన్న సమయం', 'hi-IN': 'उपलब्ध समय', 'kn-IN': 'ಲಭ್ಯ ಸಮಯ', 'en-IN': 'Available appointment' },
   heard: { 'te-IN': 'నేను విన్నది', 'hi-IN': 'मैंने सुना', 'kn-IN': 'ನಾನು ಕೇಳಿದ್ದು', 'en-IN': 'What I heard' },
   typeAnswer: { 'te-IN': 'ఇక్కడ టైప్ చేయండి', 'hi-IN': 'यहाँ टाइप कीजिए', 'kn-IN': 'ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ', 'en-IN': 'Type your answer here' },
   send: { 'te-IN': 'పంపండి', 'hi-IN': 'भेजिए', 'kn-IN': 'ಕಳುಹಿಸಿ', 'en-IN': 'Send' },
@@ -137,12 +140,14 @@ function talk() {
   const labels = ['stepPhone', 'stepYou', 'stepProblem', 'stepMeds', 'stepDoctor', 'stepCheck'];
   const orbLabel = { listening: L('listening'), thinking: L('thinking'), speaking: L('speaking'), idle: voiceOn() ? L('tapToAnswer') : '' }[S.orb];
   const showText = S.typeMode || !voiceOn() || ['name', 'complaint', 'duration', 'medicines', 'allergies', 'correct'].includes(step) && S.typeMode;
-  return html`<main class="k-main">
+  return html`<main class="k-main ${['phone_confirm','doctor','readback'].includes(step) ? 'k-dense' : ''}">
     <div class="k-steps" aria-hidden="true">${labels.map((k, i) => html`<span class="${i < g ? 'done' : i === g ? 'on' : ''}">${i < g ? ic('check', 's') : ''}${L(k)}</span>`)}</div>
     <div class="k-prompt" lang="${(o.reply?.lang || S.lang).slice(0, 2)}" aria-live="polite">${o.reply?.text || ''}</div>
     ${o.reply?.text ? html`<button class="k-btn quiet k-hear" data-act="hearAgain" style="min-height:44px;font-size:16px">${ic('volume', 's')} ${L('hearAgain')}</button>` : ''}
     ${stepControls(step, o)}
-    ${voiceOn() && !S.typeMode ? html`<button class="orb ${S.orb} ${['phone_confirm', 'person', 'doctor', 'choice', 'readback', 'consent', 'medsConfirm', 'sameDoctor'].includes(step) ? 'small' : ''}" data-act="mic" style="--lv:0px" aria-label="${orbLabel}" ${S.orb === 'thinking' ? 'disabled' : ''}>${ic(S.orb === 'listening' ? 'stop' : S.orb === 'thinking' ? 'sparkle' : S.orb === 'speaking' ? 'volume' : 'mic')}</button>
+    ${step === 'phone' ? html`<button class="k-btn quiet" data-act="noMobile">${L('walkInNoMobile')}</button>` : ''}
+    ${voiceOn() && !S.typeMode ? html`${voiceOrb({className:'orb '+S.orb+(['phone_confirm','person','doctor','choice','readback','consent','medsConfirm','sameDoctor'].includes(step)?' small':''),
+      action:'mic',phase:S.orb,label:orbLabel,disabled:S.orb==='thinking'})}
       <div class="k-state" role="status">${S.muted && S.orb === 'idle' ? L('paused') : orbLabel}</div>` : ''}
     ${S.heard ? html`<div class="k-heard"><small>${L('heard')}</small>${S.heard}</div>` : ''}
     ${showText && !['phone', 'phone_confirm', 'person', 'doctor', 'choice', 'readback', 'consent'].includes(step) ? html`<form class="k-type" data-onsubmit="sendText"><input id="k-text" autocomplete="off" placeholder="${L('typeAnswer')}" aria-label="${L('typeAnswer')}"><button class="k-btn primary" type="submit">${L('send')}</button></form>` : ''}
@@ -175,18 +180,19 @@ function stepControls(step, o) {
     return html`<div class="k-summary">
       <div><span>${L('lName')}</span><b>${f.name || ''}${f.age ? `, ${f.age}` : ''}</b></div>
       <div><span>${L('lProblem')}</span><b>${f.complaint_said || f.complaint || ''}</b></div>
-      ${f.duration && !f.durationInComplaint ? html`<div><span>${L('lSince')}</span><b>${f.duration_said || f.duration}</b></div>` : ''}
+      ${f.duration ? html`<div><span>${L('lSince')}</span><b>${f.duration_said || f.duration}</b></div>` : ''}
       ${!o.returning ? html`<div><span>${L('lMeds')}</span><b>${f.medicines?.length ? f.medicines.map((m) => m.name).join(', ') : L('none')}</b></div>
       <div><span>${L('lAllergy')}</span><b>${f.allergies_status === 'listed' ? f.allergies : L('none')}</b></div>` : ''}
-      ${docName ? html`<div><span>${L('lDoctor')}</span><b>${docName}</b></div>` : ''}</div>
-      <div class="k-row"><button class="k-btn yes" data-act="value" data-v="yes">${ic('check')} ${L('correct')}</button><button class="k-btn no" data-act="value" data-v="no">${L('notCorrect')}</button></div>`;
+      ${docName ? html`<div><span>${L('lDoctor')}</span><b>${docName}</b></div>` : ''}
+      ${o.slot ? html`<div><span>${L('availableVisit')}</span><b>${o.slot.doctor} · ${o.slot.when}</b></div>` : ''}</div>
+      <div class="k-row"><button class="k-btn yes" data-act="value" data-v="yes" ${o.slot ? '' : 'disabled'}>${ic('check')} ${L('correct')}</button><button class="k-btn no" data-act="value" data-v="no">${L('notCorrect')}</button></div>`;
   }
   return '';
 }
 
 function phonePad(confirming) {
   const d = S.phoneDraft || '';
-  const shown = d.replace(/^(\d{5})(\d+)/, '$1 $2');
+  const shown = d.length > 4 ? '●'.repeat(d.length - 4) + ' ' + d.slice(-4) : '●'.repeat(d.length);
   return html`<div class="stack" style="align-items:center;gap:16px">
     <div class="k-phone" aria-live="polite" aria-label="${L('lPhone')}">${shown || html`<span class="faint">·····</span>`}</div>
     <div class="k-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button data-act="digit" data-d="${n}">${n}</button>`)}<button class="fn" data-act="digitClear">${L('change')}</button><button data-act="digit" data-d="0">0</button><button class="fn" data-act="digitDel" aria-label="Delete">${ic('arrowL')}</button></div>
@@ -258,8 +264,8 @@ async function speak(reply) {
   if (!reply?.text) return;
   S.orb = 'speaking';
   render();
-  if (reply.audio) await playB64(reply.audio);
-  else await speakBrowser(reply.text, reply.lang);
+  const played = reply.audio && await playB64(reply.audio);
+  if (!played && S.orb === 'speaking' && !S.muted && S.out?.reply === reply) await speakBrowser(reply.text, reply.lang);
   if (S.orb === 'speaking') S.orb = 'idle';
 }
 
@@ -303,17 +309,20 @@ async function listen() {
 }
 
 async function send(body) {
-  if (!S.session) return;
+  if (!S.session || S.orb === 'thinking') return;
+  const session = S.session;
+  const phoneStep = ['phone', 'phone_confirm'].includes(S.out?.step);
   bump();
   S.orb = 'thinking';
   render();
-  thinkingTone(true);
   try {
     S.seq = (S.seq || 0) + 1;
     const opts = body instanceof Blob ? { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } } : { method: 'POST', body };
-    const out = await api(`/api/intake/${S.session}/turn?seq=${S.seq}`, opts);
+    const out = await api(`/api/intake/${session}/turn?seq=${S.seq}`, opts);
+    if (S.session !== session || S.screen !== 'talk') return;
     S.out = out;
-    S.heard = out.heard || (body instanceof Blob ? '' : body.text ?? '');
+    S.heard = phoneStep ? '' : out.heard || (body instanceof Blob ? '' : body.text ?? '');
+    S.err = out.error || null;
     if (out.lang && out.lang !== S.lang) S.lang = out.lang;
     if (out.helpRequested || out.helpSuggested) S.help = true;
     if (out.done) return finish(out);
@@ -411,6 +420,12 @@ delegate(root, {
   lang: (b) => { S.lang = b.dataset.l; render(); },
   typeForm: () => { S.screen = 'typed'; S.formErr = null; render(); $('#f-phone')?.focus(); },
   speakInstead: () => { S.screen = 'welcome'; S.formErr = null; startSession(); },
+  noMobile: () => {
+    rec.cancel(); stopSpeaking();
+    S.muted = true; S.orb = 'idle';
+    S.err = L('walkInNoMobile');
+    render();
+  },
   help: async () => { if (S.help) return; S.help = true; render(); api('/api/kiosk/help', { method: 'POST' }).catch(() => {}); },
   stay: () => bump(),
   reset: () => resetAll(),

@@ -11,8 +11,15 @@ const SCRIPTS = [['hi-IN', /[\u0900-\u097f]/u], ['te-IN', /[\u0c00-\u0c7f]/u], [
 export function speechLocale(text, providerLanguage, previous = 'en-IN') {
   const s = String(text || '').trim();
   const fallback = LANGS.includes(previous) ? previous : 'en-IN';
-  const script = SCRIPTS.find(([,re]) => re.test(s))?.[0];
-  if (script) return script;
+  if (/^[\p{N}\s:./+-]+$/u.test(s)) return fallback;
+  const scriptLocales = SCRIPTS.filter(([, re]) => re.test(s)).map(([locale]) => locale);
+  if (scriptLocales.length === 1) return scriptLocales[0];
+  if (scriptLocales.length > 1) {
+    if (scriptLocales.includes(providerLanguage)) return providerLanguage;
+    return fallback;
+  }
+  // A name or a bare numeric value gives little evidence of a language switch.
+  if (/^(?:Dr\.?\s+)?\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){0,2}$/u.test(s)) return fallback;
   if (LANGS.includes(providerLanguage) && providerLanguage !== 'en-IN') return providerLanguage;
   // English-label code mixing is common. Prefer explicit Indian-language words.
   if (ROMAN_HI.test(s)) return 'hi-IN';

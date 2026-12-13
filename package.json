@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
-    "test": "LLM_API_KEY= SARVAM_API_KEY= DB_FILE=:memory: DATA_DIR=./.test-data node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "LLM_API_KEY= SARVAM_API_KEY= DB_FILE=:memory: node --disable-warning=ExperimentalWarning --import ./scripts/test-data.js --test test/*.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -98,11 +98,11 @@ export async function openAppointment(id, { section, onClose } = {}) {
           <div class="row small"><span class="grow muted">Paid (verified)</span><span class="num">${rs(bill.paidPaise)}</span></div>
           <div class="row small"><span class="grow muted">Outstanding</span><span class="num">${rs(bill.outstandingPaise)}</span></div>
           ${bill.payments.map((p) => html`<div class="row small"><span class="grow">${p.method.toUpperCase()} ${rs(p.amountPaise)}</span>
-            ${p.status === 'pending' ? html`<button class="btn xs" data-act="billVerify" data-id="${p.id}">Verify</button>` : html`<span class="xs faint">${p.status}</span>`}</div>`)}
-          ${bill.outstandingPaise > 0 ? html`<div class="row wrap" style="gap:6px">
-            <input id="bp-amt" class="input sm num" style="max-width:90px" inputmode="decimal" placeholder="₹ amount" value="${(bill.outstandingPaise / 100).toFixed(2)}">
+            ${p.status === 'pending' ? html`<span class="xs muted">Pending verification</span><button class="btn xs" data-act="billVerify" data-id="${p.id}">Verify</button><button class="btn xs" data-act="billCancelPayment" data-id="${p.id}">Cancel entry</button>` : html`<span class="xs">${p.status === 'voided' ? 'Cancelled' : 'Verified'}</span>`}</div>`)}
+          ${bill.availablePaise > 0 ? html`<div class="row wrap" style="gap:6px">
+            <input id="bp-amt" class="input sm num" style="max-width:90px" inputmode="decimal" placeholder="₹ amount" value="${(bill.availablePaise / 100).toFixed(2)}">
             <select id="bp-method" class="input sm"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="other">Other</option></select>
-            <button class="btn sm" data-act="billPay">${ic('plus', 's')} Record payment</button></div>` : html`<p class="small" style="color:var(--good,#1a7f37)">Paid in full.</p>`}` : ''}
+            <button class="btn sm" data-act="billPay">${ic('plus', 's')} Record payment</button></div>` : bill.outstandingPaise > 0 ? html`<p class="small muted">The remaining balance is pending verification.</p>` : html`<p class="small" style="color:var(--good,#1a7f37)">Paid in full.</p>`}` : ''}
         ${canEdit && bill.items.length ? html`<button class="btn primary sm" data-act="billIssue">${ic('check', 's')} Issue bill</button>` : ''}
       </div></div>`;
   }
@@ -180,15 +180,27 @@ export async function openAppointment(id, { section, onClose } = {}) {
       if (!(await confirmDialog({ title: 'Issue this bill?', body: 'Once issued, items can’t be edited - void and start a new bill instead if something is wrong.', confirm: 'Issue bill' }))) return;
       try { bill = (await api(`/api/bills/${bill.id}/issue`, { method: 'POST' })).bill; draw(); toast(`Issued as ${bill.receiptNo}.`, 'success'); } catch (err) { toastError(err); }
     },
-    billPay: async () => {
+    billPay: (b) => busy(b, async () => {
       const amount = Number($('#bp-amt', el)?.value);
       if (!(amount > 0)) { toast('Enter an amount greater than zero.', 'error'); return; }
       const method = $('#bp-method', el)?.value;
-      try { bill = (await api(`/api/bills/${bill.id}/payments`, { method: 'POST', body: { amountPaise: Math.round(amount * 100), method } })).bill; draw(); toast('Payment recorded - pending verification.', 'info'); } catch (err) { toastError(err); }
-    },
-    billVerify: async (b) => {
+      try {
+        bill = (await api(`/api/bills/${bill.id}/payments`, { method: 'POST', body: { amountPaise: Math.round(amount * 100), method, expectedRevision: bill.paymentRevision } })).bill;
+        draw();
+        toast('Payment entry recorded. Check its verification status below.', 'info');
+      } catch (err) {
+        toastError(err);
+        await load();
+      }
+    }),
+    billVerify: (b) => busy(b, async () => {
       try { bill = (await api(`/api/payments/${b.dataset.id}/verify`, { method: 'POST' })).bill; draw(); toast('Payment verified.', 'success'); } catch (err) { toastError(err); }
-    },
+    }),
+    billCancelPayment: (b) => busy(b, async () => {
+      const reason = window.prompt('Why are you cancelling this pending payment entry?');
+      if (!reason?.trim()) return;
+      try { bill = (await api(`/api/payments/${b.dataset.id}/void`, { method: 'POST', body: { reason, pendingOnly: true } })).bill; draw(); toast('Payment entry cancelled.', 'info'); } catch (err) { toastError(err); await load(); }
+    }),
     play: (b) => busy(b, async () => {
       const rx = d.approvedRx;
       api(`/api/rx/${rx.id}/play`, { method: 'POST' }).catch(() => {});

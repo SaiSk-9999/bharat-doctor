@@ -40,10 +40,15 @@ CREATE TABLE IF NOT EXISTS payments (
   void_reason TEXT
 );
 `);
+if (!all('PRAGMA table_info(payments)').some((column) => column.name === 'request_key')) {
+  db.exec('ALTER TABLE payments ADD COLUMN request_key TEXT');
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS payments_request ON payments(bill_id, request_key) WHERE request_key IS NOT NULL');
 
 const rupees = (paise) => `₹${(paise / 100).toFixed(2)}`;
 const shapeItem = (i) => ({ id: i.id, name: i.name, kind: i.kind, quantity: i.quantity, unitPricePaise: i.unit_price_paise, discountPaise: i.discount_paise, lineTotalPaise: i.line_total_paise });
 const shapePayment = (p) => ({ id: p.id, amountPaise: p.amount_paise, method: p.method, reference: p.reference, status: p.status, verifiedBy: p.verified_by, verifiedAt: p.verified_at, createdAt: p.created_at });
+const paymentRevision = (payments) => payments.map((p) => `${p.id}:${p.status}`).join(',') || 'initial';
 
 function collected(billId) {
   return all("SELECT amount_paise FROM payments WHERE bill_id = ? AND status = 'verified'", billId).reduce((s, r) => s + r.amount_paise, 0);
@@ -54,9 +59,12 @@ function shapeBill(b) {
   const items = all('SELECT * FROM bill_items WHERE bill_id = ? ORDER BY id', b.id).map(shapeItem);
   const payments = all('SELECT * FROM payments WHERE bill_id = ? ORDER BY id', b.id).map(shapePayment);
   const paid = collected(b.id);
+  const pending = payments.filter((p) => p.status === 'pending').reduce((total, p) => total + p.amountPaise, 0);
   return {
     id: b.id, clinicId: b.clinic_id, appointmentId: b.appointment_id, patientId: b.patient_id, receiptNo: b.receipt_no, status: b.status,
     totalPaise: b.total_paise, paidPaise: paid, outstandingPaise: Math.max(0, b.total_paise - paid),
+    pendingPaise: pending, availablePaise: Math.max(0, b.total_paise - paid - pending),
+    paymentRevision: paymentRevision(payments),
     items, payments, createdAt: b.created_at, issuedAt: b.issued_at, voidReason: b.void_reason,
   };
 }
@@ -135,16 +143,30 @@ export function issueBill(billId, clinicId, actor) {
 // Records a payment. Unverified until staff independently confirms the money actually arrived
 // (cash in hand, or the UPI/merchant account shows it) - a patient's claim or screenshot alone is
 // never enough. Unverified payments never count toward "collected".
-export function recordPayment(billId, clinicId, { amountPaise, method, reference = null }, actor) {
+export function recordPayment(billId, clinicId, { amountPaise, method, reference = null, expectedRevision }, actor) {
   return tx(() => {
     const b = billRow(billId, clinicId);
     if (!b) throw new AppError('not_found', 'Bill not found.', 404);
-    if (b.status === 'void') throw new AppError('voided', 'This bill was voided.', 409);
+    if (b.status !== 'issued') throw new AppError('locked', 'Issue the bill before recording a payment.', 409);
     if (!['cash', 'upi', 'card', 'other'].includes(method)) throw new AppError('bad_method', 'Choose a payment method.');
     const amt = money(amountPaise);
     if (amt <= 0) throw new AppError('bad_amount', 'Enter an amount greater than zero.');
-    const id = Number(run('INSERT INTO payments (bill_id, amount_paise, method, reference, created_by, created_at) VALUES (?,?,?,?,?,?)',
-      billId, amt, method, reference ? String(reference).slice(0, 80) : null, actor.name, nowISO()).lastInsertRowid);
+    const ref = String(reference || '').trim().slice(0, 80) || null;
+    const current = shapeBill(b);
+    const key = expectedRevision ?? null;
+    if (key !== null) {
+      if (typeof key !== 'string' || !key) throw new AppError('bad_request', 'Invalid payment revision.');
+      const previous = one('SELECT amount_paise, method, reference FROM payments WHERE bill_id = ? AND request_key = ?', billId, key);
+      if (previous && previous.amount_paise === amt && previous.method === method && previous.reference === ref) return current;
+      if (key !== current.paymentRevision) throw new AppError('payment_changed', 'The payment list changed. Review it before recording again.', 409);
+    }
+    if (current.payments.some((p) => p.method === method &&
+      (ref ? p.reference === ref && p.status !== 'voided' : p.status === 'pending' && !p.reference && p.amountPaise === amt))) {
+      throw new AppError('duplicate_payment', 'A matching payment is already recorded. Review the payment list.', 409);
+    }
+    if (amt > current.availablePaise) throw new AppError('payment_balance', 'Amount exceeds the balance available after pending payments.', 409);
+    const id = Number(run('INSERT INTO payments (bill_id, amount_paise, method, reference, created_by, created_at, request_key) VALUES (?,?,?,?,?,?,?)',
+      billId, amt, method, ref, actor.name, nowISO(), key).lastInsertRowid);
     audit(actor, 'payment.record', 'payment', id, null, { billId, amount_paise: amt, method });
     return shapeBill(billRow(billId, clinicId));
   });
@@ -157,6 +179,10 @@ export function verifyPayment(paymentId, clinicId, actor) {
     const p = paymentRow(paymentId, clinicId);
     if (!p) throw new AppError('not_found', 'Payment not found.', 404);
     if (p.status !== 'pending') return shapeBill(billRow(p.bill_id, clinicId)); // idempotent
+    const bill = billRow(p.bill_id, clinicId);
+    if (bill.status !== 'issued' || p.amount_paise > bill.total_paise - collected(bill.id)) {
+      throw new AppError('payment_balance', 'Verifying this entry would exceed the bill total. Review the payment list.', 409);
+    }
     run('UPDATE payments SET status = ?, verified_by = ?, verified_at = ? WHERE id = ?', 'verified', actor.name, nowISO(), paymentId);
     audit(actor, 'payment.verify', 'payment', paymentId, null, { amount_paise: p.amount_paise, method: p.method });
     return shapeBill(billRow(p.bill_id, clinicId));
@@ -164,11 +190,12 @@ export function verifyPayment(paymentId, clinicId, actor) {
 }
 
 // Reverses a payment (mistaken entry, refund). Never deletes the row - the audit trail stays.
-export function voidPayment(paymentId, clinicId, reason, actor) {
+export function voidPayment(paymentId, clinicId, reason, actor, { pendingOnly = false } = {}) {
   return tx(() => {
     const p = paymentRow(paymentId, clinicId);
     if (!p) throw new AppError('not_found', 'Payment not found.', 404);
     if (p.status === 'voided') return shapeBill(billRow(p.bill_id, clinicId));
+    if (pendingOnly && p.status !== 'pending') throw new AppError('payment_changed', 'This payment was already verified. Review the ledger before reversing it.', 409);
     const why = String(reason || '').trim().slice(0, 200);
     if (!why) throw new AppError('reason_required', 'Say why this payment is being voided.');
     run('UPDATE payments SET status = ?, void_reason = ? WHERE id = ?', 'voided', why, paymentId);

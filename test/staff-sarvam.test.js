@@ -41,7 +41,7 @@ test('front desk receives Sarvam output for queue, schedule preview and spoken c
   const call=await login(4,'4444');
   const answer=await call('/api/voice/command','How many patients are waiting?',true);
   assert.equal(answer.status,'answer');assert.equal(answer.audio,fakeAudio);assert.equal(answer.speechProvider,'sarvam');
-  assert.ok(answer.speechText);assert.equal(ttsCalls.at(-1).target_language_code,'en-IN');
+  assert.ok(answer.speechText);assert.equal(ttsCalls.at(-1).language_code,'en-IN');
   assert.ok(!JSON.stringify(answer).includes('fictional-sarvam-test-key'));
   const preview=await call('/api/voice/command','Dr. Rao is 30 minutes late',true);
   assert.equal(preview.status,'preview');assert.equal(preview.audio,fakeAudio);assert.match(ttsCalls.at(-1).text,/Say yes to confirm or no to cancel/);
@@ -85,7 +85,7 @@ test('Hindi and Hinglish owner questions use Hindi Sarvam speech with the exact 
     assert.equal(result.status,'answer');
     assert.equal(result.intent,intent);
     assert.equal(result.speechLang,'hi-IN');
-    assert.equal(ttsCalls.at(-1).target_language_code,'hi-IN');
+    assert.equal(ttsCalls.at(-1).language_code,'hi-IN');
     assert.match(result.speechText,/[\u0900-\u097f]/u);
     assert.equal(result.audio,fakeAudio);
     if(intent==='billing.collections') assert.ok(result.speechText.includes(result.items[0].value));
@@ -122,6 +122,26 @@ test('staff audio output respects an exhausted clinic and client plays Sarvam be
   const result=await staffVoiceResponse({status:'answer',title:'Queue',items:[]},desk,true);
   assert.equal(result.audio,null);assert.equal(ttsCalls.length,before);
   const client=readFileSync(new URL('../public/js/command.js',import.meta.url),'utf8');
-  assert.match(client,/if \(res\.audio && await playB64\(res\.audio\)\) return true/);
-  assert.match(client,/return speakBrowser\(line, res\.speechLang/);
+  assert.match(client, /return audio \? playB64\(audio, onPlaying\('Sarvam voice'\)\) : false/);
+  assert.match(client, /import \{[^\n]+\bVOICE_AUDIO_TIMEOUT_MS\b[^\n]+\} from '\.\/core\.js'/);
+  assert.match(client, /deviceVoice: \(\) => replayVoice\(true\)/);
+  const automatic = client.slice(client.indexOf('function afterResult('), client.indexOf('async function listen('));
+  assert.doesNotMatch(automatic, /speakBrowser\(/);
+});
+
+test('staff can read a deferred result before synthesis and only its session can redeem audio', async () => {
+  const { run } = await import('../src/db.js');
+  run('UPDATE clinic SET voice_credits=10 WHERE id=1');
+  const desk = await login(4, '4444');
+  const otherSession = await login(4, '4444');
+  const before = ttsCalls.length;
+  const result = await desk('/api/voice/command?voice=1&audio=deferred', { text: 'How many patients are waiting?' });
+  assert.equal(result.status, 'answer');
+  assert.ok(result.speechTicket);
+  assert.equal(ttsCalls.length, before);
+  const url = '/api/voice/speech/' + result.speechTicket;
+  assert.equal((await otherSession(url, {})).audio, null);
+  assert.equal((await desk(url, {})).audio, fakeAudio);
+  assert.equal((await desk(url, {})).audio, null);
+  assert.equal(ttsCalls.length, before + 1);
 });

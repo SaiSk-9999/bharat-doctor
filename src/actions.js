@@ -107,7 +107,10 @@ async function understandCommand(text, staff) {
   const ruled = rulesIntent(text);
   const allowedList = Object.keys(INTENTS).filter((i) => allowed(staff, i));
   let ai = null;
-  if (keys.llm) {
+  // These exact, clinic-wide reads have no missing entity for the model to supply.
+  const completeRead = /^(?:how many patients are waiting(?: today)?|show today['’]s opd report|how much (?:confirmed|verified) (?:upi|cash|card) did we receive today)[.!? ]*$/i.test(text);
+  const useModel = keys.llm && !completeRead;
+  if (useModel) {
     try {
       ai = await llmJSON(LLM_SYSTEM(allowedList), JSON.stringify({ request: text }), 6000);
     } catch (err) {
@@ -116,7 +119,7 @@ async function understandCommand(text, staff) {
   }
   // Rules win on intent when they match (deterministic); the LLM fills names/times the rules can't.
   const intent = ruled || (ai?.intent && INTENTS[ai.intent] ? ai.intent : null);
-  return { intent, ai: ai || {}, via: ruled ? 'rules' : ai ? 'llm' : 'rules', ms: Date.now() - t0, aiUnavailable: keys.llm && !ai };
+  return { intent, ai: ai || {}, via: ruled ? 'rules' : ai ? 'llm' : 'rules', ms: Date.now() - t0, aiUnavailable: useModel && !ai };
 }
 
 // ---------- Entity extraction (deterministic) ----------
@@ -267,10 +270,12 @@ export async function command(staff, text, ctx = {}) {
   }
   const job = { id: newId(), staff: staff.id, clinicId: staff.clinic_id ?? 1, intent: u.intent, text: said, ai: u.ai, ctx, params: {}, at: Date.now(), flag };
   pending.set(job.id, job);
+  const resolveStart = performance.now();
   let out = remember(job, await resolve(job, staff));
   if (out.status === 'auto') out = await confirm(staff, job.id);
+  const resolveMs = Math.round(performance.now() - resolveStart);
   track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: u.intent, outcome: out.status, ms: Date.now() - t0, meta: { via: u.via } });
-  return { ...base, ...out, intent: u.intent, intentLabel: INTENTS[u.intent].label, id: job.id };
+  return { ...base, ...out, resolveMs, intent: u.intent, intentLabel: INTENTS[u.intent].label, id: job.id };
 }
 
 // Urgent: resolve the patient; when identified, mark at once (no confirmation gate).
@@ -323,8 +328,9 @@ export async function confirm(staff, id) {
   if (!allowed(staff, job.intent)) return { status: 'rejected', message: 'Your role can’t do this.' };
   job.executing = (async () => {
   try {
+    const started = performance.now();
     const done = await execute(job, staff);
-    job.result = { status: 'done', intent: job.intent, intentLabel: INTENTS[job.intent].label, ...done };
+    job.result = { executeMs: Math.round(performance.now() - started), status: 'done', intent: job.intent, intentLabel: INTENTS[job.intent].label, ...done };
     audit(staff, 'voice.executed', 'intent', null, null, { intent: job.intent, params: job.params });
     track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'executed' });
   } catch (err) {
@@ -338,6 +344,8 @@ export async function confirm(staff, id) {
 export function cancel(staff, id) {
   const job = pending.get(id);
   if (job && job.staff === staff.id && job.clinicId === (staff.clinic_id ?? 1)) {
+    if (job.result) return job.result;
+    if (job.executing) return { status: 'processing', message: 'The action is still processing. Check its result before retrying.' };
     pending.delete(id);
     track('voice', { role: staff.role, clinicId: staff.clinic_id ?? 1, intent: job.intent, outcome: 'cancelled' });
   }
@@ -373,6 +381,16 @@ export async function reply(staff, id, text) {
   if (!said) return { status: 'listen_again', keep: true, message: 'I didn’t catch that. Say “yes” or “no”, or use the buttons.' };
   if (detectRedFlag(said)) return command(staff, said, job.ctx); // a danger sign always wins
   if (job.result) return job.result;
+  if (job.executing) return job.executing;
+  const delayCorrection = said.match(/^(?:(?:no[, ]+)?(?:actually|make (?:it|that)|change (?:it|that) to)[, ]+)?(15|30|60)\s*(?:minutes?|mins?)[.! ]*$/i);
+  if (delayCorrection && job.intent === 'doctor.status' && job.params.status === 'running_late' && job.params.doctor) {
+    // A corrected proposal has a new ID. A delayed confirmation for the old ID cannot apply it.
+    const replacement = { ...job, id: newId(), at: Date.now(), ready: false, params: { ...job.params, minutes: Number(delayCorrection[1]) } };
+    cancel(staff, id);
+    pending.set(replacement.id, replacement);
+    const revised = remember(replacement, await resolve(replacement, staff));
+    return { ...revised, id: replacement.id, intent: replacement.intent, intentLabel: INTENTS[replacement.intent].label, heard: said };
+  }
   if (job.ready) {
     // Reject mixed or conditional responses. A clear spoken yes confirms the exact preview.
     const normalized = said.toLowerCase().replace(/[,.!।]/g, ' ').replace(/\s+/g, ' ').trim();

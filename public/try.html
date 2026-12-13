@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102449">
+  <meta name="robots" content="noindex">
+  <title>Experience Bharat Doctor</title>
+  <link rel="icon" href="/icons/bharat-doctor-symbol.png">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/try.css">
+</head>
+<body class="try-body">
+  <header class="try-header"><div class="try-wrap try-bar">
+    <a class="try-brand" href="/"><img src="/icons/bharat-doctor-symbol.png" alt="" width="42" height="42">Bharat Doctor</a>
+    <a href="#learn">Help &amp; Learn</a>
+  </div></header>
+  <main id="roles" class="try-wrap">
+    <section class="try-hero">
+      <div>
+        <p class="try-kicker">PRIVATE FICTIONAL CLINIC</p>
+        <h1>Experience<br>Bharat Doctor</h1>
+        <p>Choose any role and complete one clinic task. Speak in your own words or type. Each role is ready to try.</p>
+        <a class="try-button" href="/play?role=patient">Start as a patient <span aria-hidden="true">→</span></a>
+      </div>
+      <img src="/story/doctor-after.webp" alt="Illustration of a clinician in a consultation room" width="488" height="296" decoding="async">
+    </section>
+    <section class="try-chooser" aria-labelledby="roles-heading">
+      <div class="try-section-heading"><h2 id="roles-heading">Choose a role</h2><p>Use fictional details only. No sign-up or PIN is needed.</p></div>
+      <div class="try-roles">
+        <a href="/play?role=patient"><strong>Patient</strong><p>Find a time and book a visit. See your saved token.</p><span aria-hidden="true">→</span></a>
+        <a href="/play?role=desk"><strong>Receptionist</strong><p>Find a patient and record their arrival in the clinic queue.</p><span aria-hidden="true">→</span></a>
+        <a href="/play?role=doctor"><strong>Doctor</strong><p>Find your assigned patient, dictate a draft and review it.</p><span aria-hidden="true">→</span></a>
+        <a href="/play?role=owner"><strong>Clinic Owner</strong><p>Check visits, the waiting queue and verified collections.</p><span aria-hidden="true">→</span></a>
+        <a href="/play?role=kiosk"><strong>Sahayak</strong><p>Check in at the kiosk and see the token to show reception.</p><span aria-hidden="true">→</span></a>
+        <a href="/play?role=onboarding"><strong>Clinic Onboarding</strong><p>Review the fictional team and hours, then save the clinic profile.</p><span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+    <section class="try-help" id="learn" aria-labelledby="help-heading">
+      <h2 id="help-heading">Help &amp; Learn</h2>
+      <details><summary>How do I use voice?</summary><p>Open a role and choose Speak. Allow microphone access when asked, talk normally, then pause. The reply appears on screen. When voice is available you can practise first and use Listen to replay a reply.</p></details>
+      <details><summary>What if the microphone is unavailable?</summary><p>Type in the same conversation, or choose a suggested task. You can allow microphone access in your browser’s site settings and try again.</p></details>
+      <details><summary>What happens to the records?</summary><p>Each evaluator gets a separate temporary fictional clinic. Confirm any proposed change to save it. Leave real names, phone numbers and medical information out of the demo.</p></details>
+      <details><summary>How do I install the patient app?</summary><p>Open the patient app in Chrome on Android and choose Install app or Add to Home screen. On iPhone, open it in Safari, tap Share, then Add to Home Screen. You can always use it in your browser and should sign out on shared phones.</p></details>
+      <details><summary>How do I start fresh?</summary><p>Start with a new fictional clinic when you want to hand the demo to someone else.</p>
+        <form action="/api/workspace/evaluator/reset" method="post"><button class="try-reset" type="submit">Start a fresh fictional session</button></form>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

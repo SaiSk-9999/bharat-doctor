@@ -126,6 +126,31 @@ const DIGIT_WORDS = {
 };
 const REPEAT = { double: 2, triple: 3, 'डबल': 2, 'ట్రిపుల్': 3, 'డబుల్': 2, 'ಡಬಲ್': 2 };
 
+// A token is an explicit identifier. Normalize spelled-out digits and leave
+// ambiguous alternatives to the caller for clarification.
+export function spokenTokenNumber(text) {
+  const match=/(?:\btoken\b|టోకెన్|टोकन|ಟೋಕನ್)\s*(?:#|number\b|no\b\.?)?\s*(.*)$/iu.exec(text);
+  if (!match) return undefined;
+  const value=match[1].toLowerCase().trim();
+  const validTail=tail=>{
+    const words=tail.trim().replace(/^[.!?,।]+\s*/u,'');
+    return !words||/^(?:please|today|for|with|has|is|at)\b/iu.test(words);
+  };
+  const numeric=/^\d{1,4}/u.exec(value);
+  if (numeric) return validTail(value.slice(numeric[0].length))?Number(numeric[0]):null;
+  const pieces=value.split(/\s+/u);
+  let digits='';
+  for (const piece of pieces) {
+    const word=piece.replace(/[,!.?।]$/u,'');
+    if (!Object.hasOwn(DIGIT_WORDS,word)) break;
+    digits+=DIGIT_WORDS[word];
+    if (piece!==word) break;
+  }
+  if (!digits||digits.length>4) return null;
+  const tail=pieces.slice(digits.length).join(' ');
+  return validTail(tail)?Number(digits):null;
+}
+
 // Spoken number -> 10 digits (Indian mobile), or null.
 export function digitsFrom(text) {
   let out = '';
@@ -150,6 +175,21 @@ export function parseVitals(text) {
   if (sugar) out.sugar = Number(sugar[1]);
   const weight = t.match(/(?:weight|wt|वजन|वज़न|బరువు|ತೂಕ)\D{0,12}(\d{2,3}(?:\.\d)?)/) || t.match(/(\d{2,3}(?:\.\d)?)\s*(?:kg|kgs|kilo)/);
   if (weight) out.weight = Number(weight[1]);
+  const measurements = {
+    pulse: /(?:\bpulse\b|heart rate|నాడి|नाड़ी|ನಾಡಿ)\s*(?:is|:)?\s*(\d{1,3})(?!\d)/u,
+    spo2: /(?:oxygen saturation|spo\s*2|ఆక్సిజన్|ऑक्सीजन|ಆಮ್ಲಜನಕ)\s*(?:is|:)?\s*(\d{1,3}(?:\.\d+)?)(?!\d)/u,
+    respiratory_rate: /(?:respiratory rate|respiration rate|breathing rate|శ్వాస రేటు|श्वसन दर|ಉಸಿರಾಟದ ದರ)\s*(?:is|:)?\s*(\d{1,3})(?!\d)/u,
+    height_cm: /(?:\bheight\b|ఎత్తు|ऊंचाई|ಎತ್ತರ)\s*(?:is|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm\b|centimet(?:re|er)s?\b|సెంటీమీట|सेंटीमीटर|ಸೆಂಟಿಮೀಟ)/u,
+  };
+  for (const [key,pattern] of Object.entries(measurements)) {
+    const match=t.match(pattern);
+    if (match) out[key]=Number(match[1]);
+  }
+  const temperature=t.match(/(?:temperature|temp\b|ఉష్ణోగ్రత|तापमान|ತಾಪಮಾನ)\s*(?:is|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:degrees?\s*|°\s*)?(fahrenheit|celsius|f|c)\b/u);
+  if (temperature) {
+    const reading=Number(temperature[1]);
+    out.temperature_c=temperature[2].startsWith('f')?Math.round((reading-32)*50/9)/10:reading;
+  }
   return out;
 }
 

@@ -15,7 +15,7 @@ function checkAccount(status, body) {
 export async function speechToText(wavBuffer, clinicId) {
   if (!keys.sarvam) throw new Error('Voice is unavailable right now: please type instead');
   if (!allow('stt')) throw new Error('Daily voice limit reached for this demo: please type instead');
-  const charged = reserveVoiceCredit(clinicId);
+  const charged = clinicId===null?false:reserveVoiceCredit(clinicId);
   try {
     const form = new FormData();
     form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'speech.wav');
@@ -27,7 +27,7 @@ export async function speechToText(wavBuffer, clinicId) {
       body: form,
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam STT ${res.status}: ${body}`); }
+    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam STT failed (HTTP ${res.status})`); }
     const data = await res.json();
     const lang = SUPPORTED.includes(data.language_code) ? data.language_code : null;
     return { transcript: (data.transcript || '').trim(), language: lang };
@@ -42,10 +42,10 @@ export async function textToSpeech(text, lang, speaker = config.sarvamSpeaker) {
     const res = await fetch(`${BASE}/text-to-speech`, {
       method: 'POST',
       headers: { 'api-subscription-key': config.sarvamKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, target_language_code: lang, speaker, model }),
+      body: JSON.stringify({ text, language_code: lang, speaker, model, pace: 0.96 }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam TTS ${res.status}: ${body}`); }
+    if (!res.ok) { const body = (await res.text()).slice(0, 200); checkAccount(res.status, body); throw new Error(`Sarvam TTS failed (HTTP ${res.status})`); }
     const data = await res.json();
     return data.audios?.[0] || null;
   };

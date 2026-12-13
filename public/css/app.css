@@ -122,3 +122,11 @@ body.patient { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 @keyframes pspin { to { transform: rotate(360deg); } }
 /* Print sits at the left of a visit card, so the floating Ask button (bottom right) never covers it. */
 .p-print { align-self: flex-start; padding-left: 0; }
+
+/* The backdrop and dialog remain mounted while patient data or voice state updates. */
+body:has(#patient-sheet-host .sheet) { overflow: hidden; }
+#patient-sheet-host .sheet { max-height: 90dvh; overscroll-behavior: contain; }
+#patient-sheet-host .assistant-sheet .assistant-stage { min-height: 190px; padding-block: 20px; }
+#patient-sheet-host .assistant-sheet .assistant-orb { width: 76px; height: 76px; }
+#patient-sheet-host .assistant-sheet .assistant-orb .i { width: 28px; height: 28px; }
+#patient-sheet-host .assistant-sheet .slots-pick button { min-height: 44px; }
