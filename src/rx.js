@@ -3,6 +3,7 @@
 // The voice note is built from FIXED dose templates (lang.js), never free AI text.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { one, all, run, tx, nowISO, audit, json, DATA_DIR } from './db.js';
 import { keys } from './config.js';
 import { llmJSON } from './understand.js';
@@ -25,17 +26,11 @@ export const FORMULARY = [
 const FORMS = ['tab', 'cap', 'syrup', 'inj', 'drops', 'cream', 'other'];
 const FOODS = ['after', 'before', 'any'];
 
-const knownNames = () => {
-  const seen = new Set(FORMULARY.map((n) => n.toLowerCase().split(' ')[0]));
-  for (const r of all("SELECT items FROM prescriptions WHERE status != 'draft'")) {
-    for (const it of json(r.items, [])) seen.add(String(it.drug || '').toLowerCase().split(' ')[0]);
-  }
-  return seen;
-};
+const knownNames = new Set(FORMULARY.map((n) => n.toLowerCase().split(' ')[0]));
 
-export function drugSuggestions(q) {
+export function drugSuggestions(q, clinicId) {
   const s = new Set(FORMULARY);
-  for (const r of all("SELECT items FROM prescriptions WHERE status != 'draft' ORDER BY id DESC LIMIT 200")) {
+  for (const r of all("SELECT r.items FROM prescriptions r JOIN appointments a ON a.id = r.appointment_id WHERE a.clinic_id = ? AND r.status != 'draft' ORDER BY r.id DESC LIMIT 200", clinicId)) {
     for (const it of json(r.items, [])) s.add([it.drug, it.strength].filter(Boolean).join(' '));
   }
   const needle = String(q || '').toLowerCase();
@@ -49,29 +44,32 @@ export function normaliseItem(it) {
   const okPattern = parsePattern(it.dose_pattern) && perDay(it.dose_pattern) > 0;
   const pattern = okPattern ? String(it.dose_pattern).replace(/½/g, '0.5').replace(/\s/g, '') : '';
   const d = Number(it.days);
-  const days = Number.isFinite(d) && d >= 1 && d <= 365 ? Math.round(d) : null;
+  const days = Number.isInteger(d) && d >= 1 && d <= 365 ? d : null;
   const auto = pattern && days ? Math.ceil(perDay(pattern) * days) : null;
   const missing = [!pattern && 'dose_pattern', !days && 'days'].filter(Boolean);
   const strength = String(it.strength || '').trim();
   let drug = String(it.drug || '').trim();
-  // "Telma 40" + strength "40" would read "Telma 40 40": drop the repeated strength from the name.
-  if (strength) {
-    const esc = strength.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s*mg$/i, '');
-    drug = drug.replace(new RegExp(`\\s+${esc}\\s*(mg)?$`, 'i'), '').trim() || drug;
+  // Legacy/manual inputs sometimes repeat a separately entered strength. Dictation evidence preserves the verbatim name.
+  if (strength && !it.evidence?.drug) {
+    const suffix = strength.replace(/\s*mg$/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (suffix) drug = drug.replace(new RegExp(`\\s+${suffix}\\s*(?:mg)?$`, 'i'), '').trim() || drug;
   }
   return {
     missing,
     drug,
     strength,
-    form: FORMS.includes(it.form) ? it.form : 'tab',
+    form: FORMS.includes(it.form) ? it.form : null,
     dose_pattern: pattern,
-    food: FOODS.includes(it.food) ? it.food : 'any',
+    food: FOODS.includes(it.food) ? it.food : null,
     days,
     quantity: it.quantity_edited ? Math.max(0, Number(it.quantity) || 0) : auto,
     quantity_edited: !!it.quantity_edited,
     unsure: !!it.unsure,
     alternatives: Array.isArray(it.alternatives) ? it.alternatives.slice(0, 3) : [],
     heard: it.heard || null,
+    evidence: Object.fromEntries(['drug', 'strength', 'form', 'dose_pattern', 'frequency', 'food', 'days']
+      .filter((key) => typeof it.evidence?.[key] === 'string' && it.evidence[key])
+      .map((key) => [key, it.evidence[key].slice(0, 500)])),
   };
 }
 
@@ -83,17 +81,26 @@ export function currentRx(appointmentId) {
   return { draft: draft ? shape(draft) : null, approved: approved ? shape(approved) : null, versions: rows.map((r) => ({ id: r.id, version: r.version, status: r.status, approved_at: r.approved_at })) };
 }
 
-export const shape = (r) => r && ({ ...r, items: json(r.items, []), voice_url: r.voice_file ? `/media/rx/${r.id}.wav` : null });
+export const shape = (r) => r && ({
+  ...r, items: json(r.items, []),
+  revision: r.status === 'draft' ? createHash('sha256').update(JSON.stringify([r.items, r.advice, r.tests, r.follow_up_date, r.diagnosis_note, r.dictation])).digest('hex') : null,
+  voice_url: r.voice_file ? `/media/rx/${r.id}.wav` : null,
+});
 
 function assertDoctorFor(staff, appt) {
   const isDoctor = staff.doctor_id && Number(staff.doctor_id) === Number(appt.doctor_id) && ['doctor', 'owner'].includes(staff.role);
   if (!isDoctor) throw new AppError('forbidden', 'Only this patient’s doctor can write or approve the prescription.', 403);
 }
 
-export function ensureDraft(appointmentId, staff) {
+export function prescribingVisit(appointmentId, staff) {
   const appt = getAppointment(appointmentId, staff.clinic_id ?? 1);
   if (!appt) throw new AppError('not_found', 'Appointment not found.', 404);
   assertDoctorFor(staff, appt);
+  return appt;
+}
+
+export function ensureDraft(appointmentId, staff) {
+  const appt = prescribingVisit(appointmentId, staff);
   const cur = currentRx(appointmentId);
   if (cur.draft) return cur.draft;
   const version = cur.approved ? cur.approved.version + 1 : 1;
@@ -110,7 +117,7 @@ export function staffPrescription(rxId, staff) {
     JOIN doctors d ON d.id = r.doctor_id AND d.id = a.doctor_id AND d.clinic_id = a.clinic_id
     WHERE r.id = ? AND a.clinic_id = ?`, rxId, staff.clinic_id ?? 1);
   if (!rx) throw new AppError('not_found', 'Prescription not found.', 404);
-  if (staff.role === 'doctor') assertDoctorFor(staff, rx);
+  if (staff.role === 'doctor' || rx.status === 'draft') assertDoctorFor(staff, rx);
   return shape(rx);
 }
 
@@ -138,88 +145,151 @@ export function sameAsLast(appointmentId, staff) {
 }
 
 // ---------- Dictation -> draft items ----------
-const DICTATION_SYSTEM = `You turn a doctor's spoken prescription (Indian clinic, may mix English with Telugu/Hindi/Kannada) into JSON.
-Never add, remove or change anything the doctor did not say. Never suggest medicines or doses.
-Return ONLY JSON: {"items":[{"drug": "brand or generic name in standard Latin spelling", "strength": "e.g. 500 or 40 mg or ''",
-"form": "tab|cap|syrup|inj|drops|cream|other", "dose_pattern": "morning-afternoon-night counts like 1-0-1 (use 0.5 for half)",
-"food": "after|before|any", "days": integer, "unsure": boolean, "alternatives": [up to 2 likely intended names if unsure]}],
-"advice": "short plain advice the doctor gave, or null", "tests": "tests advised, or null", "follow_up_days": integer or null}
-Rules: "once daily" or "morning" = 1-0-0; "night" or "at bedtime" = 0-0-1; "twice daily"/BD = 1-0-1; "thrice daily"/TDS = 1-1-1.
-"review in 1 month" = 30 days, "1 week" = 7. Set unsure=true if the drug name looks misheard. If food timing not said, use "any".`;
+const DICTATION_SYSTEM = `Identify prescription excerpts for a clinician to review. Return JSON {"items":[{"drug":"exact medicine name copied from the transcript, including words such as tablet if attached to the name","heard":"exact uninterrupted quote for that medicine"}]}. Never translate, autocorrect, choose between alternatives, infer instructions, or suggest treatment. Include incomplete medicine statements. Do not include a medicine that was negated or superseded by a correction.`;
 
 export async function parseDictation(text) {
   const t0 = Date.now();
-  if (keys.llm) {
+  const source = String(text);
+  const parsed = rulesDictation(source);
+  // English instructions and numeric schedules are handled directly from the transcript.
+  if (keys.llm && /[\u0900-\u097f\u0c00-\u0c7f\u0c80-\u0cff]/u.test(source) && !parsed.replace && !ambiguous(source)) {
     try {
-      const r = await llmJSON(DICTATION_SYSTEM, String(text), 8000);
-      return { ...fromParsed(r), via: 'llm', ms: Date.now() - t0 };
+      const r = await llmJSON(DICTATION_SYSTEM, source, 8000);
+      const grounded = (Array.isArray(r?.items) ? r.items : []).slice(0, 20).flatMap((item) => {
+        if (typeof item?.heard !== 'string' || typeof item.drug !== 'string' || !source.includes(item.heard)) return [];
+        const drug = item.drug.trim();
+        if (!drug || !item.heard.startsWith(drug)) return [];
+        // Validate the model's name boundary independently. A shorter prefix is not the same medicine name.
+        const extracted = extractLine(item.heard, { allowBare: false });
+        if (extracted?.drug === drug) return [extracted];
+        // A non-English name boundary that cannot be checked stays as one quoted source line for review.
+        return [normaliseItem({ drug: item.heard.trim(), heard: item.heard, unsure: true, evidence: { drug: item.heard } })];
+      });
+      if (grounded.length && !parsed.items.some((item) => item.dose_pattern)) {
+        return { ...parsed, items: grounded, via: 'llm', ms: Date.now() - t0 };
+      }
     } catch (err) {
       console.warn('[rx] LLM dictation failed, using rules:', err.message);
     }
   }
-  return { ...rulesDictation(text), via: 'rules', ms: Date.now() - t0 };
+  return { ...parsed, via: 'rules', ms: Date.now() - t0 };
 }
 
-function fromParsed(r) {
-  const known = knownNames();
-  const items = (r.items || []).filter((i) => i && i.drug).map((i) => normaliseItem({
-    ...i, unsure: !!i.unsure || !known.has(String(i.drug).toLowerCase().split(' ')[0]), heard: i.drug,
-  }));
-  return { items, advice: r.advice || null, tests: r.tests || null, follow_up_date: r.follow_up_days ? addDaysISO(todayISO(), Number(r.follow_up_days)) : null };
+const DIGIT = '(?:\\d+(?:\\.\\d+)?|½)';
+const NUMBER_WORDS = { half: 0.5, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const COUNT = `(?:${DIGIT}|${Object.keys(NUMBER_WORDS).join('|')})`;
+const countOf = (value) => NUMBER_WORDS[value?.toLowerCase()] ?? Number(value?.replace('½', '0.5'));
+const PATTERN = new RegExp(`(?<![\\w-])(${DIGIT})\\s*[-–]\\s*(${DIGIT})\\s*[-–]\\s*(${DIGIT})(?![\\w-])`, 'i');
+const UNIT = '(?:tablets?|capsules?|doses?|drops?|puffs?|m[lL]|units?)';
+const QUANTITY = new RegExp(`\\b${COUNT}\\s+${UNIT}\\b`, 'i');
+const DURATION = new RegExp(`\\b(${COUNT})\\s*(days?|weeks?)\\b`, 'i');
+const DURATION_RANGE = new RegExp(`\\b${COUNT}\\s*(?:to|[-/])\\s*${COUNT}\\s*(?:days?|weeks?)\\b`, 'i');
+const TIMING = /\b(?:morning|noon|afternoon|evening|night|bedtime)\b/i;
+const FREQUENCY = /\b(?:once(?: a day| daily)?|twice(?: a day| daily)?|thrice(?: a day| daily)?|daily|[oObBtT][dD][sS]?)\b/i;
+const CORRECTION = /\b(?:correction|actually|instead|make that|change that|rather than)\b/i;
+const ambiguous = (line) => /\b(?:not|no|or|maybe|either|unless|if|when needed|as needed|as required|except|depending|until|prn|every other|every second|alternate|weekdays?|weekends?|then (?:increase|decrease|reduce|change|switch|skip|take|stop))\b/i.test(line) || CORRECTION.test(line);
+
+function extractLine(segment, { allowBare = true } = {}) {
+  const line = segment.replace(/^\s*(?:please\s+)?(?:(?:add|continue|start|prescribe|give|take|also|then)\s+)+/i, '').trim();
+  const pattern = PATTERN.exec(line);
+  const duration = DURATION.exec(line);
+  const quantity = QUANTITY.exec(line);
+  const timing = TIMING.exec(line);
+  const frequency = FREQUENCY.exec(line);
+  const foodTiming = /\b(?:before\s+(?:food|meals?)|after\s+(?:food|meals?))\b/i.exec(line);
+  const marker = [pattern, duration, quantity, timing, frequency, foodTiming].reduce((min, match) => Math.min(min, match?.index ?? line.length), line.length);
+  if (marker === line.length && !allowBare) return null;
+  const head = line.slice(0, marker).replace(/[,\s]+$/, '').replace(/\s+(?:take|for|at|in the|in|every|with)$/i, '').replace(/[,\s]+$/, '').trim();
+  if (!head || !/\p{L}/u.test(head)) return null;
+  const strengthMatch = /\s+(\d+(?:\.\d+)?\s*(?:mg|mcg|ml|g)?)$/i.exec(head);
+  const drug = strengthMatch ? head.slice(0, strengthMatch.index) : head;
+  const strength = strengthMatch?.[1] || '';
+  const form = /\b(?:tablet|tab)\b/i.test(head) ? 'tab' : /\bcapsules?\b/i.test(head) ? 'cap' : /\bsyrup\b/i.test(head) ? 'syrup' : null;
+  const slot = timing && ({ morning: 0, noon: 1, afternoon: 1, night: 2, bedtime: 2 })[timing[0].toLowerCase()];
+  const conflicts = ambiguous(line) || DURATION_RANGE.test(line);
+  let dose = '';
+  if (!conflicts && pattern) dose = pattern.slice(1).map(countOf).join('-');
+  if (!conflicts && !pattern && quantity && /\b(?:tablets?|capsules?)$/i.test(quantity[0]) && Number.isInteger(slot) && !/twice|thrice|\b(?:bd|tds)\b/i.test(line) &&
+    [...line.matchAll(new RegExp(TIMING.source, 'gi'))].length === 1 &&
+    [...line.matchAll(new RegExp(QUANTITY.source, 'gi'))].length === 1) {
+    const doses = [0, 0, 0];
+    doses[slot] = countOf(quantity[0].split(/\s/)[0]);
+    dose = doses.join('-');
+  }
+  const days = !conflicts && duration ? countOf(duration[1]) * (/week/i.test(duration[2]) ? 7 : 1) : null;
+  const food = !conflicts && foodTiming ? /^after/i.test(foodTiming[0]) ? 'after' : 'before' : null;
+  return normaliseItem({
+    drug, strength, form, dose_pattern: dose, food, days, heard: segment,
+    unsure: conflicts || !knownNames.has(drug.toLowerCase().split(' ')[0]),
+    evidence: { drug, strength, form: form ? head : '', dose_pattern: dose ? (pattern?.[0] || line.slice(quantity.index, timing.index + timing[0].length)) : '', frequency: frequency?.[0], food: foodTiming?.[0], days: days ? duration[0] : '' },
+  });
 }
 
-const NUM = '(\\d+(?:\\.5)?|½)';
-export function rulesDictation(text) {
-  const known = knownNames();
-  const items = [];
+export function rulesDictation(text, { allowBare = true } = {}) {
+  let items = [];
   const advice = [];
   const tests = [];
   let follow = null;
-  const segs = String(text || '').replace(/\b(add|continue|start|also|then)\b/gi, '. $1').split(/[.;\n]+/).map((s) => s.trim()).filter(Boolean);
-  for (const seg of segs) {
-    const low = seg.toLowerCase();
-    const rev = low.match(/(?:review|follow[ -]?up|come back|revisit)\D{0,20}(\d+)\s*(day|week|month)/);
-    if (rev) {
-      follow = Number(rev[1]) * (rev[2] === 'week' ? 7 : rev[2] === 'month' ? 30 : 1);
+  let replace = false;
+  const source = String(text || '');
+  const segments = source.split(/(?<!\d)\.|\.(?!\d)|[;\n]+|,\s*(?=(?:add|prescribe|avoid|drink|rest|advice\s*:|demo use only|review in|correction)\b)/i)
+    .map((s) => s.trim()).filter(Boolean);
+  for (const segment of segments) {
+    const correction = /^(?:(?:correction|actually)\b\s*[:,]?|no\s*[,;:])\s*/i.exec(segment);
+    if (correction) replace = true;
+    const seg = correction ? segment.slice(correction[0].length) : segment;
+    const rev = seg.match(/^(?:review|follow[ -]?up|come back|revisit)\s+(?:in\s+)?(\d+)\s*(days?|weeks?)\b/i);
+    if (rev) { follow = Number(rev[1]) * (/week/i.test(rev[2]) ? 7 : 1); continue; }
+    // Keep unparsed follow-up wording for review, rather than rounding calendar months to a fixed day count.
+    if (/^(?:review|follow[ -]?up|come back|revisit)\b/i.test(seg)) {
+      const months = seg.match(/^(?:review|follow[ -]?up|come back|revisit)\s+(?:in\s+)?(\d+)\s*months?\b/i);
+      if (months) {
+        const today = todayISO();
+        const [year, month, day] = today.split('-').map(Number);
+        const end = new Date(Date.UTC(year, month - 1 + Number(months[1]) + 1, 0)).getUTCDate();
+        follow = new Date(Date.UTC(year, month - 1 + Number(months[1]), Math.min(day, end))).toISOString().slice(0, 10);
+      } else advice.push(seg);
       continue;
     }
-    if (/\b(avoid|drink|walk|diet|rest|reduce|eat|exercise|no sugar)\b/.test(low)) { advice.push(seg); continue; }
-    if (/\b(test|cbc|hba1c|lipid|x-?ray|scan|ecg|tsh|urine)\b/.test(low) && !/\d\s*-\s*\d/.test(low)) { tests.push(seg); continue; }
-    let pattern = low.match(new RegExp(`${NUM}\\s*-\\s*${NUM}\\s*-\\s*${NUM}`));
-    let dose = pattern ? `${pattern[1]}-${pattern[2]}-${pattern[3]}` : null;
-    if (!dose) {
-      if (/thrice|three times|\btds\b/.test(low)) dose = '1-1-1';
-      else if (/twice|two times|\bbd\b/.test(low)) dose = '1-0-1';
-      else if (/at night|bedtime|\bhs\b/.test(low)) dose = '0-0-1';
-      else if (/once|morning|\bod\b/.test(low)) dose = '1-0-0';
+    if (/^(?:avoid|drink|walk|diet|rest|reduce|eat|exercise|no sugar|advice[: ]|demo use only)\b/i.test(seg)) { advice.push(seg); continue; }
+    if (/^(?:tests?|cbc|hba1c|lipid|x-?ray|scan|ecg|tsh|urine)\b/i.test(seg) && !PATTERN.test(seg)) { tests.push(seg); continue; }
+    const item = extractLine(seg, { allowBare: allowBare && (segments.length === 1 || Boolean(correction)) });
+    if (!item) {
+      if (correction || CORRECTION.test(seg)) items = items.map((previous) => ({ ...previous, unsure: true }));
+      continue;
     }
-    if (!dose) continue;
-    const dm = low.match(/(\d+)\s*(day|days|week|weeks|month|months)\b/);
-    const days = dm ? Number(dm[1]) * (dm[2].startsWith('week') ? 7 : dm[2].startsWith('month') ? 30 : 1) : null; // not said → flagged, never guessed
-    const food = /before (food|meal)|empty stomach/.test(low) ? 'before' : /after (food|meal)/.test(low) ? 'after' : 'any';
-    const form = /syrup/.test(low) ? 'syrup' : /cap(sule)?\b/.test(low) ? 'cap' : 'tab';
-    const head = seg.split(new RegExp(`${NUM}\\s*-|\\b(once|twice|thrice|morning|at night|bedtime|daily)\\b`, 'i'))[0]
-      .replace(/\b(add|continue|start|also|then|tab(let)?|cap(sule)?|syrup)\b/gi, '').replace(/,/g, ' ').trim();
-    const sm = head.match(/(\d+(?:\.\d+)?)\s*(mg|mcg|ml|g)?\s*$/i);
-    const strength = sm ? sm[0].trim() : '';
-    const drug = (sm ? head.slice(0, sm.index) : head).trim();
-    if (!drug) continue;
-    items.push(normaliseItem({ drug, strength, form, dose_pattern: dose, food, days, unsure: !known.has(drug.toLowerCase().split(' ')[0]), heard: seg }));
+    if (correction) {
+      const name = item.drug.toLowerCase();
+      const prior = items.filter((previous) => previous.drug.toLowerCase() === name);
+      if (prior.length === 1) items = items.filter((previous) => previous !== prior[0]);
+      else items = items.map((previous) => ({ ...previous, unsure: true }));
+      item.unsure = true;
+    }
+    // These quotes refer to exactly what the recognizer returned, including corrections.
+    item.heard = segment;
+    items.push(item);
   }
-  return { items, advice: advice.join('. ') || null, tests: tests.join('. ') || null, follow_up_date: follow ? addDaysISO(todayISO(), follow) : null };
+  return { items, advice: advice.join('. ') || null, tests: tests.join('. ') || null,
+    follow_up_date: typeof follow === 'string' ? follow : follow ? addDaysISO(todayISO(), follow) : null, replace };
 }
 
 // Merge a dictation into the draft (appends items, fills empty advice/tests/follow-up).
 export async function dictate(appointmentId, text, staff) {
+  prescribingVisit(appointmentId, staff);
   const parsed = await parseDictation(text);
   return applyParsedDictation(appointmentId, parsed, text, staff);
 }
 // Apply the exact previewed draft contents, without a second model call.
 export function applyParsedDictation(appointmentId, parsed, text, staff) {
   const draft = ensureDraft(appointmentId, staff);
-  const items = [...draft.items, ...parsed.items];
+  const names = new Set(parsed.items.map((it) => it.drug.toLowerCase()));
+  const matching = draft.items.filter((it) => names.has(it.drug.toLowerCase()));
+  const previous = !parsed.replace ? draft.items : matching.length === 1 && parsed.items.length === 1
+    ? draft.items.filter((it) => it !== matching[0]) : draft.items.map((it) => ({ ...it, unsure: true }));
+  const items = [...previous, ...parsed.items];
+  const transcript = [draft.dictation, text].filter(Boolean).join('\n\n');
   run('UPDATE prescriptions SET items = ?, advice = COALESCE(advice, ?), tests = COALESCE(tests, ?), follow_up_date = COALESCE(follow_up_date, ?), dictation = ? WHERE id = ?',
-    JSON.stringify(items), parsed.advice, parsed.tests, parsed.follow_up_date, text, draft.id);
+    JSON.stringify(items), parsed.advice, parsed.tests, parsed.follow_up_date, transcript, draft.id);
   return { rx: shape(one('SELECT * FROM prescriptions WHERE id = ?', draft.id)), via: parsed.via, ms: parsed.ms, added: parsed.items.length };
 }
 
@@ -239,13 +309,14 @@ export function approvalIssues(rx) {
   return issues;
 }
 
-export function approve(rxId, staff) {
+export function approve(rxId, staff, { revision } = {}) {
   const res = tx(() => {
     const rx = staffPrescription(rxId, staff);
     const appt = getAppointment(rx.appointment_id, staff.clinic_id ?? 1);
     assertDoctorFor(staff, appt);
     if (rx.status === 'approved') return { rx, already: true, appt }; // idempotent: a double tap does nothing twice
     if (rx.status !== 'draft') throw new AppError('locked', 'This version was replaced by a newer one.', 409);
+    if (revision !== undefined && revision !== rx.revision) throw new AppError('draft_changed', 'This draft changed after review. Reload and review the latest version.', 409);
     const issues = approvalIssues(rx);
     if (issues.length) throw new AppError('needs_review', 'Please fix these before approving.', 422, { issues });
     const prev = one("SELECT id FROM prescriptions WHERE appointment_id = ? AND status = 'approved'", rx.appointment_id);
@@ -309,7 +380,7 @@ const inFlight = new Map(); // rxId → Promise (one generation at a time per pr
 const lastTry = new Map();  // rxId → ms, so a broken provider isn't hammered by retries
 
 export function voiceTextFor(rx, lang) {
-  const r = shape(rx);
+  const r = Array.isArray(rx.items) ? rx : shape(rx);
   const appt = getAppointment(r.appointment_id);
   const patient = one('SELECT name FROM patients WHERE id = ?', r.patient_id);
   return voiceNoteText({ patientName: patient.name.split(' ')[0], doctorName: appt?.doctor || '', items: r.items, advice: r.advice, followUpDate: r.follow_up_date }, lang);

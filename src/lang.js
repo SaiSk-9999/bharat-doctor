@@ -9,6 +9,20 @@ export const LANG_NAMES = { 'te-IN': 'తెలుగు', 'hi-IN': 'हिन�
 export const LANG_EN = { 'te-IN': 'Telugu', 'hi-IN': 'Hindi', 'kn-IN': 'Kannada', 'en-IN': 'English' };
 export const PENDING_REVIEW = { 'kn-IN': true };
 
+const DIGIT_WORDS = {
+  'en-IN': ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'],
+  'te-IN': ['సున్నా', 'ఒకటి', 'రెండు', 'మూడు', 'నాలుగు', 'ఐదు', 'ఆరు', 'ఏడు', 'ఎనిమిది', 'తొమ్మిది'],
+  'hi-IN': ['शून्य', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ'],
+  'kn-IN': ['ಸೊನ್ನೆ', 'ಒಂದು', 'ಎರಡು', 'ಮೂರು', 'ನಾಲ್ಕು', 'ಐದು', 'ಆರು', 'ಏಳು', 'ಎಂಟು', 'ಒಂಬತ್ತು'],
+};
+
+export function phoneEndingSpoken(phone, lang) {
+  const words = DIGIT_WORDS[lang] || DIGIT_WORDS['en-IN'];
+  return (String(phone ?? '').slice(-4).match(/[0-9]/g) || [])
+    .map(digit => words[Number(digit)])
+    .join(', ');
+}
+
 const S = {
   // ---- Kiosk / intake conversation ----
   consent: {
@@ -24,10 +38,22 @@ const S = {
     'en-IN': 'Okay, nothing was recorded. The front desk will help you.',
   },
   phone: {
-    'te-IN': 'మీ పది అంకెల మొబైల్ నంబర్ చెప్పండి.',
-    'hi-IN': 'अपना दस अंकों का मोबाइल नंबर बताइए।',
-    'kn-IN': 'ನಿಮ್ಮ ಹತ್ತು ಅಂಕಿಯ ಮೊಬೈಲ್ ನಂಬರ್ ಹೇಳಿ.',
-    'en-IN': 'Please tell me your 10-digit mobile number.',
+    'te-IN': 'మీ మొబైల్ నంబర్ చెప్పండి. పది అంకెలను ఒక్కొక్కటిగా చెప్పండి.',
+    'hi-IN': 'अपना मोबाइल नंबर बताइए। दसों अंक एक-एक करके बोलिए।',
+    'kn-IN': 'ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಹೇಳಿ. ಹತ್ತು ಅಂಕಿಗಳನ್ನೂ ಒಂದೊಂದಾಗಿ ಹೇಳಿ.',
+    'en-IN': 'Please say your mobile number. Say all ten digits, one at a time.',
+  },
+  phoneRetry: {
+    'te-IN': 'పది అంకెల మొబైల్ నంబర్ మళ్లీ చెప్పండి లేదా కీప్యాడ్ వాడండి.',
+    'hi-IN': 'दस अंकों का मोबाइल नंबर फिर से बोलें या कीपैड इस्तेमाल करें।',
+    'kn-IN': 'ಹತ್ತು ಅಂಕಿಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ಮತ್ತೆ ಹೇಳಿ ಅಥವಾ ಕೀಪ್ಯಾಡ್ ಬಳಸಿ.',
+    'en-IN': 'Please repeat all ten digits, or use the keypad.',
+  },
+  kioskSlot: {
+    'te-IN': '{doctor} గారితో అందుబాటులో ఉన్న సమయం {when}.',
+    'hi-IN': '{doctor} के साथ उपलब्ध समय {when} है।',
+    'kn-IN': '{doctor} ಅವರೊಂದಿಗೆ ಲಭ್ಯವಿರುವ ಸಮಯ {when}.',
+    'en-IN': 'Available visit with {doctor}, {when}.',
   },
   phoneConfirm: {
     'te-IN': 'చివరి అంకెలు {last4} ఉన్న ఈ నంబర్ మీదేనా? అవును అని చెప్పండి, లేదా సరైన నంబర్ చెప్పండి.',

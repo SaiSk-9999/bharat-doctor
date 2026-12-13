@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seed } from '../src/seed.js';
+import { one } from '../src/db.js';
+import { phoneEndingSpoken } from '../src/lang.js';
+import { startSession, turn } from '../src/intake.js';
+import { book } from '../src/schedule.js';
+
+test('kiosk explains digit errors and asks again before booking a changed slot', async () => {
+  seed();
+  const { session } = startSession('kiosk', 'en-IN');
+  await turn(session, { value: 'yes' });
+  const retry = await turn(session, { text: '900000008' });
+  assert.equal(retry.reply.key, 'phoneRetry');
+  assert.equal(retry.step, 'phone');
+  await turn(session, { value: '9000000008' });
+  await turn(session, { text: 'Kiran UAT age 26' });
+  Object.assign(session.fields, { complaint: 'Fictional sore throat', duration: 'two days' });
+  Object.assign(session, { medsAsked: true, allergiesAsked: true, step: 'doctor' });
+  const offered = await turn(session, { value: 'any' });
+  assert.equal(offered.step, 'readback');
+  assert.ok(offered.slot.when);
+  assert.ok(offered.reply.text.includes(offered.slot.when));
+  const otherPatient = one('SELECT id FROM patients WHERE clinic_id=1 ORDER BY id LIMIT 1');
+  const { date, time, doctorId } = offered.slot;
+  book({ patientId: otherPatient.id, source: 'desk', date, time, doctorId }, { role: 'desk', clinic_id: 1, name: 'Fictional desk' });
+  const updated = await turn(session, { value: 'yes' });
+  assert.equal(updated.step, 'readback');
+  assert.equal(updated.done, false);
+  assert.notDeepEqual(updated.slot, offered.slot);
+  assert.equal(one('SELECT COUNT(*) AS n FROM patients WHERE name=?', 'Kiran UAT').n, 0);
+  const saved = await turn(session, { value: 'yes' });
+  assert.equal(saved.outcome, 'booked');
+  assert.equal(saved.booking.time, updated.slot.time);
+  assert.equal(saved.booking.date, updated.slot.date);
+  assert.equal((await turn(session, { value: 'yes' })).done, true);
+});
+
+test('kiosk phone prompts spell out ten and read only the last four digits as localized words', async () => {
+  seed();
+  const { session } = startSession('kiosk', 'en-IN');
+  const prompt = await turn(session, { value: 'yes' });
+  assert.match(prompt.reply.text, /all ten digits, one at a time/);
+  const readback = await turn(session, { text: '9000000958' });
+  assert.equal(readback.step, 'phone_confirm');
+  assert.match(readback.reply.text, /zero, nine, five, eight/);
+  assert.doesNotMatch(readback.reply.text, /900000/);
+  assert.equal(phoneEndingSpoken('9000000958', 'te-IN'), 'సున్నా, తొమ్మిది, ఐదు, ఎనిమిది');
+  assert.equal(phoneEndingSpoken('9000000958', 'hi-IN'), 'शून्य, नौ, पाँच, आठ');
+  assert.equal(phoneEndingSpoken('9000000958', 'kn-IN'), 'ಸೊನ್ನೆ, ಒಂಬತ್ತು, ಐದು, ಎಂಟು');
+});

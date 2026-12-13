@@ -167,6 +167,8 @@ if (!hasCol('staff', 'mobile')) db.exec('ALTER TABLE staff ADD COLUMN mobile TEX
 if (!hasCol('clinic', 'voice_credits')) db.exec('ALTER TABLE clinic ADD COLUMN voice_credits INTEGER CHECK (voice_credits IS NULL OR voice_credits >= 0)');
 if (!hasCol('clinic', 'voice_topup_requested_at')) db.exec('ALTER TABLE clinic ADD COLUMN voice_topup_requested_at TEXT');
 if (!hasCol('clinic', 'real_data')) db.exec('ALTER TABLE clinic ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0');
+if (!hasCol('clinic', 'lead_ref')) db.exec('ALTER TABLE clinic ADD COLUMN lead_ref TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS clinic_lead_ref ON clinic(lead_ref) WHERE lead_ref IS NOT NULL');
 if (!hasCol('staff', 'must_change_pin')) db.exec('ALTER TABLE staff ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 0');
 
 // ---------- Multi-clinic foundation (5.0 priority 1, first slice) ----------
@@ -330,7 +332,7 @@ export function track(kind, { role = null, intent = null, outcome = null, ms = n
 export function wipe() {
   // Optional modules may own rows referencing visits or clinics. Delete children first.
   // Leads are independent of demo encounters and survive a reset.
-  for (const table of ['payments', 'bill_items', 'bills', 'visit_codes', 'otp_challenges']) {
+  for (const table of ['ai_threads', 'ai_knowledge_entries', 'payments', 'bill_items', 'bills', 'visit_codes', 'otp_challenges']) {
     if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table)) run(`DELETE FROM ${table}`);
   }
   for (const t of ['consult_sessions', 'events', 'patient_updates', 'voice_plays', 'staff_alerts', 'call_list', 'notices', 'refills', 'dose_logs', 'uploads', 'notes',

@@ -1,7 +1,9 @@
+import './learn.js';
+import { openBharatDoctor } from './assistant-drawer.js';
 function guideReturnToLanding(){try{return sessionStorage.getItem('bd-guide-return')==='landing'}catch{return false}}
 // Patient & family app: Today · Medicines · Visits · Notices. Approved content only.
 import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
-import { api, html, mount, ic, $, $$, delegate, esc, raw, live, debounce, toast, toastError, busy, initials, speakBrowser, stopSpeaking, dateLabel, time12, playB64, thinkingTone } from './core.js';
+import { api, html, mount, ic, $, $$, delegate, esc, raw, live, debounce, toast, toastError, busy, initials, speakBrowser, stopSpeaking, VOICE_AUDIO_TIMEOUT_MS, dateLabel, time12, playB64, thinkingTone } from './core.js';
 import { createRecorder } from './voice.js';
 import { spokenBookingChoice } from './spoken-choice.js';
 import { tr } from './patient-i18n.js';
@@ -9,6 +11,9 @@ import { guide } from './role-guide.js';
 let walkthrough = null;
 
 const root = $('#root');
+const sheetHost = document.createElement('div');
+sheetHost.id = 'patient-sheet-host';
+root.after(sheetHost);
 const PATIENT_VIEWS = ['today', 'appointments', 'meds', 'visits', 'notices'];
 const S = { me: null, lang: 'en-IN', view: 'today', data: {}, offline: false, unread: 0, sheet: null, playing: null };
 const t = (k, v) => tr(S.lang, k, v);
@@ -198,6 +203,8 @@ const onLive = debounce((e) => {
   refresh();
 }, 300);
 
+document.addEventListener('bd:assistant-record-saved', () => { if (S.me?.current) refresh(); });
+
 async function refresh() {
   const current = S.me;
   if (!current?.current) return;
@@ -230,6 +237,7 @@ function draw() {
     <header class="p-head"><a class="patient-product" href="/" aria-label="Bharat Doctor home">${brandMark()}</a><div class="mark">${c.logo ? raw(`<img src="${esc(c.logo)}" alt="">`) : initials(c.name)}</div>
       <div class="cl"><b class="ellipsis">${c.name}</b><button class="who-btn" data-act="profile" aria-label="${t('profile')}">${ic('user', 's')} ${p.name} · ${S.me.people.length > 1 ? t('switch') : t('profile')}</button></div>
       <button class="btn ghost icon patient-notices" data-act="go" data-v="notices" aria-label="${t('notices')}${S.unread ? ` (${S.unread})` : ''}" title="${t('notices')}" aria-current="${S.view === 'notices' ? 'page' : 'false'}">${ic('bell')}${S.unread ? html`<span class="dot" aria-hidden="true">${S.unread}</span>` : ''}</button>
+      ${!S.me.experienceGuest ? html`<button class="btn ghost icon" type="button" data-bd-learn="patient" aria-haspopup="dialog" aria-label="Help &amp; Learn">${ic('help','s')}</button>` : ''}
       <button class="btn ghost icon" data-act="signOut" aria-label="${t('signOut')}" title="${t('signOut')}">${ic('logout')}</button>
       <label class="sr-only" for="lang">${t('language')}</label><select id="lang" data-onchange="lang">${LANGS.map(([l, n]) => html`<option value="${l}" ${S.lang === l ? 'selected' : ''}>${n}</option>`)}</select></header>
     <main class="p-main ${S.view === 'today' ? 'patient-home' : ''}" id="main">${S.offline ? html`<div><span class="off-badge">${ic('wifiOff', 's')} ${t('offline')}${S.data.updatedAt ? ` · ${t('updated', { t: hm(S.data.updatedAt) })}` : ''}</span></div>` : ''}
@@ -245,7 +253,9 @@ function draw() {
       </div>
       <section class="p-home-section"><h2 class="p-section-title">${t('careOverview')}</h2><div class="p-care-grid">${viewToday()}</div></section>` : html`<section class="p-view-heading"><h1>${t(({appointments:'appointmentsNav',meds:'careNav',visits:'recordsNav',notices:'notices'})[S.view] || 'homeNav')}</h1></section>${(views[S.view] || viewToday)()}`}</main>
     <nav class="p-nav" aria-label="Main">${[['today', 'home', 'homeNav'], ['appointments', 'calendar', 'appointmentsNav'], ['assistant', 'mic', 'ask'], ['meds', 'pill', 'careNav'], ['visits', 'file', 'recordsNav']].map(([v, i, label]) => v === 'assistant' ? html`<button class="patient-nav-agent" data-act="askOpen" aria-haspopup="dialog" aria-label="${t('askTitle')}"><span class="patient-agent-orb">${ic('mic')}</span><span>${t('assistantNav')}</span></button>` : html`<a href="#/${v}" data-act="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}">${ic(i)}<span>${t(label)}</span></a>`)}</nav>
-    ${S.sheet ? S.sheet() : ''}`);
+    `);
+  if (!S.sheet && sheetHost.firstChild) { sheetHost.replaceChildren(); root.inert = false; }
+  root.inert = !!S.sheet;
 }
 
 // ---------- Today ----------
@@ -356,7 +366,7 @@ function viewMeds() {
 }
 
 // ---------- Visits ----------
-const FOOD = (f) => t(f === 'after' ? 'after' : f === 'before' ? 'before' : 'any');
+const FOOD = (f) => t(['after', 'before', 'any'].includes(f) ? f : 'foodUnspecified');
 function viewVisits() {
   const d = S.data.visits;
   if (!d) return html`<div class="skel" style="height:220px;border-radius:18px"></div>`;
@@ -402,8 +412,11 @@ function player(rx, featured) {
 
 let audioEl = null;
 let pollTimer = null;
+let audioEpoch = 0;
+let languageUpdate = Promise.resolve();
 const setPl = (patch) => { S.pl = { ...(S.pl || {}), ...patch }; draw(); };
 function stopAudio() {
+  audioEpoch++;
   clearTimeout(pollTimer);
   if (audioEl) { audioEl.onerror = null; audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); }
   audioEl = null;
@@ -419,15 +432,22 @@ async function play(rxId) {
     return;
   }
   stopAudio();
+  const epoch = audioEpoch;
+  const lang = S.lang;
   S.pl = { rxId, state: 'loading', rate: S.pl?.rate || 1 };
   draw();
   if (!navigator.onLine) return fallbackVoice(rxId, 'offline');
   const started = Date.now();
   const check = async () => {
-    if (S.pl?.rxId !== rxId) return;
+    await languageUpdate;
+    if (audioEpoch !== epoch) return;
     let v;
-    try { v = await api(`/api/patient/rx/${rxId}/voice`); } catch (err) { return fallbackVoice(rxId, err.code === 'offline' ? 'offline' : 'failed'); }
-    if (S.pl?.rxId !== rxId) return;
+    try { v = await api(`/api/patient/rx/${rxId}/voice`); } catch (err) {
+      if (audioEpoch === epoch) return fallbackVoice(rxId, err.code === 'offline' ? 'offline' : 'failed');
+      return;
+    }
+    if (audioEpoch !== epoch) return;
+    if (v.lang !== lang) return fallbackVoice(rxId, 'failed');
     if (v.status === 'ready' && v.url) return loadAudio(rxId, v.url);
     if (v.status === 'preparing' || v.status === 'pending') {
       if (Date.now() - started > 60000) return fallbackVoice(rxId, 'failed');
@@ -456,6 +476,7 @@ function loadAudio(rxId, url) {
   };
   a.onplaying = () => {
     clearTimeout(guard);
+    if (audioEl !== a) return;
     if (!counted) { counted = true; api(`/api/patient/rx/${rxId}/played`, { method: 'POST' }).catch(() => {}); } // counts real playback only
     setPl({ state: 'playing' });
   };
@@ -469,10 +490,11 @@ function loadAudio(rxId, url) {
 // No playable audio: say why, keep the text, and use the phone's own voice only if it has this language.
 async function fallbackVoice(rxId, why) {
   const v = rxText(rxId);
-  if (why !== 'offline' && v?.text && 'speechSynthesis' in window) {
+  const epoch = audioEpoch;
+  if (why !== 'offline' && v?.text && v.lang === S.lang && 'speechSynthesis' in window) {
     setPl({ state: 'phone' });
     const ok = await speakBrowser(v.text, v.lang);
-    if (S.pl?.rxId !== rxId) return;
+    if (audioEpoch !== epoch) return;
     if (ok) return setPl({ state: 'ended' });
   }
   setPl({ state: why, msg: why === 'failed' ? t('playFailed') : null });
@@ -494,14 +516,35 @@ function viewNotices() {
 // ---------- Sheets: refill, times, pick a time, voice note, book ----------
 // Repainting an open sheet keeps its scroll position and doesn't replay the slide-up animation.
 function sheet(content, { focus = true, assistant = false } = {}) {
-  const prev = S.sheet ? $('.sheet') : null;
+  const prev = sheetHost.querySelector('.sheet');
+  const active = document.activeElement;
+  const restoreInput = active?.id === 'ask-in' && prev?.contains(active);
+  const draft = restoreInput ? active.value : '';
   const top = prev?.scrollTop || 0;
-  S.sheet = () => html`<div class="scrim" data-act="closeSheet"></div><div class="sheet ${prev ? 'still' : ''} ${assistant ? 'assistant-sheet' : ''}" role="dialog" aria-modal="true" ${assistant ? html`aria-label="Bharat Doctor"` : ''}>${content()}</div>`;
-  draw();
-  if (prev) { const el = $('.sheet'); if (el) el.scrollTop = top; }
-  if (focus && !prev) setTimeout(() => $('.sheet input')?.focus(), 50);
+  S.sheet = content;
+  root.inert = true;
+  if (!prev) mount(sheetHost, html`<div class="scrim" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true"></div>`);
+  const panel = sheetHost.querySelector('.sheet');
+  panel.classList.toggle('assistant-sheet', assistant);
+  panel.setAttribute('aria-label', assistant ? 'Bharat Doctor' : t('appointmentsNav'));
+  mount(panel, content());
+  panel.scrollTop = top;
+  const input = panel.querySelector('input');
+  if (restoreInput && input && !input.disabled) { input.value = draft; input.focus({ preventScroll: true }); }
+  else if (focus && !prev) input?.focus({ preventScroll: true });
 }
-const closeSheet = () => { if (A.open) { A.open = false; A.epoch++; A.state = 'idle'; askRec.release(); stopSpeaking(); } S.sheet = null; draw(); };
+function stopAssistant() {
+  A.open = false; A.epoch++; A.state = 'idle';
+  askRec.release(); stopPatientSpeech();
+}
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && S.sheet) closeSheet(); });
+const closeSheet = () => {
+  if (A.open) stopAssistant();
+  else stopPatientSpeech();
+  S.sheet = null;
+  sheetHost.replaceChildren();
+  root.inert = false;
+};
 
 async function pickTime(id) {
   let days = null;
@@ -520,9 +563,18 @@ async function pickTime(id) {
 // the clinic's walk-in share is held back by the server. Also used to confirm a Bharat Doctor voice proposal.
 const BK = { opts: null, date: null, sel: null, reason: '', done: null, busy: false };
 async function bookSheet(doctorId, preset = null) {
-  Object.assign(BK, { opts: null, date: preset?.date || null, sel: preset || null, reason: BK.reason && preset ? BK.reason : '', done: null, busy: false });
+  Object.assign(BK, { opts: null, date: preset?.date || null, sel: preset || null, reason: BK.reason && preset ? BK.reason : '', done: null, busy: false, voiceSuccess: false });
   paintBook();
-  try { BK.opts = await api(`/api/patient/book/options${doctorId ? `?doctor=${doctorId}` : ''}`); } catch (err) { toastError(err); }
+  const panel = sheetHost.querySelector('.sheet');
+  const request = BK.request = Symbol('booking options');
+  try {
+    const opts = await api(`/api/patient/book/options${doctorId ? `?doctor=${doctorId}` : ''}`);
+    if (!panel.isConnected || BK.request !== request) return;
+    BK.opts = opts;
+  } catch (err) {
+    if (!panel.isConnected || BK.request !== request) return;
+    toastError(err);
+  }
   const days = BK.opts?.days || [];
   if (!BK.date || !days.some((d) => d.date === BK.date)) BK.date = (days.find((d) => d.free.length) || days[0])?.date || null;
   paintBook();
@@ -533,8 +585,10 @@ function paintBook() {
     const a = BK.done;
     return sheet(() => html`<div style="display:grid;gap:12px;justify-items:center;text-align:center">${ic('checkCircle', 'xl')}<h2>${t('bookedTitle')}</h2>
       <div class="tok-big" style="color:var(--primary)"><span class="n">${a.token}</span><span class="l">${t('token')}</span></div>
-      <b style="font-size:19px">${a.doctor}</b><div class="muted">${day(a.date)} · ${a.label}</div><p class="small muted">${t('bookedSub')}</p></div>
-      <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('done')}</button><button class="p-btn primary grow" data-act="bookedQr" data-id="${a.id}">${ic('qr', 's')} ${t('showQr')}</button></div>`, { focus: false });
+      <b style="font-size:19px">${a.doctor}</b><div class="muted">${day(a.date)} · ${a.label}</div><p class="small muted">${t('bookedSub')}</p>${A.voiceOutput ? html`<small class="muted">${A.voiceOutput}</small>` : ''}
+      ${BK.voiceSuccess ? html`<div class="p-row"><button class="p-btn ghost" data-act="bookedStop">${t('stopSpeaking')}</button>
+        ${A.lastSpeech ? html`<button class="p-btn ghost" data-act="bookedReplay">${t('replaySpeech')}</button>` : ''}</div>` : ''}</div>
+      <div class="p-row"><button class="p-btn" data-act="closeSheet">${t('done')}</button><button class="p-btn primary grow" data-act="bookedQr" data-id="${a.id}">${ic('qr', 's')} ${t('showQr')}</button></div>`, { focus: false, assistant: !!BK.voiceSuccess });
   }
   const dd = o?.days.find((d) => d.date === BK.date);
   sheet(() => html`<h2>${t('bookVisit')}</h2>${!o ? html`<div class="skel" style="height:160px"></div>` : html`
@@ -600,7 +654,7 @@ function voiceSheet() {
 
 // ---------- Ask (voice or text): answers only from this patient's approved records ----------
 const askRec = createRecorder({ endSilenceMs: 1400, noSpeechMs: 8000, maxMs: 20000 });
-const A = { state: 'idle', res: null, heard: '', pick: null, busy: false, open: false, mode: 'voice', epoch: 0, micBroken: false };
+const A = { speechEpoch: 0, state: 'idle', res: null, heard: '', pick: null, busy: false, open: false, mode: 'voice', epoch: 0, micBroken: false };
 function askSheet() {
   const paused = S.me.voice?.status === 'credits_exhausted';
   if (paused && !S.me.demo && !A.res) return sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
@@ -609,17 +663,20 @@ function askSheet() {
   const type = (!paused || S.me.demo) && (A.mode === 'type' || !voice);
   sheet(() => html`<header class="assistant-dialog-head"><div class="assistant-brand-head">${brandMark()}<div><div class="assistant-eyebrow">${t('assistantLabel')}</div><h2>Bharat Doctor</h2></div></div><button class="btn ghost icon" data-act="closeSheet" aria-label="${t('cancel')}">${ic('x')}</button></header>
     <div class="assistant-layout"><div class="assistant-stage ${A.res ? 'compact' : ''}" data-state="${A.state}">
-      ${voice ? html`<button class="assistant-orb ${A.state === 'listening' ? 'is-listening' : A.state === 'thinking' ? 'is-working' : A.state === 'speaking' ? 'is-speaking' : ''}" data-act="askMic" aria-label="${t('assistantTap')}" ${A.state === 'thinking' ? 'disabled' : ''}>${ic(A.state === 'listening' ? 'stop' : A.state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard','xl')}</div>`}
-      ${voiceWave()}<div class="assistant-status" role="status" aria-live="polite">${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : A.state === 'speaking' ? t('assistantSpeaking') : voice ? (type ? t('assistantTypeHint') : t('assistantTap')) : paused ? t('assistantPaused') : t('assistantFallback')}</div>
+      ${voice ? html`<button class="assistant-orb ${A.state === 'listening' ? 'is-listening' : A.state === 'thinking' ? 'is-working' : A.state === 'speaking' && A.audioStarted ? 'is-speaking' : ''}" data-act="askMic" aria-label="${t('assistantTap')}" ${A.state === 'thinking' ? 'disabled' : ''}>${ic(A.state === 'listening' ? 'stop' : A.state === 'speaking' ? 'volume' : 'mic', 'xl')}</button>` : html`<div class="assistant-orb is-fallback" aria-hidden="true">${ic('keyboard','xl')}</div>`}
+      ${voiceWave()}<div class="assistant-status" role="status" aria-live="polite">${A.state === 'listening' ? t('askListening') : A.state === 'thinking' ? t('askThinking') : A.state === 'speaking' ? t(A.audioStarted ? 'assistantSpeaking' : 'assistantPreparing') : voice ? (type ? t('assistantTypeHint') : t('assistantTap')) : paused ? t('assistantPaused') : t('assistantFallback')}</div>
       ${A.hint ? html`<p class="assistant-hint">${A.hint}</p>` : ''}
+      ${A.voiceOutput ? html`<small class="assistant-hint">${A.voiceOutput}</small>` : ''}
+      ${A.state === 'speaking' ? html`<button data-act="askStop" class="p-btn ghost">${t('stopSpeaking')}</button>` :
+        A.lastSpeech ? html`<button data-act="askReplay" class="p-btn ghost">${t('replaySpeech')}</button>` : ''}
       ${voice ? html`<button type="button" class="assistant-text-toggle" data-act="askToggleType">${ic('keyboard','s')} ${type ? t('assistantHide') : t('assistantType')}</button>` : ''}
     </div>
     <div class="assistant-work">${A.heard ? html`<p class="small muted" style="text-align:center">“${A.heard}”</p>` : ''}
     ${A.res ? html`<div class="p-card" style="background:${A.res.status === 'urgent' ? 'var(--critical-soft)' : 'var(--primary-soft)'};border-color:transparent">
-      <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.text}</p>
+      <p style="font-size:19px;font-weight:600" lang="${(A.res.lang || S.lang).slice(0, 2)}">${A.res.proposals?.length ? tr(A.locale, A.pick == null ? 'assistantSelect' : 'assistantConfirm') : A.res.text}</p>
       ${A.res.status === 'recorded' ? html`<span class="badge teal">${ic('check', 's')} ${t('noted')}</span>` : A.res.status === 'answer' && !['advice', 'book'].includes(A.res.intent) ? html`<span class="xs muted">${t('fromRecords')}</span>` : ''}
-      ${A.res.proposals?.length ? html`<p class="small">${t('pickOne')}</p><div class="slots-pick">${A.res.proposals.map((x, i) => html`<button data-act="askPick" data-i="${i}" aria-pressed="${A.pick === i}">${i + 1}. ${day(x.date)} · ${x.label}</button>`)}</div>
-        <button class="p-btn primary" data-act="askBook" ${A.pick == null || A.busy ? 'disabled' : ''}>${ic('check')} ${t('confirmBooking')}</button>
+      ${A.res.proposals?.length ? html`<div class="slots-pick">${A.res.proposals.map((x, i) => html`<button data-act="askPick" data-i="${i}" aria-pressed="${A.pick === i}" ${A.state === 'thinking' ? 'disabled' : ''}>${i + 1}. ${day(x.date)} · ${x.label}</button>`)}</div>
+        <button class="p-btn primary" data-act="askBook" ${A.pick == null || A.busy || A.state === 'thinking' ? 'disabled' : ''}>${ic('check')} ${t('confirmBooking')}</button>
         <button class="p-btn ghost" data-act="askDo">${t('otherTimes')} →</button>`
       : A.res.action ? html`<button class="p-btn primary" data-act="askDo">${A.res.action.type === 'play' ? html`${ic('play')} ${t('listenRx')}` : html`${ic('arrowR')} ${t('openIt')}`}</button>` : ''}
       ${A.res.status === 'urgent' ? html`<a class="p-btn" href="tel:108" style="background:var(--critical);color:#fff;border-color:var(--critical)">${ic('phone')} 108</a>` : ''}</div>` : ''}
@@ -630,20 +687,23 @@ function askSheet() {
 async function askSend(body) {
   if (!A.open || (S.me.voice?.status === 'credits_exhausted' && (!S.me.demo || body instanceof Blob)) || A.state === 'thinking') return;
   const epoch = A.epoch;
-  askRec.cancel(); stopSpeaking();
-  A.state = 'thinking'; A.hint = null;
+  askRec.cancel(); stopPatientSpeech();
+  A.state = 'thinking'; A.hint = null; A.voiceOutput = null; A.lastSpeech = null;
   askSheet();
   thinkingTone(true);
   try {
-    const res = body instanceof Blob ? await api('/api/patient/ask', { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api('/api/patient/ask', { method: 'POST', body });
+    const voice = body instanceof Blob || A.mode === 'voice';
+    const path = '/api/patient/ask?' + new URLSearchParams({ ...(voice ? { audio: 'deferred' } : { voice: '0' }), lang: A.locale || S.lang });
+    const res = body instanceof Blob ? await api(path, { method: 'POST', raw: body, headers: { 'Content-Type': 'audio/wav' } }) : await api(path, { method: 'POST', body });
     if (!A.open || A.epoch !== epoch) return;
     A.res = res;
+    A.locale = res.lang || A.locale;
     A.hint = null;
     A.pick = null;
     A.heard = res.heard || (body instanceof Blob ? '' : body.text || '');
     if (res.providerDown) { A.micBroken = true; A.mode = 'type'; A.state = 'idle'; A.hint = t('assistantFallback'); askSheet(); return; }
-    A.state = 'speaking'; askSheet();
-    const spoken = (res.audio || res.text) ? await speakAnswer(res.audio, res.text, res.lang || S.lang) : false;
+    A.state = voice && res.text ? 'speaking' : 'idle'; askSheet();
+    if (A.state === 'speaking' && !await speakAnswer(res, res.text, res.lang || S.lang)) return;
     if (!A.open || A.epoch !== epoch) return;
     if (A.state === 'speaking') { A.state = 'idle'; askSheet(); }
     if (res.status === 'recorded') refresh();
@@ -659,31 +719,91 @@ async function askListen() {
   const epoch = A.epoch;
   if (askRec.active) { askRec.stop(); return; }
   if (A.state === 'listening') return;
-  stopSpeaking();
+  stopPatientSpeech();
   A.state = 'listening';
   askSheet();
   try {
     const r = await askRec.listen();
     if (!A.open || A.epoch !== epoch || r.cancelled) return;
-    if (r.silent) { A.state = 'idle'; askSheet(); return; }
+    if (r.silent) { A.state = 'idle'; A.hint = t('assistantTap'); askSheet(); return; }
+    A.endedAt = r.endedAt;
     if (A.res?.proposals?.length) await replyToBooking(r.wav, epoch);
     else await askSend(r.wav);
   } catch (err) { if (!A.open || A.epoch !== epoch) return; A.state = 'idle'; A.micBroken = true; A.mode = 'type'; toast(err.message, 'error'); askSheet(); $('#ask-in')?.focus(); }
 }
-async function speakAnswer(audio, text, lang = S.lang) {
-  let timeout;
+function stopPatientSpeech() {
+  A.speechEpoch++;
+  A.audioStarted = false;
+  A.speechRequest?.abort();
+  stopSpeaking();
+}
+
+async function speakAnswer(result, text, lang = S.lang, { success = false } = {}) {
+  const turn = ++A.speechEpoch;
+  A.audioStarted = false;
+  const valid = () => turn === A.speechEpoch && (A.open || (success && S.sheet));
+  const line = result?.speechText || text;
+  if (!line) return true;
+  let audio = result?.audio;
+  if (result?.speechTicket) {
+    const controller = new AbortController();
+    A.speechRequest = controller;
+    const response = await api('/api/patient/voice/speech/' + encodeURIComponent(result.speechTicket), {
+      method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(VOICE_AUDIO_TIMEOUT_MS)]),
+    }).catch(() => null);
+    if (A.speechRequest === controller) A.speechRequest = null;
+    audio = response?.audio;
+  }
+  if (!valid()) return false;
+  const markAudible = () => {
+    if (!valid()) return;
+    A.audioStarted = true;
+    if (A.open) askSheet();
+    if (A.endedAt != null) {
+      performance.measure('bd.voice.patient-end-to-playback', { start: A.endedAt });
+      A.endedAt = null;
+    }
+  };
+  const setOutput = (label) => {
+    A.voiceOutput = label;
+    if (A.open) askSheet();
+    else if (success) paintBook();
+  };
+  let timer;
   try {
-    return await Promise.race([audio ? playB64(audio) : speakBrowser(text, lang), new Promise(resolve => { timeout = setTimeout(() => { stopSpeaking(); resolve(false); }, 45000); })]);
-  } finally { clearTimeout(timeout); }
+    await Promise.race([(async () => {
+      if (audio) {
+        setOutput('Sarvam voice');
+        if (await playB64(audio, markAudible)) return;
+        if (!valid()) return;
+      }
+      A.audioStarted = false;
+      setOutput('Device voice fallback');
+      if (!await speakBrowser(line, lang, markAudible) && valid()) setOutput('Text response');
+    })(), new Promise(resolve => { timer = setTimeout(() => { if (valid()) stopSpeaking(); resolve(); }, 25000); })]);
+  } finally { clearTimeout(timer); }
+  if (valid()) {
+    A.audioStarted = false;
+    A.lastSpeech = { audio, text: line, lang };
+    if (success) paintBook();
+  }
+  return valid();
 }
 async function updatePatientVoice() {
   const current = S.me;
   try { const voice = await api('/api/patient/voice/status'); if (S.me === current) S.me.voice = voice; } catch { /* offline */ }
 }
 async function openPatientAssistant(sample = '') {
+  if (!S.me.experienceGuest && S.me.voice?.status!=='credits_exhausted') {
+    stopPatientSpeech();
+    stopAudio();
+    openBharatDoctor('patient',{task:typeof sample==='string'?sample:'',start:Boolean(S.me.voice?.stt)});
+    return;
+  }
   if (A.open) return;
+  stopPatientSpeech();
   stopAudio();
-  Object.assign(A, { open: true, epoch: A.epoch + 1, state: 'thinking', res: null, heard: '', pick: null, busy: false, hint: null, micBroken: false, mode: S.me.voice?.stt ? 'voice' : 'type' });
+  Object.assign(A, { open: true, epoch: A.epoch + 1, state: 'thinking', res: null, heard: '', pick: null, busy: false, hint: null, micBroken: false, voiceOutput: null, lastSpeech: null, endedAt: null, locale: S.lang, mode: S.me.voice?.stt ? 'voice' : 'type' });
   const epoch = A.epoch;
   askSheet();
   await updatePatientVoice();
@@ -692,29 +812,34 @@ async function openPatientAssistant(sample = '') {
   A.mode = S.me.voice?.stt ? 'voice' : 'type';
   if (typeof sample === 'string' && sample) A.hint = sample;
   askSheet();
-  if (A.mode === 'voice') askListen();
-  else if (typeof sample === 'string' && sample && $('#ask-in')) { $('#ask-in').value = sample; $('#ask-in').focus(); }
+  if (A.mode === 'type' && typeof sample === 'string' && sample && $('#ask-in')) { $('#ask-in').value = sample; $('#ask-in').focus(); }
 }
 async function replyToBooking(input, epoch) {
-  A.state = 'thinking'; A.hint = null; askSheet();
+  A.state = 'thinking'; A.hint = null; A.voiceOutput = null; A.lastSpeech = null; askSheet();
   try {
-    const replyUrl = '/api/patient/ask/reply?lang=' + encodeURIComponent(A.res?.lang || S.lang);
+    const voice = input instanceof Blob || A.mode === 'voice';
+    const replyUrl = '/api/patient/ask/reply?' + new URLSearchParams({
+      lang: A.locale || S.lang, ...(A.res?.offerId ? { offer: A.res.offerId } : {}),
+      ...(A.pick == null ? {} : { selected: A.pick }), ...(voice ? { audio: 'deferred' } : {}),
+    });
     const reply = input instanceof Blob ? await api(replyUrl, { method: 'POST', raw: input, headers: { 'Content-Type':'audio/wav' } }) : await api(replyUrl, { method: 'POST', body: input });
     if (!A.open || A.epoch !== epoch) return;
     A.state = 'idle';
     A.heard = reply.heard || '';
-    if (reply.answer) { A.res = reply.answer; A.pick = null; askSheet(); await speakAnswer(null, reply.answer.text, reply.answer.lang || S.lang); return; }
+    A.locale = reply.lang || A.locale;
+    if (reply.providerDown) { A.micBroken = true; A.mode = 'type'; A.hint = t('assistantFallback'); askSheet(); return; }
+    if (reply.answer) { A.res = reply.answer; A.pick = null; askSheet(); if (voice) await speakAnswer(reply, reply.answer.text, reply.answer.lang || S.lang); return; }
+    if (reply.replacement) { A.res = reply.replacement; A.pick = null; }
     A.res.lang = reply.lang || A.res.lang || S.lang;
-    const choice = spokenBookingChoice(reply.heard, { count: A.res.proposals.length, selected: A.pick });
+    const choice = reply.choice || (reply.replacement ? { kind: 'unclear' } : spokenBookingChoice(reply.heard, { count: A.res.proposals.length, selected: A.pick }));
     if (choice.kind === 'cancel') { A.res = null; A.pick = null; askSheet(); return; }
     if (choice.kind === 'confirm') return confirmAssistantBooking();
     if (choice.kind === 'select') {
       A.pick = choice.index;
-      const x = A.res.proposals[A.pick];
-      A.hint = `${day(x.date)} · ${x.label}. ${tr(A.res.lang, 'assistantConfirm')}`;
-    } else A.hint = A.pick == null ? tr(A.res.lang, 'assistantSelect') : tr(A.res.lang, 'assistantConfirm');
-    A.state = 'speaking'; askSheet();
-    const spoken = await speakAnswer(null, A.hint, A.res.lang || S.lang);
+      A.hint = '';
+    } else A.hint = '';
+    A.state = voice ? 'speaking' : 'idle'; askSheet();
+    if (!voice || !await speakAnswer(reply, tr(A.locale, A.pick == null ? 'assistantSelect' : 'assistantConfirm'), A.res.lang || S.lang)) return;
     if (!A.open || A.epoch !== epoch || A.state !== 'speaking') return;
     A.state = 'idle'; askSheet();
     await updatePatientVoice();
@@ -725,19 +850,33 @@ async function confirmAssistantBooking() {
   const x = A.res?.proposals?.[A.pick];
   const replyLang = A.res?.lang || S.lang;
   if (!x || A.busy) return;
-  stopSpeaking(); askRec.cancel(); A.busy = true; A.state = 'thinking'; askSheet();
+  stopPatientSpeech(); askRec.cancel(); A.busy = true; A.state = 'thinking'; askSheet();
   const epoch = A.epoch;
   try {
-    const r = await api('/api/patient/book', { method: 'POST', body: { doctorId: x.doctorId, date: x.date, time: x.time, via: 'voice' } });
+    const booking = { doctorId: x.doctorId, date: x.date, time: x.time, via: 'voice', offerId: A.res?.offerId };
+    const voice = A.mode === 'voice';
+    const path = '/api/patient/book' + (voice ? '?' + new URLSearchParams({ audio: 'deferred', lang: replyLang }) : '');
+    const r = await api(path, { method: 'POST', body: booking }).catch((err) => {
+      if (err.code !== 'offline' && err.code !== 'already_booked_day') throw err;
+      return api(path, { method: 'POST', body: { ...booking, recover: true } });
+    });
     if (!A.open || A.epoch !== epoch) { refresh(); return; }
-    A.busy = false; closeSheet(); BK.done = r.appointment; BK.opts = null; paintBook(); refresh();
-    if (A.mode === 'voice') void speakAnswer(null, `${tr(replyLang, 'bookedTitle')}. ${r.appointment.doctor}. ${day(r.appointment.date)}. ${r.appointment.label}. ${tr(replyLang, 'bookedSub')}`, replyLang);
-  } catch (err) { if (!A.open || A.epoch !== epoch) return; A.busy = false; A.state = 'idle'; toastError(err); askSheet(); }
+    A.busy = false; stopAssistant(); A.voiceOutput = null; A.lastSpeech = null;
+    BK.done = r.appointment; BK.opts = null; BK.voiceSuccess = true; paintBook(); refresh();
+    if (voice) void speakAnswer(r, tr(replyLang, 'bookedTitle'), replyLang, { success: true });
+  } catch (err) { if (!A.open || A.epoch !== epoch) return; A.busy = false; A.state = 'idle';
+    if (err.code === 'offline' || err.code === 'booking_unconfirmed' || err.code === 'booking_offer_expired' || err.code === 'slot_unavailable') {
+      A.res = null; A.pick = null;
+      A.hint = err.code === 'booking_offer_expired' || err.code === 'slot_unavailable' ? err.message : 'Could not verify the booking. Check your appointments before trying again.';
+      refresh();
+    } else toastError(err);
+    askSheet();
+  }
 }
 async function askDo() {
   const a = A.res?.action;
-  if (!a) return;
-  stopSpeaking();
+  if (!a || A.state === 'thinking') return;
+  stopPatientSpeech();
   if (a.type === 'play') {
     closeSheet();
     S.view = 'visits'; history.replaceState(null, '', '#/visits');
@@ -754,14 +893,14 @@ function clearDeviceCopies() {
   try { Object.keys(localStorage).filter((k) => /^bd_\d+_/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* storage unavailable */ }
 }
 function resetPatientView() {
-  if (A.open) { A.open = false; A.epoch++; A.state = 'idle'; askRec.release(); stopSpeaking(); }
+  closeSheet();
   stopAudio();
   stopLive?.();
   stopLive = null;
   clearDeviceCopies();
   Object.assign(S, { me: null, data: {}, pl: null, qr: null, sheet: null, unread: 0 });
 }
-delegate(root, {
+delegate(document.body, {
   signOut: async () => {
     if (!confirm(t('signOut') + '?')) return;
     stopAudio();
@@ -777,11 +916,18 @@ delegate(root, {
   guideAction: b => { if (b.dataset.target === 'voice') openPatientAssistant(b.dataset.sample); else if (PATIENT_VIEWS.includes(b.dataset.target)) { S.view=b.dataset.target; history.replaceState(null,'','#/'+S.view); draw(); refresh(); } },
   askOpen: openPatientAssistant,
   askRetry: async () => { await updatePatientVoice(); A.micBroken = false; A.mode = S.me.voice?.stt ? 'voice' : 'type'; askSheet(); },
-  askToggleType: () => { if (A.state === 'thinking') return; askRec.cancel(); stopSpeaking(); A.state = 'idle'; A.mode = A.mode === 'type' ? 'voice' : 'type'; askSheet(); if (A.mode === 'type') $('#ask-in')?.focus(); },
+  askToggleType: () => { if (A.state === 'thinking') return; askRec.cancel(); stopPatientSpeech(); A.state = 'idle'; A.mode = A.mode === 'type' ? 'voice' : 'type'; askSheet(); if (A.mode === 'type') $('#ask-in')?.focus(); },
   askMic: () => askListen(),
+  askStop: () => { stopPatientSpeech(); A.state = 'idle'; askSheet(); },
+  askReplay: async () => {
+    const last = A.lastSpeech;
+    if (!last || A.state !== 'idle') return;
+    askRec.cancel(); A.state = 'speaking'; askSheet();
+    if (await speakAnswer(last, last.text, last.lang)) { A.state = 'idle'; askSheet(); }
+  },
   askQ: (b) => askSend({ text: b.dataset.q }),
   askDo: () => askDo(),
-  askReset: () => { askRec.cancel(); stopSpeaking(); A.epoch++; A.state = 'idle'; A.res = null; A.heard = ''; askSheet(); },
+  askReset: () => { askRec.cancel(); stopPatientSpeech(); A.epoch++; A.state = 'idle'; A.res = null; A.heard = ''; askSheet(); },
   go: (b) => { if (A.open) closeSheet(); S.view = b.dataset.v; history.replaceState(null, '', `#/${S.view}`); S.sheet = null; window.scrollTo(0, 0); draw(); refresh(); },
   enterDemo: () => enterDemo(),
   toLogin: () => login(),
@@ -796,8 +942,8 @@ delegate(root, {
   otpResend: () => otpPhone(O.purpose),
   afterPin: () => { history.replaceState(null, '', '/app#/today'); boot(); },
   profile: async () => { try { S.me = await api('/api/patient/me'); } catch { /* keep the cached profile */ } profileSheet(); },
-  addFamily: () => { S.sheet = null; stopLive?.(); profileForm('', 'family'); },
-  changePin: () => { S.sheet = null; stopLive?.(); newPinForm('change'); },
+  addFamily: () => { closeSheet(); stopLive?.(); profileForm('', 'family'); },
+  changePin: () => { closeSheet(); stopLive?.(); newPinForm('change'); },
   backToApp: () => boot(),
   // Language chips on sign-in screens: redraw the current step instead of starting over.
   setLangLocal: (b) => { S.lang = b.dataset.l; if (S.redraw) S.redraw(); else boot(); },
@@ -820,9 +966,16 @@ delegate(root, {
   bkDate: (b) => { BK.reason = $('#bk-reason')?.value ?? BK.reason; BK.date = b.dataset.date; BK.sel = null; paintBook(); },
   selBook: (b) => { BK.reason = $('#bk-reason')?.value ?? BK.reason; BK.sel = { date: b.dataset.date, time: b.dataset.time }; paintBook(); },
   doBook: () => doBook('calendar'),
+  bookedStop: () => stopPatientSpeech(),
+  bookedReplay: () => {
+    const last = A.lastSpeech;
+    if (!last) return;
+    stopPatientSpeech();
+    void speakAnswer(last, last.text, last.lang, { success: true });
+  },
   bookedQr: (b) => { closeSheet(); S.view = 'today'; history.replaceState(null, '', '#/today'); refresh().then(() => $(`[data-act=showQr][data-id="${b.dataset.id}"]`)?.click()); },
   // Bharat Doctor voice booking: a proposal becomes a booking only after the patient taps a time AND Confirm.
-  askPick: (b) => { askRec.cancel(); stopSpeaking(); A.state = 'idle'; A.pick = Number(b.dataset.i); askSheet(); },
+  askPick: (b) => { if (A.state === 'thinking' || A.busy) return; askRec.cancel(); stopPatientSpeech(); A.state = 'idle'; A.pick = Number(b.dataset.i); askSheet(); },
   askBook: confirmAssistantBooking,
   cancelAppt: async (b) => {
     if (!confirm(t('cancelConfirm'))) return;
@@ -834,8 +987,10 @@ delegate(root, {
   retryVoice: async (b) => {
     const id = Number(b.dataset.id);
     stopAudio();
+    const epoch = audioEpoch;
     setPl({ rxId: id, state: 'loading' });
     try { await api(`/api/patient/rx/${id}/voice/retry`, { method: 'POST' }); } catch { /* the status check below reports it */ }
+    if (audioEpoch !== epoch) return;
     S.pl = null;
     play(id);
   },
@@ -850,13 +1005,23 @@ delegate(root, {
   },
   dismissInstall: () => { try { localStorage.setItem('bd_install_dismissed', '1'); } catch { /* ignore */ } draw(); },
 });
-root.addEventListener('change', async (e) => {
+document.body.addEventListener('change', async (e) => {
   const a = e.target.dataset.onchange;
   if (a === 'lang') {
-    S.lang = e.target.value;
+    const lang = e.target.value;
+    const patient = S.me;
+    S.pl = null;
+    stopAudio();
+    S.lang = lang;
     document.documentElement.lang = S.lang.slice(0, 2);
-    api('/api/patient/language', { method: 'POST', body: { lang: S.lang } }).catch(() => {});
+    languageUpdate = languageUpdate.then(async () => {
+      if (S.me !== patient) return;
+      try { await api('/api/patient/language', { method: 'POST', body: { lang } }); }
+      catch (err) { if (S.me === patient && S.lang === lang) toastError(err); }
+    });
     draw();
+    await languageUpdate;
+    if (S.me === patient && S.lang === lang) await refresh();
   }
   if (a === 'bookDoc') bookSheet(Number(e.target.value));
   if (a === 'upload') {
@@ -871,7 +1036,7 @@ root.addEventListener('change', async (e) => {
     } catch (err) { toastError(err); }
   }
 });
-root.addEventListener('submit', async (e) => {
+document.body.addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target.dataset.form;
   if (form === 'login') {
@@ -926,6 +1091,7 @@ root.addEventListener('submit', async (e) => {
     return;
   }
   if (form === 'ask') {
+    if (A.state === 'thinking' || A.busy) return;
     const v = $('#ask-in').value.trim();
     if (v) A.res?.proposals?.length ? replyToBooking({text:v}, A.epoch) : askSend({ text: v });
     return;

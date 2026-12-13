@@ -21,7 +21,7 @@ import { subscribe, emit } from '../events.js';
 import { alertRow, staffAlert } from '../notices.js';
 import { detectRedFlag } from '../safety.js';
 import { speechToText } from '../sarvam.js';
-import { assistantInput, assistantTurn, staffVoiceResponse } from '../assistant.js';
+import { assistantInput, assistantTurn, staffVoiceResponse, takeStaffSpeech } from '../assistant.js';
 import { speechLocale } from '../assistant-language.js';
 import { seed } from '../seed.js';
 import { todayISO, addDaysISO, label12, dayLabel } from '../time.js';
@@ -265,6 +265,8 @@ function consultData(id, staff, markGlance = true) {
   const notes = all('SELECT n.*, s.name AS author FROM notes n LEFT JOIN staff s ON s.id = n.author_id WHERE n.patient_id = ? ORDER BY n.created_at DESC LIMIT 10', a.patient_id);
   const uploads = all('SELECT id, kind, title, mime, size, transcript, source, created_by, created_at, opened_at FROM uploads WHERE patient_id = ? ORDER BY created_at DESC', a.patient_id);
   const lastRx = one(`SELECT * FROM prescriptions WHERE patient_id = ? AND status IN ('approved','superseded') AND appointment_id != ? ORDER BY approved_at DESC LIMIT 1`, a.patient_id, id);
+  const canPrescribe = staff.doctor_id === a.doctor_id;
+  const rx = RX.currentRx(id);
   return {
     appointment: { ...a, wait: S.waitFor(id) },
     patient: { id: p.id, name: p.name, age: p.age, gender: p.gender, lang: p.lang, langName: LANG_EN[p.lang], phoneLast4: p.phone?.slice(-4), conditions: p.conditions, allergies: p.allergies, allergies_status: p.allergies_status, medicines: json(p.medicines, []), langPendingReview: !!PENDING_REVIEW[p.lang] },
@@ -277,8 +279,8 @@ function consultData(id, staff, markGlance = true) {
     notes,
     uploads,
     lastRx: lastRx ? { ...RX.shape(lastRx), doctor: one('SELECT name FROM doctors WHERE id = ?', lastRx.doctor_id).name } : null,
-    rx: RX.currentRx(id),
-    canPrescribe: staff.doctor_id === a.doctor_id,
+    rx: canPrescribe ? rx : { ...rx, draft: null, versions: rx.versions.filter((version) => version.status !== 'draft') },
+    canPrescribe,
     updates: patientUpdates(a.patient_id, history[0] ? `${history[0].date}T00:00:00` : null),
     recording: CS.current(a.id),
   };
@@ -295,6 +297,7 @@ r.post('/consult/:id/call', requireStaff('doctor', 'owner'), wrap((req, res) => 
 r.post('/consult/:id/rx/draft', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.ensureDraft(Number(req.params.id), req.staff) })));
 r.post('/consult/:id/rx/same', requireStaff('doctor', 'owner'), wrap((req, res) => res.json(RX.sameAsLast(Number(req.params.id), req.staff))));
 r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
+  RX.prescribingVisit(Number(req.params.id), req.staff);
   let text = req.body?.text;
   let stt = null;
   if (Buffer.isBuffer(req.body)) {
@@ -310,14 +313,14 @@ r.post('/consult/:id/rx/dictate', requireStaff('doctor', 'owner'), express.raw({
   res.json({ ...out, heard: text, sttMs: stt?.ms ?? null });
 }));
 r.put('/rx/:id', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.saveDraft(Number(req.params.id), req.body, req.staff) })));
-r.post('/rx/:id/approve', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.approve(Number(req.params.id), req.staff) })));
+r.post('/rx/:id/approve', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ rx: RX.approve(Number(req.params.id), req.staff, { revision: req.body?.revision }) })));
 r.get('/rx/:id/issues', requireStaff('doctor', 'owner'), wrap((req, res) => res.json({ issues: RX.approvalIssues(RX.staffPrescription(Number(req.params.id), req.staff)) })));
 r.post('/rx/:id/play', staffAny, wrap((req, res) => {
   RX.staffPrescription(Number(req.params.id), req.staff);
   RX.recordPlay(Number(req.params.id), 'desk');
   res.json({ ok: true });
 }));
-r.get('/drugs', staffAny, (req, res) => res.json({ drugs: RX.drugSuggestions(req.query.q) }));
+r.get('/drugs', staffAny, (req, res) => res.json({ drugs: RX.drugSuggestions(req.query.q, req.staff.clinic_id) }));
 
 // ---------- Consented consultation recording → reviewed draft (doctor only, own patient) ----------
 const docOnly = requireStaff('doctor', 'owner');
@@ -369,7 +372,7 @@ r.post('/bills/:id/issue', deskOrOwner, wrap((req, res) => res.json({ bill: BILL
 r.post('/bills/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidBill(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
 r.post('/bills/:id/payments', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.recordPayment(Number(req.params.id), req.staff.clinic_id, req.body, req.staff) })));
 r.post('/payments/:id/verify', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.verifyPayment(Number(req.params.id), req.staff.clinic_id, req.staff) })));
-r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff) })));
+r.post('/payments/:id/void', deskOrOwner, wrap((req, res) => res.json({ bill: BILL.voidPayment(Number(req.params.id), req.staff.clinic_id, req.body.reason, req.staff, { pendingOnly: req.body.pendingOnly === true }) })));
 r.get('/bills/:id/receipt', deskOrOwner, wrap((req, res) => res.json({ receipt: BILL.receiptText(Number(req.params.id), req.staff.clinic_id) })));
 r.get('/billing/visits', deskOrOwner, (req, res) => {
   const date = dateParam(req.query.date);
@@ -568,10 +571,15 @@ r.post('/voice/topup-request', ownerOnly, wrap((req, res) => {
   requestVoiceTopup(req.staff.clinic_id, req.staff);
   res.json(clinicVoice(req.staff.clinic_id, { owner: true }));
 }));
+const speechSession = (req) => req.query.audio === 'deferred' ? readCookie(req, 'bd_staff') : null;
+r.post('/voice/speech/:ticket', staffAny, wrap(async (req, res) => {
+  res.json(await takeStaffSpeech(req.params.ticket, req.staff, readCookie(req, 'bd_staff')));
+}));
 r.get('/voice/examples', staffAny, (req, res) => res.json({ examples: VA.examplesFor(req.staff.role, !!req.staff.doctor_id) }));
 r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
+  input.speechSession = speechSession(req);
   let context = req.body?.ctx || {};
   if (Buffer.isBuffer(req.body)) {
     if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
@@ -579,22 +587,24 @@ r.post('/voice/command', staffAny, express.raw({ type: 'audio/*', limit: '6mb' }
     try { context = JSON.parse(decodeURIComponent(req.headers['x-ctx'] || '%7B%7D')) || {}; } catch { context = {}; }
   }
   const out = await assistantTurn({ kind: 'staff', staff: req.staff, context }, input);
-  const locale = speechLocale(input.text, input.sttLang);
+  input.previousLang = req.query.lang;
+  const locale = speechLocale(input.text, input.sttLang, input.previousLang);
   if (out.id) VA.commandLanguage(req.staff, out.id, locale);
   res.json(await staffVoiceResponse({ ...out, sttMs: input.sttMs }, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
 }));
-r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id) }))));
+r.post('/voice/command/:id/choose', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.choose(req.staff, req.params.id, req.body.slot, req.body.value), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id), speechSession: speechSession(req) }))));
 r.post('/voice/command/:id/reply', staffAny, express.raw({ type: 'audio/*', limit: '4mb' }), wrap(async (req, res) => {
   if (Buffer.isBuffer(req.body) || !demoGuestAllowed(req.staff.clinic_id)) requireAssistantCredit(req.staff.clinic_id);
   const input = await assistantInput(req.body, req.staff.clinic_id);
+  input.speechSession = speechSession(req);
   if (input.providerDown) return res.json({ status: 'unclear', message: 'Speech service unavailable. Please type it.', providerDown: true });
   input.previousLang = VA.commandLanguage(req.staff, req.params.id);
   const out = await assistantTurn({ kind: 'staff', staff: req.staff, jobId: req.params.id }, input);
   const locale = speechLocale(input.text, input.sttLang, input.previousLang);
-  VA.commandLanguage(req.staff, req.params.id, locale);
-  res.json(await staffVoiceResponse(out, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
+  VA.commandLanguage(req.staff, out.id || req.params.id, locale);
+  res.json(await staffVoiceResponse({ ...out, sttMs: input.sttMs }, req.staff, Buffer.isBuffer(req.body) || req.query.voice === '1', input));
 }));
-r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.confirm(req.staff, req.params.id), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id) }))));
+r.post('/voice/command/:id/confirm', staffAny, wrap(async (req, res) => res.json(await staffVoiceResponse(await VA.confirm(req.staff, req.params.id), req.staff, req.query.voice === '1', { previousLang: VA.commandLanguage(req.staff, req.params.id), speechSession: speechSession(req) }))));
 r.post('/voice/command/:id/cancel', staffAny, (req, res) => res.json(VA.cancel(req.staff, req.params.id)));
 
 // ---------- Check-in (booked vs physically present) ----------

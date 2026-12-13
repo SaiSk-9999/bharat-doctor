@@ -86,6 +86,29 @@ test('partial, mixed-method payments add up correctly; never over-collect past t
   assert.equal(b.outstandingPaise, 0);
 });
 
+test('payment revision is idempotent through verify, reserves pending amounts and rejects stale writers', () => {
+  fresh();
+  const draft = B.ensureDraft(apptId, CLINIC, DESK);
+  B.setItems(draft.id, CLINIC, [{ name: 'Consultation', unitPricePaise: 10000 }], DESK);
+  const issued = B.issueBill(draft.id, CLINIC, DESK);
+  const first = { amountPaise: 4000, method: 'cash', expectedRevision: issued.paymentRevision };
+  const pending = B.recordPayment(issued.id, CLINIC, first, DESK);
+  assert.deepEqual(B.recordPayment(issued.id, CLINIC, first, DESK).payments, pending.payments);
+  assert.equal(pending.pendingPaise, 4000);
+  assert.equal(pending.availablePaise, 6000);
+  assert.throws(() => B.recordPayment(issued.id, CLINIC, { ...first, amountPaise: 2000 }, DESK), { code: 'payment_changed' });
+  assert.throws(() => B.recordPayment(issued.id, CLINIC, { amountPaise: 7000, method: 'upi' }, DESK), { code: 'payment_balance' });
+  assert.throws(() => B.recordPayment(issued.id, CLINIC, { amountPaise: 4000, method: 'cash' }, DESK), { code: 'duplicate_payment' });
+  const verified = B.verifyPayment(pending.payments[0].id, CLINIC, OWNER);
+  assert.deepEqual(B.recordPayment(issued.id, CLINIC, first, DESK).payments, verified.payments);
+  assert.throws(() => B.voidPayment(verified.payments[0].id, CLINIC, 'test', DESK, { pendingOnly: true }), { code: 'payment_changed' });
+  const second = B.recordPayment(issued.id, CLINIC, { amountPaise: 4000, method: 'cash', expectedRevision: verified.paymentRevision }, DESK);
+  const cancelled = B.voidPayment(second.payments[1].id, CLINIC, 'Fictional cancellation', DESK, { pendingOnly: true });
+  assert.equal(cancelled.payments[1].status, 'voided');
+  assert.equal(cancelled.availablePaise, 6000);
+  assert.equal(B.dailyTotals(todayISO(), CLINIC).collectedPaise, 4000);
+});
+
 test('voiding a payment reverses it without deleting the record (audit trail kept)', () => {
   fresh();
   const draft = B.ensureDraft(apptId, CLINIC, DESK);

@@ -124,3 +124,15 @@ test('patient Ask: records only, no advice, danger signs escalate', async () => 
   assert.equal(urgent.status, 'urgent');
   assert.ok(one("SELECT 1 FROM staff_alerts WHERE type = 'urgent_update'"));
 });
+
+test('staff delay correction replaces the old preview without executing it', async () => {
+  const original = await VA.command(DESK, 'Dr. Rao will be 30 minutes late');
+  assert.equal(original.status, 'preview');
+  const revised = await VA.reply(DESK, original.id, 'No, make it 15 minutes');
+  assert.equal(revised.status, 'preview');
+  assert.notEqual(revised.id, original.id);
+  assert.match(revised.title, /15 min late/);
+  assert.equal((await VA.confirm(DESK, original.id)).status, 'expired');
+  assert.equal((await VA.confirm(FATIMA, revised.id)).status, 'expired');
+  assert.equal((await VA.cancel(DESK, revised.id)).status, 'cancelled');
+});

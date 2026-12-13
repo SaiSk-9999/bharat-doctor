@@ -1,3 +1,5 @@
+import './learn.js';
+import { openCommand } from './command.js';
 // Staff workspace shell: sign-in, role navigation, live updates, alerts.
 import { guide } from './role-guide.js';
 import { brandMark, brandLockup, voiceWave } from './voice-visual.js';
@@ -232,6 +234,7 @@ function shell() {
           <button type="button" class="btn ghost icon mobile-menu" data-act="menu" aria-label="Open all clinic tools">${ic('queue')}</button>
           <div class="grow" style="min-width:0"><div class="workspace-kicker">${roleTitle(app.me.role)} workspace</div><h1 id="view-title">…</h1><div class="sub" id="view-sub"></div></div>
           <div id="cmd" class="cmd-host"></div>
+          <button class="btn ghost sm" type="button" data-bd-learn="${app.me.role}" aria-haspopup="dialog" aria-label="Help &amp; Learn">${ic('help','s')}<span class="hide-sm">Help &amp; Learn</span></button>
           <span class="live" id="live" title="Live updates"><span class="pulse"></span><span class="hide-sm">Live clinic</span></span>
           ${app.me.role !== 'doctor' ? html`<button class="btn primary sm hide-desktop" data-act="register" id="reg-top">${ic('userPlus', 's')}<span class="hide-sm">Register</span></button>` : ''}
           <button class="btn ghost icon sm" data-act="logout" aria-label="Sign out" id="logout-top">${ic('logout', 's')}</button>
@@ -268,10 +271,10 @@ function shell() {
           <button class="rail-assistant" data-assistant-menu><span class="rail-agent-icon">${brandMark()}</span><span class="grow"><b>Bharat Doctor</b><small>${roleTitle(app.me.role)} assistant</small></span></button>
           ${groups()}${kioskLink()}
         </nav>`, { label: 'All clinic tools' });
-      dlg.el.querySelector('[data-assistant-menu]').addEventListener('click', () => { dlg.close(); import('./command.js').then(m => m.openCommand(true)); });
+      dlg.el.querySelector('[data-assistant-menu]').addEventListener('click', () => { dlg.close(); openCommand(true); });
       dlg.el.querySelectorAll('a').forEach(a => a.setAttribute('data-close',''));
     },
-    assistant: () => import('./command.js').then((m) => m.openCommand(true)),
+    assistant: () => openCommand(true),
     register: () => openRegister(),
     logout: async () => {
       await api('/api/staff/logout', { method: 'POST' }).catch(() => {});
@@ -337,6 +340,7 @@ export function setTitle(title, sub = '') {
 }
 
 const refreshView = debounce((evt) => current?.onChange?.(evt), 200);
+document.addEventListener('bd:assistant-record-saved', () => refreshView({type:'appointments'}));
 async function onLive(evt) {
   if (evt.type === 'voiceCredits' || evt.type === 'resync') refreshVoiceStatus();
   if (evt.type === 'reset') return location.reload();

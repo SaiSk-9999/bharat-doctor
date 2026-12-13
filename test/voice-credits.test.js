@@ -92,7 +92,10 @@ test('spoken booking requires explicit selection then confirmation in supported 
     assert.equal(spokenBookingChoice(token,{count:3,selected:null}).kind,'unclear');
     assert.equal(spokenBookingChoice(token,{count:3,selected:0}).kind,'confirm');
   }
-  for(const token of ['not yes','yes but tomorrow','medicine number one','second']) assert.equal(spokenBookingChoice(token,{count:3,selected:0}).kind,'unclear');
+  for(const token of ['not yes','yes but tomorrow','medicine number one']) assert.equal(spokenBookingChoice(token,{count:3,selected:0}).kind,'unclear');
+  assert.deepEqual(spokenBookingChoice('second',{count:3,selected:0}),{kind:'select',index:1});
+  assert.deepEqual(spokenBookingChoice('No, actually third',{count:3,selected:1}),{kind:'select',index:2});
+  assert.equal(spokenBookingChoice('yes?',{count:3,selected:1}).kind,'unclear');
   assert.equal(spokenBookingChoice('third',{count:2,selected:null}).kind,'unclear');
   assert.equal(spokenBookingChoice('no',{count:2,selected:0}).kind,'cancel');
 });

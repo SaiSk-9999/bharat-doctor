@@ -1,9 +1,10 @@
 // Play provider audio when available, otherwise use on-device synthesis.
 // Cancellation prevents playback or microphone restart after a role change.
 export function createSpeechPlayer() {
-  let epoch=0, active=null;
+  let epoch=0, active=null, watchdog;
   function stop() {
     epoch++;
+    clearTimeout(watchdog);
     if(active){active.pause();active=null;}
     window.speechSynthesis?.cancel();
   }
@@ -12,7 +13,8 @@ export function createSpeechPlayer() {
     if(!text)return;
     const id=epoch;
     let fallbackUsed=false,finished=false;
-    const ended=()=>{if(epoch===id&&!finished){finished=true;onEnd?.();}};
+    const ended=()=>{if(epoch===id&&!finished){finished=true;stop();onEnd?.();}};
+    watchdog=setTimeout(ended,35000);
     const fallback=()=>{
       if(epoch!==id||fallbackUsed)return;
       fallbackUsed=true;

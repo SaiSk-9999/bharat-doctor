@@ -4,14 +4,14 @@ import { speechLocale } from './assistant-language.js';
 // skips anything already known, and safety rules run on every utterance first.
 import crypto from 'node:crypto';
 import { one, all, track } from './db.js';
-import { t, en, whenSpoken, detectLang, LANGS } from './lang.js';
+import { t, en, whenSpoken, phoneEndingSpoken, detectLang, LANGS } from './lang.js';
 import { detectRedFlag, wantsHuman, asksAdvice } from './safety.js';
 import { understand, digitsFrom, isBareYesNo } from './understand.js';
 import { peopleOnPhone, patientCard, medList, registerVisit, validPhone } from './patients.js';
-import { activeDoctors, isWorkingDay, AppError } from './schedule.js';
+import { activeDoctors, isWorkingDay, earliestAny, nextFree, AppError } from './schedule.js';
 import { createHandoff } from './auth.js';
 import { staffAlert } from './notices.js';
-import { todayISO, addDaysISO } from './time.js';
+import { todayISO, addDaysISO, nowHHMM } from './time.js';
 import { clinicRow } from './clinic.js';
 
 const sessions = new Map();
@@ -71,6 +71,7 @@ export function view(s, reply, extra = {}) {
     returning: s.returning,
     unsure: s.unsure,
     typeMode: !!s.typeMode,
+    slot: s.step === 'readback' ? s.slot : undefined,
     people: s.step === 'person' ? (s.people || []).map((p) => ({ id: p.id, name: p.name })) : undefined,
     doctors: s.step === 'doctor' ? doctorsToday(s.clinicId) : undefined,
     lastDoctor: s.step === 'sameDoctor' ? s.lastDoctor : undefined,
@@ -131,7 +132,7 @@ async function ask(s, step) {
   s.typeMode = false;
   switch (step) {
     case 'phone': return view(s, say(s, 'phone'));
-    case 'phone_confirm': return view(s, say(s, 'phoneConfirm', { last4: String(s.fields.phone || '').slice(-4).split('').join(' ') }));
+    case 'phone_confirm': return view(s, say(s, 'phoneConfirm', { last4: phoneEndingSpoken(s.fields.phone, s.lang) }));
     case 'person': return view(s, say(s, 'whoIsPatient'));
     case 'name': return view(s, say(s, 'name'));
     case 'complaint':
@@ -146,17 +147,37 @@ async function ask(s, step) {
       return view(s, say(s, 'doctor', { doctors: docs.map((d) => d.name).join(', ') }));
     }
     case 'readback': {
+      if (s.mode === 'kiosk') {
+        s.slot = kioskSlot(s);
+        if (!s.slot) throw new AppError('no_slot', 'No appointment is available. Please ask the front desk.', 409);
+      }
       // If they said the duration inside their complaint, their own words already contain it.
       const v = readbackVars(s);
-      const short = s.lang !== 'en-IN' && s.fields.complaint_said && s.fields.durationInComplaint;
+      const short = s.mode !== 'kiosk' && s.lang !== 'en-IN' && s.fields.complaint_said && s.fields.durationInComplaint;
       if (s.returning && !s.returningMedsChanged) {
-        return view(s, say(s, 'readbackVisit', { name: v.name, complaint: short || !s.fields.duration ? v.complaint : `${v.complaint}, ${v.duration}` }));
+        return readback(s, 'readbackVisit', { name: v.name, complaint: short || !s.fields.duration ? v.complaint : `${v.complaint}, ${v.duration}` });
       }
-      return view(s, say(s, short ? 'readbackShort' : 'readback', v));
+      return readback(s, short ? 'readbackShort' : 'readback', v);
     }
     case 'correct': return view(s, say(s, 'correct'));
     default: throw new Error(`no step ${step}`);
   }
+}
+
+function kioskSlot(s) {
+  const today = todayISO();
+  const chosen = Number(s.fields.doctorId);
+  const next = chosen ? { ...nextFree(chosen, today, nowHHMM()), doctorId: chosen } : earliestAny(today, s.clinicId);
+  if (!next?.date) return null;
+  const doctor = activeDoctors(s.clinicId).find(d => d.id === next.doctorId);
+  if (!doctor) return null;
+  return { ...next, doctor: doctor.name, when: whenSpoken(next.date, next.time, s.lang, today, addDaysISO(today, 1)) };
+}
+
+function readback(s, key, vars) {
+  const reply = say(s, key, vars);
+  if (s.slot) reply.text = t('kioskSlot', s.lang, s.slot) + ' ' + reply.text;
+  return view(s, reply);
 }
 
 // The read-back template already adds "since" (నుంచి / से / ಇಂದ); avoid saying it twice.
@@ -231,7 +252,11 @@ async function handle(s, text, value) {
     }
     case 'phone': {
       const digits = value != null ? String(value).replace(/\D/g, '') : (await understand('phone', text, ctx)).value;
-      if (!validPhone(digits)) return unclear(s);
+      if (!validPhone(digits)) {
+        s.fails.phone = (s.fails.phone || 0) + 1;
+        if (s.fails.phone >= FAIL_TO_TYPE) s.typeMode = true;
+        return view(s, say(s, 'phoneRetry'));
+      }
       f.phone = digits;
       // Spoken digits are error-prone: confirm them. Digits tapped on the keypad were already seen.
       if (value == null) return ask(s, 'phone_confirm');
@@ -356,7 +381,14 @@ async function handle(s, text, value) {
     }
     case 'readback': {
       const r = value != null ? { intent: value } : await understand('readback', text, ctx);
-      if (r.intent === 'yes') return finalize(s);
+      if (r.intent === 'yes') {
+        if (s.mode === 'kiosk') {
+          const latest = kioskSlot(s);
+          if (!latest || !s.slot || latest.doctorId !== s.slot.doctorId ||
+              latest.date !== s.slot.date || latest.time !== s.slot.time) return ask(s, 'readback');
+        }
+        return finalize(s, { useReviewedSlot: s.mode === 'kiosk' });
+      }
       if (r.intent === 'no') {
         if (r.updates && Object.keys(r.updates).length) { applyUpdates(s, r.updates); return ask(s, 'readback'); }
         return ask(s, 'correct');
@@ -442,13 +474,14 @@ const visitInput = (s) => {
   };
 };
 
-function finalize(s) {
+function finalize(s, { useReviewedSlot = false } = {}) {
   if (s.mode === 'desk') {
     s.done = true;
     s.outcome = 'filled';
     return view(s, null, { form: visitInput(s) });
   }
-  const { appointment } = registerVisit(visitInput(s), { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
+  const reviewed = useReviewedSlot ? { doctorId: s.slot.doctorId, date: s.slot.date, time: s.slot.time } : {};
+  const { appointment } = registerVisit({ ...visitInput(s), ...reviewed }, { name: 'Bharat Doctor (voice check-in)', role: 'kiosk', clinic_id: s.clinicId });
   track('intake', { role: 'kiosk', clinicId: s.clinicId, outcome: 'booked', ms: Date.now() - s.createdAt, meta: { returning: s.returning, helped: !!s.helped, typed: !!s.typeMode, lang: s.lang } });
   const handoff = createHandoff(appointment.patient_id, appointment.id);
   s.done = true;

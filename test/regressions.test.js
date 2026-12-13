@@ -59,8 +59,45 @@ test('BD-066: dictation never fills in an unsaid duration or dose', () => {
   const items = rulesDictation('Metformin 500 twice daily').items;
   const m = items.find((i) => /metformin/i.test(i.drug));
   assert.equal(m.days, null);
+  assert.equal(m.dose_pattern, '');
   assert.ok(m.missing.includes('days'));
   assert.ok(approvalIssues({ items, advice: '' }).length > 0, 'approval blocked until days are set');
+});
+
+test('prescription dictation preserves the full medicine name and records unscheduled frequency as evidence', () => {
+  const input = 'Demo tablet, one tablet once daily for three days. Demo use only.';
+  const draft = rulesDictation(input);
+  assert.equal(draft.items.length, 1);
+  const [item] = draft.items;
+  assert.equal(item.drug, 'Demo tablet');
+  assert.equal(item.evidence.drug, 'Demo tablet');
+  assert.equal(item.evidence.frequency, 'once daily');
+  assert.equal(item.evidence.days, 'three days');
+  assert.equal(item.dose_pattern, '');
+  assert.equal(item.food, null);
+  assert.equal(item.quantity, null);
+  assert.equal(item.days, 3);
+  assert.equal(draft.advice, 'Demo use only');
+  const spoken = rulesDictation('Demo tablet, one tablet once daily for three days, demo use only.');
+  assert.equal(spoken.advice, 'demo use only', 'preserve advice even when STT uses a comma');
+  assert.equal(spoken.items[0].drug, 'Demo tablet');
+  assert.ok(approvalIssues(draft).some((issue) => issue.field === 'dose_pattern'));
+  assert.equal(rulesDictation('Demo tablet').items[0].days, null);
+});
+
+test('conditional, ambiguous and corrected dictation cannot silently substitute an instruction', () => {
+  for (const text of ['Demo tablet in the morning for two to three days', 'Demo tablet 1-0-0 or 0-0-1 for 3 days', 'Demo tablet one tablet at night if needed']) {
+    const [item] = rulesDictation(text).items;
+    assert.equal(item.dose_pattern, '', text);
+    assert.equal(item.days, null, text);
+    assert.equal(item.unsure, true, text);
+  }
+  const draft = rulesDictation('Demo tablet 1-0-0 for three days. Correction: Demo tablet, one tablet at night for two days.');
+  assert.equal(draft.items.length, 1);
+  assert.equal(draft.items[0].drug, 'Demo tablet');
+  assert.equal(draft.items[0].dose_pattern, '0-0-1');
+  assert.equal(draft.items[0].days, 2);
+  assert.equal(draft.items[0].unsure, true);
 });
 
 test('BD-034: spoken Indic medicine names are normalised by rules', () => {

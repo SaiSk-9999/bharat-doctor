@@ -12,7 +12,7 @@ globalThis.fetch=async(url,opts)=>{
   if(String(url).startsWith('https://api.sarvam.ai/')){
     calls.push(String(url));
     if(String(url).endsWith('/speech-to-text'))return new Response(JSON.stringify({transcript:'Book a routine check-up for fictional patient Asha Demo.',language_code:'en-IN'}));
-    assert.equal(JSON.parse(opts.body).target_language_code,'en-IN');
+    assert.equal(JSON.parse(opts.body).language_code,'en-IN');
     return new Response(JSON.stringify({audios:['UklGRgAAAAA=']}));
   }
   return realFetch(url,opts);

@@ -11,7 +11,7 @@ const server=app.listen(0),realFetch=fetch;
 let transcript='',language='en-IN',ttsLang;
 globalThis.fetch=async(url,opts)=>{
   if(String(url).endsWith('api.sarvam.ai/speech-to-text'))return new Response(JSON.stringify({transcript,language_code:language}));
-  if(String(url).endsWith('api.sarvam.ai/text-to-speech')){ttsLang=JSON.parse(opts.body).target_language_code;return new Response(JSON.stringify({audios:['UklGRgAAAAA=']}));}
+  if(String(url).endsWith('api.sarvam.ai/text-to-speech')){ttsLang=JSON.parse(opts.body).language_code;return new Response(JSON.stringify({audios:['UklGRgAAAAA=']}));}
   return realFetch(url,opts);
 };
 test.after(()=>{globalThis.fetch=realFetch;server.close();});
@@ -48,9 +48,12 @@ test('natural requests and speech-only fictional OPD role transitions with expli
   d=await say('She is here');assert.equal(d.state.proposed.kind,'arrival');
   d=await say('हाँ हाँ','hi-IN');assert.ok(d.state.appointment.checkedIn);
   d=await say('The doctor is running late');assert.equal(d.state.proposed.kind,'delay');
+  d=await say('No, make it 15 minutes');assert.equal(d.state.proposed.minutes,15);assert.equal(d.state.delay,null);
+  d=await say('Actually 30 minutes');assert.equal(d.state.proposed.minutes,30);assert.equal(d.state.delay,null);
   d=await say('Yes Yes');assert.equal(d.state.delay.moved.length,3);
   d=await say('Next role');assert.equal(d.state.stage,'doctor');
-  d=await say('Prescribe Paracetamol 500 mg twice daily for three days after food. Rest.');assert.equal(d.state.proposed.kind,'rx-review');assert.equal(d.state.rx.status,'draft');
+  d=await say('Prescribe Paracetamol 500 mg twice daily for three days after food. Rest.');assert.equal(d.state.proposed,null);assert.equal(d.state.rx.status,'draft');assert.equal(d.state.rx.items[0].dose_pattern,'');
+  d=await say('Correction: Paracetamol 500 mg 1-0-1 for three days after food. Rest.');assert.equal(d.state.proposed.kind,'rx-review');assert.equal(d.state.rx.status,'draft');
   d=await say('Approve prescription');assert.equal(d.state.rx.status,'draft');
   d=await say('yes but do not approve');assert.equal(d.state.rx.status,'draft');
   d=await say('అవును అవును','te-IN');assert.equal(d.state.rx.status,'approved');assert.ok(d.state.note);

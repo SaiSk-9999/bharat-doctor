@@ -11,11 +11,11 @@ const server=app.listen(0),realFetch=fetch;
 let speech='ఆవిడకి డాక్టర్ దగ్గరకి అపాయింట్మెంట్ ఇవ్వండి',language='te-IN',audioLang;
 globalThis.fetch=async(url,opts)=>{
   if(String(url).endsWith('api.sarvam.ai/speech-to-text'))return new Response(JSON.stringify({transcript:speech,language_code:language}));
-  if(String(url).endsWith('api.sarvam.ai/text-to-speech')){audioLang=JSON.parse(opts.body).target_language_code;return new Response(JSON.stringify({audios:['UklGRgAAAAA=']}));}
+  if(String(url).endsWith('api.sarvam.ai/text-to-speech')){audioLang=JSON.parse(opts.body).language_code;return new Response(JSON.stringify({audios:['UklGRgAAAAA=']}));}
   if(String(url).endsWith('/chat/completions')){
     const input=JSON.parse(JSON.parse(opts.body).messages[1].content);
     let result;
-    if(input.utterance)result={english:'Can you book an appointment for her?',language:'te-IN'};
+    if(input.utterance)result={english:'Can you book an appointment for her?',language:'en-IN'};
     else result={reply:'ఆశ కోసం '+input.reply};
     return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));
   }
@@ -27,6 +27,6 @@ test('provider language is retained through translation, booking and spoken repl
   const start=await fetch(base+'/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   const cookie=start.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
   async function call(){const r=await fetch(base+'/turn',{method:'POST',headers:{cookie,'Content-Type':'audio/wav'},body:Buffer.from('fictional speech')});const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;}
-  let d=await call();assert.equal(d.state.proposed.kind,'booking');assert.equal(d.lang,'te-IN');assert.equal(audioLang,'te-IN');assert.match(d.reply,/ఆశ/);
+  let d=await call();assert.equal(d.state.proposed.kind,'booking');assert.equal(d.lang,'te-IN');assert.equal(audioLang,'te-IN');assert.match(d.reply,/మీరా/);
   speech='అవును';d=await call();assert.ok(d.state.appointment);assert.equal(d.lang,'te-IN');assert.equal(audioLang,'te-IN');
 });

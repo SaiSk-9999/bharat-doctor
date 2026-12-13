@@ -183,7 +183,7 @@ function sinceLast() {
 }
 
 // ---------- Prescription composer ----------
-const FORMS = [['tab', 'Tab'], ['cap', 'Cap'], ['syrup', 'Syrup'], ['drops', 'Drops'], ['cream', 'Cream'], ['inj', 'Inj'], ['other', 'Other']];
+const FORMS = [['', 'Unspecified'], ['tab', 'Tab'], ['cap', 'Cap'], ['syrup', 'Syrup'], ['drops', 'Drops'], ['cream', 'Cream'], ['inj', 'Inj'], ['other', 'Other']];
 const COUNTS = ['0', '0.5', '1', '2'];
 const CL = { 0: '0', 0.5: '½', 1: '1', 2: '2' };
 
@@ -212,6 +212,7 @@ function drawRx() {
         : dictation.state === 'error' ? html`<span class="grow small" style="color:var(--critical)">${dictation.err}</span><button class="btn ghost sm" data-act="cancelDictation">OK</button>`
         : html`<span class="grow small">${ic('ear', 's')} Heard: “${dictation.heard}”</span><button class="btn ghost sm" data-act="cancelDictation">${ic('x', 's')}</button>`}</div>` : ''}
       ${!rx && !items.length ? html`<div class="empty" style="padding:20px 10px">${ic('pill')}<h3>Start the prescription</h3><p class="small">Dictate it, copy the last one, or add medicines by hand. Nothing is shared until you approve.</p></div>` : ''}
+      ${rx?.dictation ? html`<details class="small"><summary>Original dictation</summary><p style="white-space:pre-wrap">${rx.dictation}</p></details>` : ''}
       ${items.map((it, k) => itemView(it, k))}
       ${rx ? html`
         <div class="field"><label for="rx-advice">Advice</label><textarea id="rx-advice" class="input" data-rx="advice" placeholder="e.g. Walk 30 minutes daily">${rx.advice || ''}</textarea></div>
@@ -231,20 +232,22 @@ function itemView(it, k) {
   const c = it.dose_pattern ? String(it.dose_pattern).split('-') : ['', '', ''];
   return html`<div class="rx-item ${it.unsure ? 'unsure' : ''} ${issues.some((x) => x.index === k) ? 'err' : ''}" data-k="${k}">
     <div class="r1"><span class="tok" style="background:var(--line);color:var(--ink)">${k + 1}</span>
-      <select class="input" style="width:82px" data-item="form" data-k="${k}" aria-label="Form">${FORMS.map(([v, l]) => html`<option value="${v}" ${it.form === v ? 'selected' : ''}>${l}</option>`)}</select>
+      <select class="input" style="width:82px" data-item="form" data-k="${k}" aria-label="Form">${FORMS.map(([v, l]) => html`<option value="${v}" ${(it.form || '') === v ? 'selected' : ''}>${l}</option>`)}</select>
       <input class="input grow" data-item="drug" data-k="${k}" value="${it.drug}" placeholder="Medicine" list="rx-drugs" aria-label="Medicine name" autocomplete="off">
       <input class="input" style="width:76px" data-item="strength" data-k="${k}" value="${it.strength}" placeholder="mg" aria-label="Strength" autocomplete="off">
       <button class="btn ghost icon sm" data-act="rmItem" data-k="${k}" aria-label="Remove ${it.drug || 'medicine'}">${ic('trash', 's')}</button></div>
-    ${it.unsure ? html`<div class="unsure-note">${ic('alert', 's')} Unclear when spoken${it.heard ? html` (“${it.heard}”)` : ''}.
+    ${it.heard ? html`<details class="xs muted"><summary>Dictation evidence</summary><p>“${it.heard}”</p>${Object.entries(it.evidence || {}).map(([field, quote]) => html`<div>${({ drug: 'Medicine', strength: 'Strength', form: 'Form', dose_pattern: 'Dose and schedule', frequency: 'Frequency', food: 'Food timing', days: 'Duration' })[field]}: “${quote}”</div>`)}</details>` : ''}
+    ${it.unsure ? html`<div class="unsure-note">${ic('alert', 's')} Check the medicine name and any corrections against the dictation.
       ${it.alternatives?.length ? html`Did you mean ${it.alternatives.map((alt) => html`<button class="chip-btn" style="min-height:28px;padding:2px 10px" data-act="alt" data-k="${k}" data-v="${alt}">${alt}</button>`)}?` : ''}
       <button class="btn sm" data-act="sure" data-k="${k}">${ic('check', 's')} Name is right</button></div>` : ''}
     <div class="r2">
       <div><div class="mini">Morning · Noon · Night</div><div class="dose">${[0, 1, 2].map((j) => html`<select class="input" data-dose="${j}" data-k="${k}" aria-label="${['Morning', 'Afternoon', 'Night'][j]} dose">${!it.dose_pattern ? html`<option value="" selected>?</option>` : ''}${COUNTS.map((n) => html`<option value="${n}" ${c[j] !== '' && Number(c[j]) === Number(n) ? 'selected' : ''}>${CL[n]}</option>`)}</select>`)}</div></div>
-      <div><div class="mini">Food</div><select class="input" data-item="food" data-k="${k}" aria-label="Food timing"><option value="after" ${it.food === 'after' ? 'selected' : ''}>After food</option><option value="before" ${it.food === 'before' ? 'selected' : ''}>Before food</option><option value="any" ${it.food === 'any' ? 'selected' : ''}>Any time</option></select></div>
+      <div><div class="mini">Food</div><select class="input" data-item="food" data-k="${k}" aria-label="Food timing"><option value="" ${!it.food ? 'selected' : ''}>Unspecified</option><option value="after" ${it.food === 'after' ? 'selected' : ''}>After food</option><option value="before" ${it.food === 'before' ? 'selected' : ''}>Before food</option><option value="any" ${it.food === 'any' ? 'selected' : ''}>Any time</option></select></div>
       <div><div class="mini">Days</div><input class="input num ${!it.days ? 'invalid' : ''}" style="width:64px" data-item="days" data-k="${k}" value="${it.days ?? ''}" placeholder="?" inputmode="numeric" aria-label="Days"></div>
       <div><div class="mini">Qty${it.quantity_edited ? '' : ' (auto)'}</div><input class="input num" style="width:64px" data-item="quantity" data-k="${k}" value="${it.quantity ?? ''}" placeholder="—" inputmode="numeric" aria-label="Quantity"></div>
     </div>
-    ${it.missing?.length ? html`<div class="unsure-note" style="color:var(--critical)">${ic('alert', 's')} Not said in the dictation: ${it.missing.map((m) => ({ days: 'duration', dose_pattern: 'when to take it' })[m]).join(' and ')}. Set it before approving.</div>` : ''}</div>`;
+    ${!it.food ? html`<p class="xs muted">Food timing unspecified.</p>` : ''}
+    ${it.missing?.length ? html`<div class="unsure-note" style="color:var(--critical)">${ic('alert', 's')} Needs review: ${it.missing.map((m) => ({ days: 'duration', dose_pattern: 'dose and time of day' })[m]).join(' and ')}. Set it before approving.</div>` : ''}</div>`;
 }
 
 function approvedView(a) {
@@ -252,7 +255,7 @@ function approvedView(a) {
   return html`<div class="rx-h"><h3 class="grow">Prescription</h3><span class="rx-state approved">Approved v${a.version}</span></div>
     <div class="approved-box">
       <div class="banner success">${ic('checkCircle')}<div><b>Shared with ${data.patient.name.split(' ')[0]}.</b> Approved ${clock(a.approved_at)}. The app shows the prescription, a ${LANG_LABEL[a.voice_lang]} voice note and reminders.</div></div>
-      ${a.items.map((it, k) => html`<div class="small"><b>${k + 1}. ${it.drug} ${it.strength}</b> · <span class="num">${it.dose_pattern}</span> · ${it.food === 'any' ? 'any time' : `${it.food} food`} · ${it.days} days · qty ${it.quantity}</div>`)}
+      ${a.items.map((it, k) => html`<div class="small"><b>${k + 1}. ${it.drug} ${it.strength}</b> · <span class="num">${it.dose_pattern}</span> · ${it.food === 'any' ? 'any time' : it.food ? `${it.food} food` : 'food timing unspecified'} · ${it.days} days · qty ${it.quantity}</div>`)}
       ${a.advice ? html`<div class="small"><span class="muted">Advice:</span> ${a.advice}</div>` : ''}
       ${a.follow_up_date ? html`<div class="small"><span class="muted">Follow-up:</span> ${dateLabel(a.follow_up_date)}</div>` : ''}
       <div class="voice-chip">${ic('volume')}<div class="grow small">${voice}<div class="xs muted" style="margin-top:4px">${a.voice_text?.slice(0, 120)}…</div></div><button class="btn sm" data-act="playVoice">${ic('play', 's')} Play</button></div>
@@ -264,21 +267,33 @@ function approvedView(a) {
 
 // ---------- Editing (autosaved draft) ----------
 const scheduleSave = debounce(() => flushSave(), 600);
+let saveQueue = Promise.resolve();
 async function flushSave() {
-  if (!rx || rx.status !== 'draft') return;
+  if (!rx || rx.status !== 'draft') return null;
+  const snapshot = JSON.stringify(rx);
+  const draft = JSON.parse(snapshot);
   saveState = 'saving';
-  const s = $('#save-state', el);
-  if (s) s.textContent = 'Saving…';
+  const status = $('#save-state', el);
+  if (status) status.textContent = 'Saving…';
+  const pending = saveQueue.then(() => api(`/api/rx/${draft.id}`, { method: 'PUT', body: draft }));
+  saveQueue = pending.catch(() => {});
   try {
-    const out = await api(`/api/rx/${rx.id}`, { method: 'PUT', body: rx });
-    if (rx && out.rx.id === rx.id) rx.items = out.rx.items.map((x, i) => ({ ...x, quantity_edited: rx.items[i]?.quantity_edited ?? x.quantity_edited }));
+    const { rx: saved } = await pending;
+    if (rx?.id === saved.id && JSON.stringify(rx) === snapshot) rx = saved;
     saveState = 'saved';
-    const s2 = $('#save-state', el);
-    if (s2) s2.textContent = 'Saved';
-    $$('[data-item="quantity"]', el).forEach((inp) => { const it = rx.items[Number(inp.dataset.k)]; if (it && !it.quantity_edited && document.activeElement !== inp) inp.value = it.quantity; });
+    const text = $('#save-state', el);
+    if (text) text.textContent = 'Saved';
+    $$('[data-item="quantity"]', el).forEach((input) => {
+      const item = rx?.items[Number(input.dataset.k)];
+      if (item && !item.quantity_edited && document.activeElement !== input) input.value = item.quantity;
+    });
+    return saved;
   } catch (err) {
     saveState = 'error';
+    const text = $('#save-state', el);
+    if (text) text.textContent = 'Could not save';
     toastError(err);
+    return null;
   }
 }
 function onInput(e) {
@@ -289,7 +304,7 @@ function onInput(e) {
   if (t.dataset.item) {
     const it = rx.items[k];
     if (t.dataset.item === 'quantity') { it.quantity = Number(t.value) || 0; it.quantity_edited = true; } else if (t.dataset.item === 'days') { it.days = Number(t.value) || null; } else it[t.dataset.item] = t.value;
-    if (t.dataset.item === 'drug') it.unsure = it.unsure && t.value === it.drug;
+    // Dictated names keep their review flag until the clinician explicitly confirms the corrected name.
     issues = issues.filter((x) => x.index !== k);
     scheduleSave();
     if (e.type === 'input' && t.dataset.item === 'drug') suggest(t.value);
@@ -371,7 +386,7 @@ function drawRec() {
         <textarea id="rf-${k}" class="input" rows="1" data-recf="${k}" placeholder="Not stated">${x.value || ''}</textarea>${x.evidence ? html`<div class="xs faint rec-ev">“${x.evidence}”</div>` : ''}</div>`; })}</div>
       <div class="field"><label for="rf-note">Summary note</label><textarea id="rf-note" class="input" data-recf="__note" rows="2">${recUi.note ?? d.note ?? ''}</textarea></div>
       ${d.prescription?.length ? html`<div class="rec-rx"><h4 class="small strong">Medicines you dictated (${d.prescription.length})</h4>
-        ${d.prescription.map((it, k) => html`<label class="row rec-rx-i"><input type="checkbox" data-recrx="${k}" checked><span class="grow"><b>${it.drug} ${it.strength}</b> <span class="muted small">${it.dose_pattern || 'dose not said'} · ${it.days ? `${it.days} days` : 'days not said'}</span>${it.evidence ? html`<br><span class="xs faint">“${it.evidence}”</span>` : ''}</span><span class="src ${(SRC_TAG[it.source] || SRC_TAG.uncertain)[0]}">${(SRC_TAG[it.source] || SRC_TAG.uncertain)[1]}</span></label>`)}
+        ${d.prescription.map((it, k) => html`<label class="row rec-rx-i"><input type="checkbox" data-recrx="${k}" checked><span class="grow"><b>${it.drug} ${it.strength}</b> <span class="muted small">${it.dose_pattern || 'dose not said'} · ${it.days ? `${it.days} days` : 'days not said'}</span>${it.quote ? html`<br><span class="xs faint">“${it.quote}”</span>` : ''}</span><span class="src ${(SRC_TAG[it.source] || SRC_TAG.uncertain)[0]}">${(SRC_TAG[it.source] || SRC_TAG.uncertain)[1]}</span></label>`)}
         <button class="btn sm" data-act="recToRx">${ic('pill', 's')} Add ticked medicines to the prescription draft</button><p class="xs faint">They arrive marked “unclear” so you confirm each one before approving.</p></div>` : ''}
       <details class="rec-tr"><summary>Full transcript (${(s.segments || []).length} parts)</summary>${(s.segments || []).map((x) => html`<p>${x.text}</p>`)}</details>
       <div class="row wrap" style="gap:8px"><button class="btn primary" data-act="recSave">${ic('check', 's')} ${saved ? 'Update note' : 'Save clinical note'}</button><button class="btn ghost" data-act="recResume">${ic('mic', 's')} Record more</button></div>
@@ -613,9 +628,16 @@ const actions = {
     try { await saveFirst(); applyDictation(await api(`/api/consult/${currentId}/rx/dictate`, { method: 'POST', body: { text } })); } catch (err) { dictation = { state: 'error', err: err.message }; drawRx(); }
   },
   approve: (b) => busy(b, async () => {
-    await flushSave();
+    if (!rx || dictation.state === 'working' || dictation.state === 'listening') return;
+    const reviewed = await flushSave();
+    if (!reviewed || rx !== reviewed) return;
     try {
-      const out = await api(`/api/rx/${rx.id}/approve`, { method: 'POST' });
+      const result = await api(`/api/rx/${reviewed.id}/issues`);
+      if (result.issues.length) { issues = result.issues; drawRx(); $('.issues', el)?.scrollIntoView({ block: 'center' }); return; }
+      const snapshot = JSON.stringify(reviewed);
+      if (!(await confirmDialog({ title: 'Approve and share this prescription?', body: 'Confirm that you reviewed the medicine names, doses, schedule and instructions. This shares the approved version with the patient.', confirm: 'Approve and share' }))) return;
+      if (JSON.stringify(rx) !== snapshot) return toast('The prescription changed. Review it again.', 'error');
+      const out = await api(`/api/rx/${reviewed.id}/approve`, { method: 'POST', body: { revision: reviewed.revision } });
       issues = [];
       data = await api(`/api/consult/${currentId}`);
       rx = null;
@@ -643,7 +665,7 @@ const actions = {
 
 async function saveFirst() {
   await ensureDraft();
-  await flushSave();
+  if (!(await flushSave())) throw new Error('Save the draft successfully before adding dictation.');
 }
 function applyDictation(out) {
   rx = out.rx;

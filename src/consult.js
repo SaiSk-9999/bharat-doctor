@@ -107,7 +107,7 @@ Rules you must follow:
 - prescription: ONLY medicines the doctor clearly prescribes/dictates. Each: drug, strength (as said, else ""), dose_pattern ("1-0-1" style ONLY if said, else ""),
   days (number ONLY if said, else null), food ("before"|"after"|"any"), source, evidence. Never fill in a missing strength, dose or duration.
   Convert a timing the doctor SAID in words into morning-afternoon-night counts: "once daily in the morning" = "1-0-0", "at night"/"at bedtime" = "0-0-1",
-  "twice a day"/"morning and night" = "1-0-1", "three times a day" = "1-1-1". "Once daily" with no time of day is NOT enough: leave dose_pattern "".
+  A frequency without an explicit dose and time of day is NOT a dose pattern. Leave it blank.
   "for two weeks" = 14 days, "for a month" = 30 days.
   Medicines the patient says they already take go in current_medicines, not prescription.
 Return ONLY JSON: {"fields": {${FIELDS.map(([k]) => `"${k}": {"value":"","source":"","evidence":""}`).join(', ')}}, "prescription": [], "note": "2-4 sentence neutral summary of what was discussed, no diagnosis unless the doctor said one"}`;
@@ -136,13 +136,10 @@ export function sanitize(raw, transcript) {
   // A doctor's assessment must be attributed to the doctor; otherwise it's not used.
   if (fields.assessment.value && fields.assessment.source !== 'doctor') fields.assessment = { ...fields.assessment, source: 'uncertain' };
   const prescription = (Array.isArray(raw?.prescription) ? raw.prescription : [])
-    .filter((p) => p && p.drug && grounded(p.evidence || p.drug, transcript))
+    .filter((p) => p?.source === 'doctor' && typeof p.evidence === 'string' && p.evidence.trim() && transcript.includes(p.evidence))
     .slice(0, 12)
-    .map((p) => {
-      const it = RX.normaliseItem({ drug: String(p.drug).slice(0, 60), strength: String(p.strength || ''), dose_pattern: String(p.dose_pattern || ''), days: p.days ?? null, food: p.food || 'any' });
-      // Always arrives flagged: the doctor confirms each item in the prescription editor.
-      return { ...it, unsure: true, source: SRC.has(p.source) ? p.source : 'uncertain', evidence: String(p.evidence || '').slice(0, 200) };
-    });
+    .flatMap((p) => RX.rulesDictation(p.evidence, { allowBare: false }).items
+      .map((it) => ({ ...it, unsure: true, source: 'doctor', quote: p.evidence.slice(0, 200) })));
   return { fields, prescription, note: String(raw?.note || '').slice(0, 800) };
 }
 
@@ -151,7 +148,8 @@ function rulesDraft(transcript) {
   const v = parseVitals(transcript);
   const parts = [v.bp_sys && v.bp_dia ? `BP ${v.bp_sys}/${v.bp_dia}` : '', v.sugar ? `sugar ${v.sugar}` : '', v.weight ? `weight ${v.weight} kg` : '', v.temp ? `temperature ${v.temp}` : ''].filter(Boolean);
   if (parts.length) fields.vitals = { value: parts.join(', '), source: 'uncertain', evidence: '' };
-  const rx = RX.rulesDictation(transcript).items.map((it) => ({ ...it, unsure: true, source: 'uncertain', evidence: '' }));
+  // With unidentified speakers, retain the transcript for review without proposing patient-reported medicines.
+  const rx = [];
   return { fields, prescription: rx, note: '', fallback: true };
 }
 

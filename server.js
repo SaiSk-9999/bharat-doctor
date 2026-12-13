@@ -33,6 +33,8 @@ ensureClinicSlugs(); // the seeded demo clinic (or any clinic from before `slug`
 // (see src/leadsBackup.js) before anything else runs; a no-op with no LEADS_DATABASE_URL configured.
 await restoreLeadsFromBackup();
 
+import workspace from './src/routes/workspace.js';
+
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
 app.disable('x-powered-by');
@@ -57,6 +59,7 @@ app.use(['/api', '/print', '/media'], (req, res, next) => {
   next();
 });
 app.use('/api', rateLimit);
+app.use('/api/workspace', workspace);
 app.use('/api', experience);
 app.use('/api', leads);
 app.use('/api', staff);
@@ -128,7 +131,7 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status >= 500 ? "Something went wrong on our side. Your data is safe; please try again." : err.message, code, issues, retryInSec, triesLeft, weekday, existing: status === 409 ? err.existing : undefined });
 });
 
-app.listen(config.port, () => {
+app.listen({ port: config.port, host: process.env.BIND_HOST || undefined }, () => {
   console.log(`Bharat Doctor on http://localhost:${config.port}  (voice: ${keys.sarvam ? 'Sarvam live' : 'key not set → typed + browser speech'}, understanding: ${keys.llm ? config.llmModel : 'rules'})`);
   startTicker();
   const cleanup=()=>{try{cleanupExpired();}catch{console.warn('[experience] Expired demo cleanup could not complete; will retry.');}};

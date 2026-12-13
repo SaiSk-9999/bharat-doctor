@@ -26,9 +26,9 @@ const actor = (e, role) => {
   return one('SELECT id,name,role,doctor_id,clinic_id FROM staff WHERE id=? AND clinic_id=?', id,e.clinic_id);
 };
 const row = key => one('SELECT e.* FROM experience_sessions e JOIN clinic c ON c.id=e.clinic_id WHERE e.token_hash=? AND e.expires_at>? AND c.real_data=0',key,Date.now());
-export function session(req) {
+export function session(req, cookieName = COOKIE) {
   if (!config.demoMode) return null;
-  const token=A.readCookie(req,COOKIE);
+  const token=A.readCookie(req,cookieName);
   return token ? row(hash(token)) : null;
 }
 const set = (e, property, val) => {
@@ -75,6 +75,10 @@ export function cleanupExpired(now=Date.now()) {
     for(const table of ['blocks','doctor_status','sessions'])run('DELETE FROM '+table+' WHERE doctor_id IN ('+docs+')',id);
     for(const table of ['staff_sessions','kiosk_devices'])run('DELETE FROM '+table+' WHERE '+(table==='staff_sessions'?'staff_id':'created_by')+' IN (SELECT id FROM staff WHERE clinic_id=?)',id);
     for(const table of ['staff_alerts','patient_sessions','otp_challenges','events','audit','patients','phones','staff','doctors','experience_sessions'])run('DELETE FROM '+table+' WHERE clinic_id=?',id);
+    if(one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_threads'")) {
+      run('DELETE FROM ai_threads WHERE clinic_id=?',id);
+      run('DELETE FROM ai_knowledge_entries WHERE clinic_id=?',id);
+    }
     run('DELETE FROM audit WHERE clinic_id IS NULL AND action=? AND entity=? AND entity_id=?','clinic.provision','clinic',id);
     run('DELETE FROM clinic WHERE id=?',id);
     });
@@ -83,9 +87,13 @@ export function cleanupExpired(now=Date.now()) {
   }
 }
 export function begin(req,res) {
+  return state(beginSession(req,res));
+}
+
+export function beginSession(req,res,{cookieName=COOKIE,prepare,live=process.env.EXPERIENCE_LIVE_VOICE==='1'}={}) {
   if(!config.demoMode)fail('The fictional experience is not enabled.',404);
-  const old=session(req);
-  if(old)return state(old);
+  const old=session(req,cookieName);
+  if(old)return old;
   const ip=hash(req.ip||'unknown');
   cleanupExpired();
   if(one('SELECT count(*) n FROM experience_sessions').n>=MAX_STORED||one('SELECT count(*) n FROM experience_sessions WHERE expires_at>?',Date.now()).n>=MAX_ACTIVE)fail('The guided demo is busy. Please try again later.',429);
@@ -94,16 +102,17 @@ export function begin(req,res) {
   const e=tx(()=>{
     const clinic=C.createClinic('Experience '+crypto.randomUUID().slice(0,8),{name:'Fictional experience',role:'system'});
     const id=clinic.id;
-    run("UPDATE clinic SET name='Bharat Doctor Experience Clinic',setup_done=1,default_lang='en-IN',voice_credits=?,walkin_pct=0 WHERE id=?",process.env.EXPERIENCE_LIVE_VOICE==='1'?30:0,id);
+    run("UPDATE clinic SET name='Bharat Doctor Experience Clinic',setup_done=1,default_lang='en-IN',voice_credits=?,walkin_pct=0 WHERE id=?",live?30:0,id);
     const {date:scenarioDate,time:slotTime}=freshScenario();
     const d=C.saveDoctor({name:'Dr. Meera (demo)',speciality:'General physician',slot_minutes:10,sessions:Array.from({length:7},(_,weekday)=>({weekday,start:'09:00',end:'20:00'}))},{name:'Experience setup',role:'system',clinic_id:id},id);
     const staff=(name,role,doctorId=null)=>Number(run('INSERT INTO staff (name,role,doctor_id,pin_hash,clinic_id) VALUES (?,?,?,?,?)',name,role,doctorId,A.hashPin(rand()),id).lastInsertRowid);
     const desk=staff('Swathi (demo)','desk'), clinician=staff('Dr. Meera (demo)','doctor',d.id), owner=staff('Clinic owner (demo)','owner');
     run('INSERT INTO experience_sessions (token_hash,clinic_id,doctor_id,desk_id,clinician_id,owner_id,scenario_date,slot_time,expires_at,created_at,ip_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)',key,id,d.id,desk,clinician,owner,scenarioDate,slotTime,Date.now()+TTL,Date.now(),ip);
+    prepare?.(row(key));
     return row(key);
   });
-  A.setCookie(res,COOKIE,token,TTL);
-  return state(e);
+  A.setCookie(res,cookieName,token,TTL);
+  return e;
 }
 export function restart(req,res) {
   const e=session(req);
@@ -211,8 +220,8 @@ function confirm(e,spokenReview=false) {
       requireStage(fresh,'desk');
       if(fresh.delay_result)fail('The delay has already been applied.');
       const result=S.blockRange({...p.range,reason:'other',expected:p.plan},actor(e,'desk'));
-      S.setDoctorStatus(e.doctor_id,'running_late',30,actor(e,'desk'),e.scenario_date);
-      set(e,'delay_result',JSON.stringify({...result,reviewed:p.plan.reviewed,minutes:30}));
+      S.setDoctorStatus(e.doctor_id,'running_late',p.minutes??30,actor(e,'desk'),e.scenario_date);
+      set(e,'delay_result',JSON.stringify({...result,reviewed:p.plan.reviewed,minutes:p.minutes??30}));
       pending(e,null);return result.moved.length+' appointments moved in the actual calendar. '+(appt(fresh)?.checked_in_at?'Say continue to help the doctor.':'Tell me when Asha arrives to complete the front desk workflow.');
     }
     if(p.kind==='doctor-block'){
@@ -232,14 +241,14 @@ function confirm(e,spokenReview=false) {
     fail('Unsupported confirmation.');
   });
 }
-function proposeDelay(e){
+function proposeDelay(e,minutes=30){
   if(e.delay_result)return 'The delay was already applied. No appointments will be moved again.';
-  const range={doctorId:e.doctor_id,date:e.scenario_date,start:e.slot_time,end:fromMinutes(toMinutes(e.slot_time)+30)};
+  const range={doctorId:e.doctor_id,date:e.scenario_date,start:e.slot_time,end:fromMinutes(toMinutes(e.slot_time)+minutes)};
   const plan=S.previewBlock(range,actor(e,'desk'));
-  pending(e,{kind:'delay',range,plan});
-  return 'Dr. Meera is 30 minutes late. I found '+plan.moves.length+' eligible appointments and '+plan.urgentKept.length+' urgent visits to keep. Review the new times, then confirm.';
+  pending(e,{kind:'delay',range,plan,minutes});
+  return 'Dr. Meera is '+minutes+' minutes late. I found '+plan.moves.length+' eligible appointments and '+plan.urgentKept.length+' urgent visits to keep. Review the new times, then confirm.';
 }
-export function turn(e,input) {
+export function turn(e,input,{ transcript = input } = {}) {
   const said=String(input||'').trim().slice(0,1000);if(!said)fail('Nothing was heard. Try again or type.',400);
   if(e.turns>=MAX_TURNS)fail('This demo reached its interaction limit. You can restart.',429);
   run('UPDATE experience_sessions SET turns=turns+1 WHERE token_hash=?',e.token_hash);
@@ -248,6 +257,12 @@ export function turn(e,input) {
     const preview=json(e.pending,null), d=pendingDecision(said,preview);
     if(d==='yes')return confirm(e,true);
     if(d==='no'){pending(e,null);return 'Nothing changed. You can try another command.';}
+    const correction=said.match(/^(?:(?:no[, ]+)?(?:actually|make (?:it|that)|change (?:it|that) to)[, ]+)?(\d{1,3})\s*(?:minutes?|mins?)[.! ]*$/i);
+    if(preview.kind==='delay'&&correction){
+      const minutes=Number(correction[1]);
+      if([15,30,60].includes(minutes))return proposeDelay(e,minutes);
+      return 'Choose a 15, 30 or 60 minute delay. The current preview is unchanged.';
+    }
     // A repeated explicit schedule request may rebuild a stale plan; never
     // reinterpret an unclear confirmation as a fresh booking or mutation.
     const repreview=preview.kind==='delay'&&/^(?:the )?doctor (?:will be|is running|is) (?:30 minutes )?late[.! ]*$/i.test(said)
@@ -269,8 +284,9 @@ export function turn(e,input) {
     case 'desk':
       if(/late|delay|rearrange|reschedule/.test(low)){
         const mins=low.match(/(\d+)\s*(?:minutes?|mins?)/);
-        if(mins&&Number(mins[1])!==30)return 'This fictional scenario uses a 30-minute delay. Shall I show the 30-minute schedule change? Ask me to preview it.';
-        return proposeDelay(e);
+        const minutes=mins?Number(mins[1]):30;
+        if(![15,30,60].includes(minutes))return 'Choose a 15, 30 or 60 minute delay. Nothing changed.';
+        return proposeDelay(e,minutes);
       }
       if(/register.*(?:new|another)|new patient/.test(low)){
         if(one("SELECT 1 FROM patients WHERE clinic_id=? AND name='Nikhil Demo'",e.clinic_id))return 'Nikhil Demo has already been registered in this experience.';
@@ -305,12 +321,13 @@ export function turn(e,input) {
       if(!/\b(add|start|continue|tablet|paracetamol|dolo|review|rest|prescribe|give|take|medicine|mg|advise)\b/i.test(said))return 'Tell me the fictional medicine, strength, frequency and duration in your own words. Do not enter real medical information.';
       if(RX.currentRx(a.id).approved)return 'The prescription has already been approved.';
       // Deterministic existing dictation parser, no extra paid LLM calls in public demos.
-      const parsed=RX.rulesDictation(said.replace(/\b(?:prescribe|give|take)\b/gi,'Add').replace(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten) days?\b/gi,m=>({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10}[m.split(' ')[0].toLowerCase()])+' days'));
+      const original=String(transcript).trim().slice(0,1000);
+      const parsed=RX.rulesDictation(original);
       if(!parsed.items.length&&!parsed.advice)return 'No supported prescription instructions were identified. Please use the sample script or edit manually.';
       S.setStatus(a.id,'with_doctor',actor(e,'doctor'));
       const draft=RX.ensureDraft(a.id,actor(e,'doctor'));
       RX.saveDraft(draft.id,{...parsed,items:parsed.items.map(x=>({...x,unsure:true}))},actor(e,'doctor'));
-      run('UPDATE prescriptions SET dictation=? WHERE id=?',said,draft.id);
+      run('UPDATE prescriptions SET dictation=? WHERE id=?',[draft.dictation,original].filter(Boolean).join('\n\n'),draft.id);
       return reviewPreview(e,RX.currentRx(a.id).draft);
     case 'owner':{
       const m=metrics(e);
@@ -337,7 +354,7 @@ function reviewPreview(e,draft){
   const issues=RX.approvalIssues({...draft,items:draft.items.map(x=>({...x,unsure:false}))});
   if(draft.items.some(x=>!String(x.strength||'').trim())||issues.length){pending(e,null);return 'Draft saved, but some medicine strength, dosage or duration details are missing or unclear. Please dictate the complete corrected prescription or edit the draft. Nothing has been shared.';}
   pending(e,{kind:'rx-review',signature:hash(JSON.stringify(draft))});
-  const lines=draft.items.map(x=>x.drug+' '+x.strength+', dose '+x.dose_pattern+', '+x.days+' days, food timing '+x.food).join('; ');
+  const lines=draft.items.map(x=>x.drug+' '+x.strength+', dose '+x.dose_pattern+', '+x.days+' days, '+(x.food ? 'food timing '+x.food : 'food timing unspecified')).join('; ');
   return 'Fictional prescription draft for Asha. '+(lines||'')+(draft.advice?' Advice: '+draft.advice+'.':'')+(draft.tests?' Tests: '+draft.tests+'.':'')+(draft.follow_up_date?' Follow-up: '+draft.follow_up_date+'.':'')+' Review every field as the assigned clinician. Have you reviewed and approved this exact draft? Say yes to approve and share, or no to correct it.';
 }
 export function action(e,kind,body={}) {

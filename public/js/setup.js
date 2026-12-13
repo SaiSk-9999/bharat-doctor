@@ -27,9 +27,25 @@ function draw() {
   if (!el) return;
   const T = [['clinic', 'Clinic'], ['doctors', 'Doctors & schedules'], ['staff', 'Staff'], ['kiosk', 'Check-in & demo']];
   const o = data.otp || {};
+  const scheduledDoctors = data.doctors.filter(d => d.active && d.sessions.length > 0);
+  const clinicianLinked = data.staff.some(s => s.active && !s.must_change_pin && s.role === 'doctor' &&
+    scheduledDoctors.some(d => d.id === s.doctor_id));
+  const receptionActive = data.staff.some(s => s.active && !s.must_change_pin && s.role === 'desk');
+  const readiness = [
+    ['clinic', 'Review clinic profile', Boolean(data.clinic.name && data.clinic.address)],
+    ['doctors', 'Add a doctor and weekly hours', scheduledDoctors.length > 0],
+    ['staff', 'Activate a doctor and reception staff', clinicianLinked && receptionActive],
+    ['kiosk', 'Review patient sign-in', Boolean(o.usable)],
+  ];
   mount(el, html`<div style="max-width:980px">
     ${o.demo && !o.realData ? html`<div class="banner caution" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Demo phone sign-in is on.</b> Patients sign in with the last 4 digits of their mobile as the code, and their app PIN starts the same way. Anyone who knows a patient's number could open their records, so use fictional data only. Before real patients, set up text-message or WhatsApp codes and mark this clinic as holding real data (Check-in &amp; demo tab).</div></div>` : ''}
     ${o.realData && !o.usable ? html`<div class="banner critical" role="note" style="margin-bottom:12px">${ic('alert')}<div><b>Patient phone sign-up is off.</b> This clinic holds real data, so the demo code is refused. Patients can still sign in with the PIN from their slip.</div></div>` : ''}
+    <section class="card clinic-readiness" aria-label="Clinic readiness">
+      <div class="card-b">
+        <div class="row wrap"><h2 class="grow">Clinic readiness</h2><button class="btn sm" type="button" data-bd-learn="onboarding" aria-haspopup="dialog">Help &amp; Learn</button></div>
+        <ul>${readiness.map(([target,label,ready])=>html`<li><button class="btn ghost sm" type="button" data-act="tab" data-t="${target}">${label}</button><span class="badge ${ready?'teal':'amber'}">${ready?'Ready':'Review'}</span></li>`)}</ul>
+      </div>
+    </section>
     <div class="tabs" role="tablist">${T.map(([k, l]) => html`<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`)}</div>
     <div role="tabpanel">${{ clinic: clinicTab, doctors: doctorsTab, staff: staffTab, kiosk: kioskTab }[tab]()}</div></div>`);
 }
